@@ -1,0 +1,238 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		/* Begin PBXBuildFile section */
+		BD643102669547929EEDF913 /* BTDTApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAA4DCA023BD409A8DB6D2F3 /* BTDTApp.swift */; };
+		7C2E28727F80436EB2B0B62A /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23341B75E4B94CCE8B3136A6 /* Models.swift */; };
+		352A3BED53F747D59C82DE60 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3695DE94A64160BC06CA9F /* ContentView.swift */; };
+		1D84C3721F8B47AD9E46C12E /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66A3DC707164486D8DADAA5B /* HomeView.swift */; };
+		73039535E32A48C3A755F11C /* PeersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65961057900E4791B21E5DB7 /* PeersView.swift */; };
+		46C3490243B143ED818E70A5 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53DBC644B5D44317BF96558A /* ChatView.swift */; };
+		FF92FBAA8F644797A0E1FB39 /* KitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78917887CE046259C0CB032 /* KitView.swift */; };
+		E907B608EAF64C938A80CEC7 /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 330BB70CF29445E58870C1BA /* SessionsView.swift */; };
+				3E7EDCFFDA18495F925B3CCB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */; };
+				B3042F53E3AF4297BAC88474 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB8361AC3554CFF9902135D /* AuthView.swift */; };
+				11B414CB4D40442F81A49439 /* MentorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C8984480A2043A38EBEC4A7 /* MentorView.swift */; };
+		/* End PBXBuildFile section */
+
+		/* Begin PBXFileReference section */
+		CAA4DCA023BD409A8DB6D2F3 /* BTDTApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BTDTApp.swift; sourceTree = "<group>"; };
+		23341B75E4B94CCE8B3136A6 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		0A3695DE94A64160BC06CA9F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		66A3DC707164486D8DADAA5B /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		65961057900E4791B21E5DB7 /* PeersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeersView.swift; sourceTree = "<group>"; };
+		53DBC644B5D44317BF96558A /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		F78917887CE046259C0CB032 /* KitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KitView.swift; sourceTree = "<group>"; };
+		330BB70CF29445E58870C1BA /* SessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsView.swift; sourceTree = "<group>"; };
+		6B35012273F7439984424817 /* BTDT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BTDT.app; sourceTree = BUILT_PRODUCTS_DIR; };
+				0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+				1EB8361AC3554CFF9902135D /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
+				4C8984480A2043A38EBEC4A7 /* MentorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MentorView.swift; sourceTree = "<group>"; };
+		/* End PBXFileReference section */
+
+		/* Begin PBXFrameworksBuildPhase section */
+		177ECAF60F124AFF892973C4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXFrameworksBuildPhase section */
+
+		/* Begin PBXGroup section */
+		A48049D415D14641B792A1CA = {
+			isa = PBXGroup;
+			children = (
+				7DCB46FCBEB546C392C5C065 /* BTDT */,
+				2A57FE3869324E9E8A868119 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7DCB46FCBEB546C392C5C065 /* BTDT */ = {
+			isa = PBXGroup;
+			children = (
+				CAA4DCA023BD409A8DB6D2F3 /* BTDTApp.swift */,
+				23341B75E4B94CCE8B3136A6 /* Models.swift */,
+				0A3695DE94A64160BC06CA9F /* ContentView.swift */,
+				66A3DC707164486D8DADAA5B /* HomeView.swift */,
+				65961057900E4791B21E5DB7 /* PeersView.swift */,
+				53DBC644B5D44317BF96558A /* ChatView.swift */,
+				F78917887CE046259C0CB032 /* KitView.swift */,
+				330BB70CF29445E58870C1BA /* SessionsView.swift */,
+				4C8984480A2043A38EBEC4A7 /* MentorView.swift */,
+				1EB8361AC3554CFF9902135D /* AuthView.swift */,
+				0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */,
+			);
+			path = BTDT;
+			sourceTree = "<group>";
+		};
+		2A57FE3869324E9E8A868119 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6B35012273F7439984424817 /* BTDT.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		/* End PBXGroup section */
+
+		/* Begin PBXNativeTarget section */
+		E38C5D6672A74E1EBE502954 /* BTDT */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D8E52871372D49E1ADFAFFC1 /* Build configuration list for PBXNativeTarget "BTDT" */;
+			buildPhases = (
+				F6B8A6B834F4432A90ABFABE /* Sources */,
+				177ECAF60F124AFF892973C4 /* Frameworks */,
+				D2BCD84610414AB3BAA18C42 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BTDT;
+			productName = BTDT;
+			productReference = 6B35012273F7439984424817 /* BTDT.app */;
+			productType = "com.apple.product-type.application";
+		};
+		/* End PBXNativeTarget section */
+
+		/* Begin PBXProject section */
+		6415C4E1F8F844059E514EE9 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 5148C8521428481594656B2A /* Build configuration list for PBXProject "BTDT" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A48049D415D14641B792A1CA;
+			productRefGroup = 2A57FE3869324E9E8A868119 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E38C5D6672A74E1EBE502954 /* BTDT */,
+			);
+		};
+		/* End PBXProject section */
+
+				/* Begin PBXResourcesBuildPhase section */
+		D2BCD84610414AB3BAA18C42 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E7EDCFFDA18495F925B3CCB /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F6B8A6B834F4432A90ABFABE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BD643102669547929EEDF913 /* BTDTApp.swift in Sources */,
+				7C2E28727F80436EB2B0B62A /* Models.swift in Sources */,
+				352A3BED53F747D59C82DE60 /* ContentView.swift in Sources */,
+				1D84C3721F8B47AD9E46C12E /* HomeView.swift in Sources */,
+				73039535E32A48C3A755F11C /* PeersView.swift in Sources */,
+				46C3490243B143ED818E70A5 /* ChatView.swift in Sources */,
+				FF92FBAA8F644797A0E1FB39 /* KitView.swift in Sources */,
+				E907B608EAF64C938A80CEC7 /* SessionsView.swift in Sources */,
+				11B414CB4D40442F81A49439 /* MentorView.swift in Sources */,
+				B3042F53E3AF4297BAC88474 /* AuthView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		/* End PBXSourcesBuildPhase section */
+
+		/* Begin XCBuildConfiguration section */
+		8BA985349F78451E9F6D3170 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		2991FB1C837242438431B2A1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E6A6E219B8BD41D0B6BBC418 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				PRODUCT_BUNDLE_IDENTIFIER = com.btdt.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6DC98C91871F45F8BA0E47A7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				PRODUCT_BUNDLE_IDENTIFIER = com.btdt.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		/* End XCBuildConfiguration section */
+
+		/* Begin XCConfigurationList section */
+		5148C8521428481594656B2A /* Build configuration list for PBXProject "BTDT" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8BA985349F78451E9F6D3170 /* Debug */,
+				2991FB1C837242438431B2A1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D8E52871372D49E1ADFAFFC1 /* Build configuration list for PBXNativeTarget "BTDT" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E6A6E219B8BD41D0B6BBC418 /* Debug */,
+				6DC98C91871F45F8BA0E47A7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		/* End XCConfigurationList section */
+	};
+	rootObject = 6415C4E1F8F844059E514EE9 /* Project object */;
+}
