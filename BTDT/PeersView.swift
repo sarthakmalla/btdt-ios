@@ -1,0 +1,382 @@
+import SwiftUI
+
+enum PeerFilter: String, CaseIterable {
+    case all = "All"
+    case topAura = "Top Aura"
+}
+
+struct PeersView: View {
+    @EnvironmentObject var store: BTDTStore
+    @State private var filter: PeerFilter = .all
+    @State private var searchText = ""
+    @State private var selectedMentor: Peer? = nil
+    @State private var bookingMentor: Peer? = nil
+
+    private var routePeers: [Peer] {
+        let uni = store.universityUndecided ? store.targetCountry : store.targetUniversity
+        let from = store.homeCountry
+        let namesByOrigin: [String: (String, String, String)] = [
+            "Hong Kong": ("Chloe Cheung", "Jason Wong", "Tiffany Leung"),
+            "India": ("Aarav Sharma", "Ananya Iyer", "Rohan Kulkarni"),
+            "China": ("Wei Zhang", "Mei Lin", "Lucas Chen"),
+            "Vietnam": ("Minh Nguyen", "Linh Tran", "Duc Pham"),
+            "Brazil": ("Lucas Silva", "Mariana Costa", "Gabriel Santos"),
+            "Turkey": ("Emre Yilmaz", "Zeynep Kaya", "Can Demir"),
+            "Nigeria": ("Chidi Okafor", "Amaka Eze", "Tunde Adeyemi")
+        ]
+        let trio = namesByOrigin[from] ?? ("Alex Chen", "Maya Lin", "Daniel Park")
+        return [
+            Peer(name: trio.0, degree: "M.Sc. Computer Science", year: "Year 2 · \(uni)", languages: ["English", from == "Hong Kong" ? "Cantonese" : "Native"], replyMinutes: 9, aura: 99, isOnline: true, bio: "From \(from), now at \(uni). Happy to help with housing, visa prep & course selection."),
+            Peer(name: trio.1, degree: "M.Sc. Data & Analytics", year: "Year 2 · \(uni)", languages: ["English", from == "Hong Kong" ? "Cantonese" : "Mandarin"], replyMinutes: 14, aura: 97, isOnline: true, bio: "Moved from \(from) to \(store.targetCountry). Ask me about banking, SIMs & part-time jobs."),
+            Peer(name: trio.2, degree: "B.Sc. Engineering", year: "Year 3 · \(uni)", languages: ["English"], replyMinutes: 18, aura: 95, isOnline: false, bio: "3rd-year mentor from \(from) at \(uni). Can review your application & SOP.")
+        ]
+    }
+
+    var filteredPeers: [Peer] {
+        let base = routePeers.filter { peer in
+            (searchText.isEmpty || peer.name.localizedCaseInsensitiveContains(searchText) || peer.degree.localizedCaseInsensitiveContains(searchText))
+        }
+        switch filter {
+        case .all: return base
+        case .topAura: return base.sorted { $0.aura > $1.aura }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                Picker("Filter", selection: $filter) {
+                    ForEach(PeerFilter.allCases, id: \.self) { f in
+                        Text(f.rawValue).tag(f)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack {
+                    Text("\(store.homeCountry) → \(store.universityUndecided ? store.targetCountry : store.targetUniversity)")
+                        .font(.caption.monospaced().weight(.semibold))
+                        .foregroundStyle(Color.crimzon)
+                    Spacer()
+                    Text("\(filteredPeers.count) mentors")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(spacing: 10) {
+                    ForEach(filteredPeers) { peer in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button {
+                                selectedMentor = peer
+                            } label: {
+                                HStack(spacing: 10) {
+                                    ZStack(alignment: .bottomTrailing) {
+                                        Circle()
+                                            .fill(Color.crimzon.opacity(0.22))
+                                            .frame(width: 40, height: 40)
+                                            .overlay(
+                                                Text(String(peer.name.prefix(1)))
+                                                    .font(.subheadline.bold())
+                                                    .foregroundStyle(Color.crimzon)
+                                            )
+                                        if peer.isOnline {
+                                            Circle()
+                                                .fill(Color.green)
+                                                .frame(width: 10, height: 10)
+                                                .overlay(Circle().stroke(Color.cardSurface, lineWidth: 1.5))
+                                        }
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(peer.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                        Text("\(peer.degree) · \(peer.year)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("\(peer.aura) Aura")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(Color.crimzon)
+                                        Text(peer.isOnline ? "~\(peer.replyMinutes)m" : "Offline · 2h ago")
+                                            .font(.caption2)
+                                            .foregroundStyle(peer.isOnline ? .green : .secondary)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+
+                            Text(peer.bio)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.78))
+                                .lineLimit(1)
+
+                            HStack(spacing: 8) {
+                                Button("Message") { store.selectedTab = 2 }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.mini)
+                                Button("Book Session") { bookingMentor = peer }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                Spacer()
+                                Text(peer.languages.joined(separator: " · "))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(12)
+                        .background(Color.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 84)
+            .background(AltiqBackground())
+            .navigationTitle("Mentors")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                        Text("\(routePeers.filter(\.isOnline).count) Online")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                    }
+                }
+            }
+            .sheet(item: $selectedMentor) { mentor in
+                MentorDetailSheet(mentor: mentor, onMessage: {
+                    selectedMentor = nil
+                    store.selectedTab = 2
+                }, onBook: {
+                    selectedMentor = nil
+                    bookingMentor = mentor
+                })
+            }
+            .sheet(item: $bookingMentor) { mentor in
+                BookSessionSheet(mentor: mentor) { tier, slot in
+                    store.sessions.insert(
+                        SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Confirmed"),
+                        at: 0
+                    )
+                    bookingMentor = nil
+                    store.selectedTab = 4
+                }
+            }
+        }
+    }
+}
+
+private struct MentorDetailSheet: View {
+    @EnvironmentObject var store: BTDTStore
+    @Environment(\.dismiss) private var dismiss
+    let mentor: Peer
+    let onMessage: () -> Void
+    let onBook: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 14) {
+                        Circle()
+                            .fill(Color.crimzon.opacity(0.22))
+                            .frame(width: 64, height: 64)
+                            .overlay(Text(String(mentor.name.prefix(1))).font(.title2.bold()).foregroundStyle(Color.crimzon))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(mentor.name).font(.title3.bold())
+                            Text("\(mentor.degree) · \(mentor.year)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("\(mentor.aura) Aura · ~\(mentor.replyMinutes)m avg reply")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.crimzon)
+                        }
+                        Spacer()
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("ABOUT")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Text(mentor.bio)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.88))
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("LANGUAGES & AVAILABILITY")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Text(mentor.languages.joined(separator: " · "))
+                            .font(.subheadline.weight(.semibold))
+                        Text("Available \(store.formattedAvailabilityForMentee(homeCountry: store.homeCountry))")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    HStack(spacing: 12) {
+                        Button(action: onMessage) {
+                            Text("Message")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Color.cardSurface)
+                                .foregroundStyle(.white)
+                                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button(action: onBook) {
+                            Text("Book Session")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Color.crimzon)
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(20)
+            }
+            .background(AltiqBackground())
+            .navigationTitle("Mentor Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }.foregroundStyle(Color.crimzon)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct BookSessionSheet: View {
+    @EnvironmentObject var store: BTDTStore
+    @Environment(\.dismiss) private var dismiss
+    let mentor: Peer
+    let onConfirm: (String, String) -> Void
+
+    @State private var selectedTier = "1-on-1 Video Call (€25)"
+    @State private var selectedSlot = ""
+
+    private let tiers = ["Async Q&A (€15)", "1-on-1 Video Call (€25)", "Airport Concierge (€80)"]
+    private var slots: [String] {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        let start = fmt.string(from: store.mentorStartTime)
+        let mid = fmt.string(from: store.mentorStartTime.addingTimeInterval(3600 * 2))
+        let days = Array(store.availableDays).sorted()
+        let d1 = days.first ?? "Mon"
+        let d2 = days.dropFirst().first ?? "Wed"
+        return ["\(d1) · \(start)", "\(d2) · \(mid)", "Next Available"]
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(Color.crimzon.opacity(0.22))
+                        .frame(width: 42, height: 42)
+                        .overlay(Text(String(mentor.name.prefix(1))).font(.headline.bold()).foregroundStyle(Color.crimzon))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(mentor.name).font(.headline)
+                        Text(mentor.year).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("SESSION TYPE")
+                        .font(.caption2.monospaced().weight(.bold))
+                        .foregroundStyle(.secondary)
+                    ForEach(tiers, id: \.self) { tier in
+                        let selected = selectedTier == tier
+                        Button { selectedTier = tier } label: {
+                            HStack {
+                                Text(tier).font(.subheadline.weight(.semibold))
+                                Spacer()
+                                if selected {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.crimzon)
+                                }
+                            }
+                            .padding(12)
+                            .background(selected ? Color.crimzon.opacity(0.18) : Color.cardSurface)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.white.opacity(0.08), lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("TIME SLOT")
+                        .font(.caption2.monospaced().weight(.bold))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(slots, id: \.self) { slot in
+                            let selected = selectedSlot == slot
+                            Button { selectedSlot = slot } label: {
+                                Text(slot)
+                                    .font(.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(selected ? Color.crimzon : Color.cardSurface)
+                                    .foregroundStyle(.white)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    onConfirm(selectedTier, selectedSlot.isEmpty ? (slots.first ?? "Tomorrow") : selectedSlot)
+                } label: {
+                    Text("Confirm Booking")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.crimzon)
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(20)
+            .background(AltiqBackground())
+            .navigationTitle("Book Session")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { dismiss() }.foregroundStyle(Color.crimzon)
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+}

@@ -1,0 +1,43 @@
+import SwiftUI
+
+struct SessionsView: View {
+    @EnvironmentObject var store: BTDTStore
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Upcoming & Active") {
+                    ForEach(store.sessions) { session in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(session.peerName).font(.headline)
+                                Spacer()
+                                Text(session.status)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.crimzon)
+                            }
+                            Text("\(session.type) · \(session.dateLabel)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AltiqBackground())
+            .navigationTitle("Sessions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text("\(store.sessions.count) Active")
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle(Color.crimzon)
+                }
+            }
+        }
+    }
+}
