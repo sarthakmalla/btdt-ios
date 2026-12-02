@@ -6,7 +6,7 @@ Native SwiftUI iOS app connecting incoming international students with verified 
 
 | Log In | Onboarding | Home | Mentors |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/login.png" width="200" /> | <img src="docs/screenshots/onboarding.png" width="200" /> | <img src="docs/screenshots/home.png" width="200" /> | <img src="docs/screenshots/mentors.png" width="200" /> |
+| <img src="docs/screenshots/login.png" alt="BTDT Log In screen" width="200" /> | <img src="docs/screenshots/onboarding.png" alt="BTDT Onboarding screen" width="200" /> | <img src="docs/screenshots/home.png" alt="BTDT Home screen" width="200" /> | <img src="docs/screenshots/mentors.png" alt="BTDT Mentors screen" width="200" /> |
 
 ## Key Features
 - **Student & Mentor Workspaces:** Role-based onboarding, profile persistence (`@AppStorage`), and custom avatar uploads.
