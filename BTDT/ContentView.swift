@@ -2,15 +2,22 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var store: BTDTStore
+    @StateObject private var supabase = SupabaseService.shared
     @Namespace private var dockNamespace
 
-    private let tabs: [(id: Int, title: String, icon: String)] = [
-        (0, "Home", "house.fill"),
-        (1, "Mentors", "person.2.fill"),
-        (2, "Chat", "bubble.left.and.bubble.right.fill"),
-        (3, "Kit", "briefcase.fill"),
-        (4, "Sessions", "calendar")
-    ]
+    private var tabs: [(id: Int, title: String, icon: String)] {
+        var base: [(id: Int, title: String, icon: String)] = [
+            (0, "Home", "house.fill"),
+            (1, "Mentors", "person.2.fill"),
+            (2, "Chat", "bubble.left.and.bubble.right.fill"),
+            (3, "Kit", "briefcase.fill"),
+            (4, "Sessions", "calendar")
+        ]
+        if supabase.currentRole == "admin" {
+            base.append((5, "Admin", "shield.lefthalf.filled"))
+        }
+        return base
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -20,6 +27,7 @@ struct ContentView: View {
                 case 1: PeersView()
                 case 2: ChatView()
                 case 3: KitView()
+                case 5: AdminView()
                 default: SessionsView()
                 }
             }
