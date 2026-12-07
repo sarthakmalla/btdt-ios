@@ -46,7 +46,8 @@ struct PeersView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
                 Picker("Filter", selection: $filter) {
                     ForEach(PeerFilter.allCases, id: \.self) { f in
                         Text(f.rawValue).tag(f)
@@ -175,8 +176,8 @@ struct PeersView: View {
                                         .font(.caption2.bold())
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(m.status == "approved" ? Color.green.opacity(0.2) : Color.orange.opacity(0.2), in: Capsule())
-                                        .foregroundStyle(m.status == "approved" ? .green : .orange)
+                                        .background((m.status == "approved" ? Color.green : (m.status == "rejected" ? Color.red : Color.orange)).opacity(0.2), in: Capsule())
+                                        .foregroundStyle(m.status == "approved" ? .green : (m.status == "rejected" ? .red : .orange))
                                 } else {
                                     Button("Request Join") {
                                         Task {
@@ -204,9 +205,11 @@ struct PeersView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 84)
+            }
             .background(AltiqBackground())
             .navigationTitle("Mentors")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "Search mentors or degrees")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
@@ -231,10 +234,8 @@ struct PeersView: View {
             }
             .sheet(item: $bookingMentor) { mentor in
                 BookSessionSheet(mentor: mentor) { tier, slot in
-                    store.sessions.insert(
-                        SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Pending"),
-                        at: 0
-                    )
+                    let newSession = SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Pending")
+                    store.sessions.insert(newSession, at: 0)
                     if let mentorId = mentor.remoteId {
                         let cleanTier: String
                         let price: Int
@@ -246,7 +247,10 @@ struct PeersView: View {
                             cleanTier = "1-on-1 Video Call"; price = 25
                         }
                         Task {
-                            _ = try? await SupabaseService.shared.createBooking(mentorId: mentorId, tier: cleanTier, priceEur: price, notes: slot)
+                            if let created = try? await SupabaseService.shared.createBooking(mentorId: mentorId, tier: cleanTier, priceEur: price, notes: slot),
+                               let idx = store.sessions.firstIndex(where: { $0.id == newSession.id }) {
+                                store.sessions[idx].remoteId = created.id
+                            }
                         }
                     }
                     bookingMentor = nil
@@ -275,7 +279,7 @@ private struct MentorDetailSheet: View {
                             .overlay(Text(String(mentor.name.prefix(1))).font(.title2.bold()).foregroundStyle(Color.crimzon))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mentor.name).font(.title3.bold())
-                            Text("\(mentor.degree) · \(mentor.year)")
+                            Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Text("\(mentor.aura) Aura · ~\(mentor.replyMinutes)m avg reply")
