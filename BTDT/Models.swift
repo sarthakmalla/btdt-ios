@@ -327,6 +327,10 @@ final class BTDTStore: ObservableObject {
     @MainActor
     func loadFromSupabase() async {
         guard SupabaseConfig.isConfigured else { return }
+        await SupabaseService.shared.refreshSessionIfNeeded()
+        if SupabaseService.shared.currentRole == "admin" {
+            self.isAdmin = true
+        }
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors(), !mentors.isEmpty {
             self.peers = mentors.map { m in
                 Peer(
@@ -497,6 +501,9 @@ final class BTDTStore: ObservableObject {
                 ChatMessage(text: "I land on Oct 12 at 08:30 — is airport pickup available?", isFromMe: false, timestamp: "Mon")
             ], unread: false)
         ]
+        if isSignedIn {
+            Task { await loadFromSupabase() }
+        }
     }
 
     var completedKitCount: Int { kitTasks.filter(\.isDone).count }
