@@ -110,7 +110,7 @@ struct PeersView: View {
                                         Text(peer.name)
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.white)
-                                        Text("\(peer.degree) · \(peer.year)")
+                                        Text("\(peer.degree)\(peer.year.isEmpty ? "" : " · \(peer.year)")")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)

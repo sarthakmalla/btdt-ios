@@ -94,6 +94,11 @@ struct KitZoneDetailView: View {
     var body: some View {
         List {
             Section(phase.rawValue) {
+                if store.kitTasks.filter({ $0.phase == phase }).isEmpty {
+                    Text("No tasks in this phase yet — add one below.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 ForEach($store.kitTasks.filter { $0.wrappedValue.phase == phase }) { $task in
                     Button {
                         task.isDone.toggle()
