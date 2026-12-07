@@ -493,6 +493,7 @@ struct AuthView: View {
                     SignInWithAppleButton(.continue) { request in
                         request.requestedScopes = [.fullName, .email]
                     } onCompletion: { result in
+                        guard !isSubmitting else { return }
                         switch result {
                         case .success(let auth):
                             if let cred = auth.credential as? ASAuthorizationAppleIDCredential {
@@ -500,10 +501,17 @@ struct AuthView: View {
                                     .compactMap { $0 }
                                     .joined(separator: " ")
                                 let emailAddr = cred.email ?? "\(cred.user)@privaterelay.appleid.com"
-                                if let tokenData = cred.identityToken,
-                                   let idToken = String(data: tokenData, encoding: .utf8),
-                                   SupabaseConfig.isConfigured {
+                                if SupabaseConfig.isConfigured {
+                                    guard let tokenData = cred.identityToken,
+                                          let idToken = String(data: tokenData, encoding: .utf8),
+                                          !idToken.isEmpty else {
+                                        errorMessage = "Apple Sign-In did not return a valid identity token."
+                                        return
+                                    }
+                                    isSubmitting = true
+                                    errorMessage = nil
                                     Task {
+                                        defer { isSubmitting = false }
                                         do {
                                             if let profile = try await SupabaseService.shared.signInWithApple(idToken: idToken, fullName: fullName, email: emailAddr) {
                                                 store.applyRemoteProfile(profile)
@@ -531,6 +539,7 @@ struct AuthView: View {
                     .signInWithAppleButtonStyle(.white)
                     .frame(height: 44)
                     .clipShape(Capsule())
+                    .disabled(isSubmitting)
                 }
 
                 Button {
@@ -696,6 +705,8 @@ struct RoleGateView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .disabled(isSavingRole)
+                .opacity(isSavingRole ? 0.6 : 1.0)
 
                 Button {
                     pickRole("mentor")
@@ -730,6 +741,8 @@ struct RoleGateView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .disabled(isSavingRole)
+                .opacity(isSavingRole ? 0.6 : 1.0)
             }
             .padding()
         }
@@ -961,16 +974,27 @@ struct MentorVerifyView: View {
                     guard let newItem else { return }
                     isUploadingID = true
                     Task {
+                        defer {
+                            selectedIDPhoto = nil
+                            isUploadingID = false
+                        }
                         do {
                             if let data = try await newItem.loadTransferable(type: Data.self) {
-                                _ = try await SupabaseService.shared.uploadStudentID(imageData: data)
-                                idUploaded = true
-                                errorMsg = nil
+                                if SupabaseConfig.isConfigured {
+                                    if try await SupabaseService.shared.uploadStudentID(imageData: data) != nil {
+                                        idUploaded = true
+                                        errorMsg = nil
+                                    } else {
+                                        errorMsg = "Could not upload Student ID. Please try again."
+                                    }
+                                } else {
+                                    idUploaded = true
+                                    errorMsg = nil
+                                }
                             }
                         } catch {
                             errorMsg = error.localizedDescription
                         }
-                        isUploadingID = false
                     }
                 }
 
@@ -1157,12 +1181,21 @@ struct StudentOnboardingView: View {
                         .onChange(of: selectedPhotoItem) { _, newItem in
                             guard let newItem else { return }
                             Task {
-                                if let raw = try? await newItem.loadTransferable(type: Data.self) {
-                                    let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
-                                    store.saveStudentPhoto(compressed)
-                                    if let uploadedUrl = try? await SupabaseService.shared.uploadAvatar(imageData: compressed) {
-                                        store.avatarUrl = uploadedUrl
+                                defer { selectedPhotoItem = nil }
+                                do {
+                                    if let raw = try await newItem.loadTransferable(type: Data.self) {
+                                        let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
+                                        if let uploadedUrl = try await SupabaseService.shared.uploadAvatar(imageData: compressed) {
+                                            store.avatarUrl = uploadedUrl
+                                        } else if SupabaseConfig.isConfigured {
+                                            saveError = "Could not upload profile photo. Please try again."
+                                            return
+                                        }
+                                        store.saveStudentPhoto(compressed)
+                                        saveError = nil
                                     }
+                                } catch {
+                                    saveError = "Photo upload failed: \(error.localizedDescription)"
                                 }
                             }
                         }
@@ -1358,17 +1391,17 @@ struct StudentOnboardingView: View {
                     guard !isSaving else { return }
                     saveError = nil
                     isSaving = true
-                    store.homeCountry = draftHome
-                    store.targetCountry = draftCountry
-                    store.universityUndecided = draftUndecided
-                    store.targetUniversity = draftUndecided ? "Undecided (\(draftCountry))" : draftUni
-                    store.studentStage = draftStage
-                    store.studentBio = draftBio
                     Task {
                         defer { isSaving = false }
                         do {
-                            try await store.syncStudentOnboardingToSupabase()
-                            store.studentOnboarded = true
+                            try await store.syncStudentOnboardingToSupabase(
+                                homeCountry: draftHome,
+                                targetCountry: draftCountry,
+                                universityUndecided: draftUndecided,
+                                targetUniversity: draftUni,
+                                studentStage: draftStage,
+                                studentBio: draftBio
+                            )
                             if isEditingProfile {
                                 dismiss()
                             }
