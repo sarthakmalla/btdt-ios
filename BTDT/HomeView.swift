@@ -193,9 +193,9 @@ struct HomeView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Button {
-                            store.selectedTab = 4
+                            store.selectedTab = 1
                         } label: {
-                            Text("Book 15-min Mentor Call →")
+                            Text("Browse Verified Mentors →")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -221,7 +221,16 @@ struct HomeView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
                         }
-                        ForEach(store.threads.prefix(2)) { thread in
+                        if store.threads.isEmpty {
+                            Text("No active conversations yet. Message a mentor in the Mentors tab.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .background(Color.cardSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        } else {
+                            ForEach(store.threads.prefix(2)) { thread in
                             Button { store.selectedTab = 2 } label: {
                                 HStack(spacing: 12) {
                                     Circle()
@@ -249,6 +258,7 @@ struct HomeView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            }
                         }
                     }
 

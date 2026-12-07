@@ -7,20 +7,26 @@ struct SessionsView: View {
         NavigationStack {
             List {
                 Section("Upcoming & Active") {
-                    ForEach(store.sessions) { session in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(session.peerName).font(.headline)
-                                Spacer()
-                                Text(session.status)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.crimzon)
+                    if store.sessions.isEmpty {
+                        Text("No sessions booked yet.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.sessions) { session in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(session.peerName).font(.headline)
+                                    Spacer()
+                                    Text(session.status)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.crimzon)
+                                }
+                                Text("\(session.type) · \(session.dateLabel)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
-                            Text("\(session.type) · \(session.dateLabel)")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
             }
