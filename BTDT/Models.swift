@@ -174,9 +174,9 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_mentor_home") var mentorHomeCountry = "India"
     @AppStorage("btdt_mentor_host_country") var mentorHostCountry = "Germany"
     @AppStorage("btdt_mentor_uni") var mentorUniversity = "TU Munich"
-    @AppStorage("btdt_mentor_degree") var mentorDegree = "M.Sc. Informatics · Year 2"
-    @AppStorage("btdt_mentor_bio") var mentorBio = "Helped 24 incoming students settle in Munich — visa prep, blocked accounts, dorms & TK insurance."
-    @AppStorage("btdt_mentor_langs") private var mentorLanguagesRaw = "English,Hindi,German"
+    @AppStorage("btdt_mentor_degree") var mentorDegree = ""
+    @AppStorage("btdt_mentor_bio") var mentorBio = ""
+    @AppStorage("btdt_mentor_langs") private var mentorLanguagesRaw = "English"
     var mentorLanguages: Set<String> {
         get { Set(mentorLanguagesRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty }) }
         set {
@@ -197,11 +197,7 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_mentor_tab") var mentorTab = 0
     @Published var isInChatThread = false
 
-    @Published var mentorRequests: [MentorRequest] = [
-        MentorRequest(studentName: "Priya Deshmukh", route: "India → TU Munich", tier: "€25 Call", topic: "Need help reviewing my TUM transcript & VPD."),
-        MentorRequest(studentName: "Karthik Nair", route: "India → TU Munich", tier: "€15 Async", topic: "Which dorm hall is closest to Garching campus?"),
-        MentorRequest(studentName: "Riya Verma", route: "India → TU Munich", tier: "€80 Concierge", topic: "Arriving Oct 12 — need airport pickup + TK insurance help.")
-    ]
+    @Published var mentorRequests: [MentorRequest] = []
     @AppStorage("btdt_accept_async") var acceptAsync = true
     @AppStorage("btdt_accept_calls") var acceptCalls = true
     @AppStorage("btdt_accept_pickup") var acceptPickup = true
@@ -328,10 +324,39 @@ final class BTDTStore: ObservableObject {
     func loadFromSupabase() async {
         guard SupabaseConfig.isConfigured else { return }
         await SupabaseService.shared.refreshSessionIfNeeded()
-        if SupabaseService.shared.currentRole == "admin" {
+        if let me = try? await SupabaseService.shared.fetchMyProfile() {
+            if !me.full_name.isEmpty { self.userName = me.full_name }
+            if !me.email.isEmpty { self.userEmail = me.email }
+            self.userRole = me.role
+            self.isAdmin = (me.role == "admin")
+            if let home = me.home_country, !home.isEmpty {
+                self.homeCountry = home
+                self.mentorHomeCountry = home
+            }
+            if let tc = me.target_country, !tc.isEmpty {
+                self.targetCountry = tc
+                self.mentorHostCountry = tc
+            }
+            if let uni = me.target_university, !uni.isEmpty {
+                self.targetUniversity = uni
+                self.mentorUniversity = uni
+                self.studentOnboarded = true
+            }
+            if let deg = me.degree, !deg.isEmpty { self.mentorDegree = deg }
+            if let bio = me.bio, !bio.isEmpty {
+                self.mentorBio = bio
+                self.studentBio = bio
+            }
+            if let langs = me.languages, !langs.isEmpty {
+                self.mentorLanguages = Set(langs)
+            }
+            if let online = me.is_online { self.isMentorOnline = online }
+            if let eduV = me.edu_verified, eduV { self.mentorVerified = true }
+            if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
+        } else if SupabaseService.shared.currentRole == "admin" {
             self.isAdmin = true
         }
-        if let mentors = try? await SupabaseService.shared.fetchApprovedMentors(), !mentors.isEmpty {
+        if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
             self.peers = mentors.map { m in
                 Peer(
                     remoteId: m.id,
@@ -360,7 +385,7 @@ final class BTDTStore: ObservableObject {
                 )
             }
         }
-        if let remoteThreads = try? await SupabaseService.shared.fetchChatThreads(), !remoteThreads.isEmpty {
+        if let remoteThreads = try? await SupabaseService.shared.fetchChatThreads() {
             let uid = SupabaseService.shared.currentUserId
             var loaded: [ChatThread] = []
             for rt in remoteThreads {
@@ -382,7 +407,7 @@ final class BTDTStore: ObservableObject {
                         remoteId: m.id,
                         text: m.text,
                         isFromMe: m.sender_id == uid,
-                        timestamp: "Synced",
+                        timestamp: "Live",
                         imageUrl: m.image_url,
                         pdfName: m.pdf_name,
                         pdfUrl: m.pdf_url
@@ -390,12 +415,10 @@ final class BTDTStore: ObservableObject {
                 }
                 loaded.append(ChatThread(remoteId: rt.id, peer: matchedPeer, messages: mappedMsgs, unread: false))
             }
-            if !loaded.isEmpty {
-                self.threads = loaded
-                self.mentorThreads = loaded
-            }
+            self.threads = loaded
+            self.mentorThreads = loaded
         }
-        if let remoteBookings = try? await SupabaseService.shared.fetchBookings(), !remoteBookings.isEmpty {
+        if let remoteBookings = try? await SupabaseService.shared.fetchBookings() {
             let uid = SupabaseService.shared.currentUserId
             self.sessions = remoteBookings.map { b in
                 let peerName = self.peers.first(where: { $0.remoteId == b.mentor_id })?.name ?? "Mentor"
@@ -438,6 +461,12 @@ final class BTDTStore: ObservableObject {
         isAdmin = false
         userRole = ""
         mentorVerified = false
+        peers = []
+        threads = []
+        mentorThreads = []
+        sessions = []
+        mentorRequests = []
+        myGroupMemberships = []
         Task { @MainActor in
             SupabaseService.shared.signOut()
         }
@@ -446,62 +475,19 @@ final class BTDTStore: ObservableObject {
     @Published var peerGroups: [RemotePeerGroup] = []
     @Published var myGroupMemberships: [RemoteGroupMembership] = []
 
-    @Published var peers: [Peer] = [
-        Peer(name: "Aarav Sharma", degree: "M.Sc. Informatics", year: "Year 2", languages: ["Hindi", "English", "German"], replyMinutes: 11, aura: 99, isOnline: true, bio: "Helped 24 incoming students settle in Munich."),
-        Peer(name: "Ananya Iyer", degree: "M.Sc. Data Engineering", year: "Year 2", languages: ["Tamil", "English", "German"], replyMinutes: 14, aura: 97, isOnline: true, bio: "Happy to review your blocked account & dorm shortlist."),
-        Peer(name: "Rohan Kulkarni", degree: "B.Sc. Mechanical Eng.", year: "Year 3", languages: ["Marathi", "Hindi", "English"], replyMinutes: 18, aura: 95, isOnline: false, bio: "Ask me about TUM Garching commute & student jobs.")
-    ]
+    @Published var peers: [Peer] = []
 
     @Published var threads: [ChatThread] = []
     @Published var mentorThreads: [ChatThread] = []
 
-    @Published var kitTasks: [KitTask] = [
-        KitTask(phase: .preArrival, title: "Document & Transcript Checklist", subtitle: "Apostille, VPD & university admission letter", updatedByMentor: "Updated by Aarav Sharma · 2h ago", mentorNote: "For India → TUM, get VPD from uni-assist at least 6 weeks before your VFS slot.", isDone: true),
-        KitTask(phase: .preArrival, title: "Proof of Funds / Blocked Account", subtitle: "Expatrio or Coracle setup before visa interview", updatedByMentor: "Updated by Ananya Iyer · Yesterday", mentorNote: "Expatrio Value Package includes TK health insurance + €11,904 blocked account.", isDone: true),
-        KitTask(phase: .preArrival, title: "Visa Interview Preparation", subtitle: "Mock Q&A with a senior from your home country", updatedByMentor: "Added by Aarav Sharma", mentorNote: "Bring printed APS certificate + 2 copies of your motivation letter."),
-        KitTask(phase: .dayOne, title: "eSIM & Local SIM Network", subtitle: "Activate eSIM before boarding; swap to Telekom/O2", updatedByMentor: "Updated by Rohan Kulkarni", mentorNote: "Aldi Talk or Fraenk works great in Munich Garching campus."),
-        KitTask(phase: .dayOne, title: "Airport to Campus Transit Ticket", subtitle: "MVV Deutschlandticket student pass setup", updatedByMentor: "Updated by Aarav Sharma", mentorNote: "Buy the €29 Bavarian Ermäßigungsticket via MVGO app."),
-        KitTask(phase: .dayOne, title: "Student Bank Account", subtitle: "N26 / Commerzbank comparison & IBAN activation", updatedByMentor: "Added by Ananya Iyer", mentorNote: "N26 opens in 10 mins with passport + video call."),
-        KitTask(phase: .postArrival, title: "Public Health Insurance (TK / AOK)", subtitle: "Mandatory enrollment for university matriculation", updatedByMentor: "Updated by Aarav Sharma", mentorNote: "Upload your TK M10 confirmation directly to TUMonline."),
-        KitTask(phase: .postArrival, title: "City Hall Registration (Anmeldung)", subtitle: "Book Bürgerbüro slot within 14 days of arrival", updatedByMentor: "Updated by Rohan Kulkarni", mentorNote: "Refresh the KVR portal at 7:30 AM sharp for same-week slots."),
-        KitTask(phase: .postArrival, title: "Residence Permit & Student ID", subtitle: "KVR appointment & TUMcard pickup", updatedByMentor: "Added by Ananya Iyer", mentorNote: "Pick up your TUMcard at Arcisstraße 21 after matriculation.")
-    ]
+    @Published var kitTasks: [KitTask] = []
 
-    @Published var sessions: [SessionBooking] = [
-        SessionBooking(peerName: "Aarav Sharma", type: "1-on-1 Video Call", dateLabel: "Tomorrow · 18:00 CET", status: "Confirmed"),
-        SessionBooking(peerName: "Ananya Iyer", type: "Async Visa Q&A", dateLabel: "Active Thread", status: "In Progress")
-    ]
+    @Published var sessions: [SessionBooking] = []
 
     init() {
         mentorPhotoData = try? Data(contentsOf: photoFileURL)
         studentPhotoData = try? Data(contentsOf: studentPhotoFileURL)
         kitTasks = Self.defaultKitTasks(from: UserDefaults.standard.string(forKey: "btdt_student_home") ?? "India", to: UserDefaults.standard.string(forKey: "btdt_student_target_country") ?? "Germany")
-        threads = peers.enumerated().map { idx, peer in
-            ChatThread(
-                peer: peer,
-                messages: [
-                    ChatMessage(text: idx == 0 ? "Checked your transcript scan — looks good!" : "Happy to help with \(targetUniversity) prep.", isFromMe: false, timestamp: "9:41 AM")
-                ],
-                unread: idx == 0
-            )
-        }
-
-        let mentees = [
-            Peer(name: "Priya Deshmukh", degree: "Incoming M.Sc. Informatics", year: "Fall Intake", languages: ["Hindi", "English"], replyMinutes: 5, aura: 92, isOnline: true, bio: "Moving from Pune to Munich."),
-            Peer(name: "Karthik Nair", degree: "Incoming B.Sc. Mechanical", year: "Fall Intake", languages: ["Malayalam", "English"], replyMinutes: 8, aura: 90, isOnline: true, bio: "Looking for Garching dorms."),
-            Peer(name: "Riya Verma", degree: "Incoming M.Sc. Data Eng.", year: "Fall Intake", languages: ["Hindi", "English"], replyMinutes: 12, aura: 94, isOnline: false, bio: "Arriving Oct 12.")
-        ]
-        mentorThreads = [
-            ChatThread(peer: mentees[0], messages: [
-                ChatMessage(text: "Hi! Can I share my TUM transcript & VPD draft before my VFS slot?", isFromMe: false, timestamp: "9:41 AM")
-            ], unread: true),
-            ChatThread(peer: mentees[1], messages: [
-                ChatMessage(text: "Which dorm hall is closest to the Garching campus?", isFromMe: false, timestamp: "Yesterday")
-            ], unread: false),
-            ChatThread(peer: mentees[2], messages: [
-                ChatMessage(text: "I land on Oct 12 at 08:30 — is airport pickup available?", isFromMe: false, timestamp: "Mon")
-            ], unread: false)
-        ]
         if isSignedIn {
             Task { await loadFromSupabase() }
         }
