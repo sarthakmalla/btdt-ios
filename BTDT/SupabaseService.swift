@@ -87,11 +87,45 @@ struct RemoteGroupMembership: Codable, Identifiable {
 @MainActor
 final class SupabaseService: ObservableObject {
     static let shared = SupabaseService()
-    @Published var accessToken: String?
-    @Published var currentUserId: String?
-    @Published var currentRole: String = "student"
+    @Published var accessToken: String? {
+        didSet { UserDefaults.standard.set(accessToken, forKey: "btdt_sb_access_token") }
+    }
+    @Published var refreshToken: String? {
+        didSet { UserDefaults.standard.set(refreshToken, forKey: "btdt_sb_refresh_token") }
+    }
+    @Published var currentUserId: String? {
+        didSet { UserDefaults.standard.set(currentUserId, forKey: "btdt_sb_user_id") }
+    }
+    @Published var currentRole: String = "student" {
+        didSet { UserDefaults.standard.set(currentRole, forKey: "btdt_sb_role") }
+    }
 
-    private init() {}
+    private init() {
+        self.accessToken = UserDefaults.standard.string(forKey: "btdt_sb_access_token")
+        self.refreshToken = UserDefaults.standard.string(forKey: "btdt_sb_refresh_token")
+        self.currentUserId = UserDefaults.standard.string(forKey: "btdt_sb_user_id")
+        self.currentRole = UserDefaults.standard.string(forKey: "btdt_sb_role") ?? "student"
+    }
+
+    func refreshSessionIfNeeded() async {
+        guard SupabaseConfig.isConfigured, let rt = refreshToken, !rt.isEmpty else { return }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]),
+              let req = makeRequest(path: "/auth/v1/token?grant_type=refresh_token", method: "POST", body: body) else { return }
+        if let (data, res) = try? await URLSession.shared.data(for: req),
+           let http = res as? HTTPURLResponse, http.statusCode < 400,
+           let auth = try? JSONDecoder().decode(AuthResponse.self, from: data) {
+            if let token = auth.access_token { self.accessToken = token }
+            if let newRt = auth.refresh_token { self.refreshToken = newRt }
+            if let uid = auth.user?.id {
+                self.currentUserId = uid
+                if let pReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1"),
+                   let (pData, _) = try? await URLSession.shared.data(for: pReq),
+                   let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
+                    self.currentRole = profile.role
+                }
+            }
+        }
+    }
 
     private func makeRequest(path: String, method: String = "GET", body: Data? = nil) -> URLRequest? {
         guard let url = URL(string: "\(SupabaseConfig.url)\(path)") else { return nil }
@@ -106,6 +140,7 @@ final class SupabaseService: ObservableObject {
 
     struct AuthResponse: Codable {
         let access_token: String?
+        let refresh_token: String?
         let user: AuthUser?
         let msg: String?
         let error_description: String?
@@ -132,6 +167,7 @@ final class SupabaseService: ObservableObject {
         }
         let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
         self.accessToken = auth.access_token
+        self.refreshToken = auth.refresh_token
         self.currentUserId = auth.user?.id
         if let uid = auth.user?.id,
            let profileReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1") {
@@ -161,6 +197,7 @@ final class SupabaseService: ObservableObject {
         }
         let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
         self.accessToken = auth.access_token
+        self.refreshToken = auth.refresh_token
         self.currentUserId = auth.user?.id
         if let uid = auth.user?.id {
             let profilePayload: [String: Any] = [
@@ -267,6 +304,7 @@ final class SupabaseService: ObservableObject {
 
     func signOut() {
         accessToken = nil
+        refreshToken = nil
         currentUserId = nil
         currentRole = "student"
     }
