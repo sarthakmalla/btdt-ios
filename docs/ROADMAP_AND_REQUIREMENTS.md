@@ -36,7 +36,7 @@ This document tracks what is already implemented in **BTDT iOS** (`btdt-ios`) an
      add column if not exists student_id_url text;
    ```
 2. **Storage Buckets** (in **Storage**):
-   - Create **`mentor-ids`** (Public) for Student ID card uploads.
+   - Create **`mentor-ids`** (Private, owner & admin signed-URL access) for Student ID card uploads.
    - Create **`avatars`** (Public) for user profile photos.
    - Create **`chat-attachments`** (Private) for Safe-Chat photos/PDFs.
 3. **Realtime** (in **Database → Replication**):
