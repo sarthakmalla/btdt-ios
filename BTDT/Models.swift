@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Peer: Identifiable, Hashable {
     let id = UUID()
+    var remoteId: String? = nil
     let name: String
     let degree: String
     let year: String
@@ -15,15 +16,19 @@ struct Peer: Identifiable, Hashable {
 
 struct ChatMessage: Identifiable, Hashable {
     let id = UUID()
+    var remoteId: String? = nil
     let text: String
     let isFromMe: Bool
     let timestamp: String
     var imageData: Data? = nil
+    var imageUrl: String? = nil
     var pdfName: String? = nil
+    var pdfUrl: String? = nil
 }
 
 struct ChatThread: Identifiable, Hashable {
     let id = UUID()
+    var remoteId: String? = nil
     let peer: Peer
     var messages: [ChatMessage]
     var unread: Bool
@@ -140,6 +145,7 @@ enum UniversityCatalog {
 
 struct SessionBooking: Identifiable {
     let id = UUID()
+    var remoteId: String? = nil
     let peerName: String
     let type: String
     let dateLabel: String
@@ -148,6 +154,7 @@ struct SessionBooking: Identifiable {
 
 struct MentorRequest: Identifiable {
     let id = UUID()
+    var remoteId: String? = nil
     let studentName: String
     let route: String
     let tier: String
@@ -323,6 +330,7 @@ final class BTDTStore: ObservableObject {
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors(), !mentors.isEmpty {
             self.peers = mentors.map { m in
                 Peer(
+                    remoteId: m.id,
                     name: m.full_name.isEmpty ? m.email : m.full_name,
                     degree: m.degree ?? "Mentor",
                     year: m.year ?? "",
@@ -347,6 +355,72 @@ final class BTDTStore: ObservableObject {
                 )
             }
         }
+        if let remoteThreads = try? await SupabaseService.shared.fetchChatThreads(), !remoteThreads.isEmpty {
+            let uid = SupabaseService.shared.currentUserId
+            var loaded: [ChatThread] = []
+            for rt in remoteThreads {
+                let peerId = rt.student_id == uid ? rt.mentor_id : rt.student_id
+                let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
+                    remoteId: peerId,
+                    name: "BTDT User",
+                    degree: "Campus Peer",
+                    year: "",
+                    languages: ["English"],
+                    replyMinutes: 15,
+                    aura: 90,
+                    isOnline: true,
+                    bio: ""
+                )
+                let msgs = (try? await SupabaseService.shared.fetchMessages(threadId: rt.id)) ?? []
+                let mappedMsgs = msgs.map { m in
+                    ChatMessage(
+                        remoteId: m.id,
+                        text: m.text,
+                        isFromMe: m.sender_id == uid,
+                        timestamp: "Synced",
+                        imageUrl: m.image_url,
+                        pdfName: m.pdf_name,
+                        pdfUrl: m.pdf_url
+                    )
+                }
+                loaded.append(ChatThread(remoteId: rt.id, peer: matchedPeer, messages: mappedMsgs, unread: false))
+            }
+            if !loaded.isEmpty {
+                self.threads = loaded
+                self.mentorThreads = loaded
+            }
+        }
+        if let remoteBookings = try? await SupabaseService.shared.fetchBookings(), !remoteBookings.isEmpty {
+            let uid = SupabaseService.shared.currentUserId
+            self.sessions = remoteBookings.map { b in
+                let peerName = self.peers.first(where: { $0.remoteId == b.mentor_id })?.name ?? "Mentor"
+                return SessionBooking(
+                    remoteId: b.id,
+                    peerName: peerName,
+                    type: b.tier,
+                    dateLabel: b.notes?.isEmpty == false ? b.notes! : "Scheduled",
+                    status: b.status.capitalized
+                )
+            }
+            self.mentorRequests = remoteBookings
+                .filter { $0.mentor_id == uid }
+                .map { b in
+                    MentorRequest(
+                        remoteId: b.id,
+                        studentName: "Student \(b.student_id.prefix(6))",
+                        route: "\(homeCountry) → \(targetUniversity)",
+                        tier: "\(b.tier) (€\(b.price_eur))",
+                        topic: b.notes ?? "Session request",
+                        status: b.status == "confirmed" ? "accepted" : b.status
+                    )
+                }
+        }
+        if let groups = try? await SupabaseService.shared.fetchPeerGroups() {
+            self.peerGroups = groups
+        }
+        if let memberships = try? await SupabaseService.shared.fetchMyGroupMemberships() {
+            self.myGroupMemberships = memberships
+        }
     }
 
     func completeMentorVerification(eduEmail: String) {
@@ -363,6 +437,9 @@ final class BTDTStore: ObservableObject {
             SupabaseService.shared.signOut()
         }
     }
+
+    @Published var peerGroups: [RemotePeerGroup] = []
+    @Published var myGroupMemberships: [RemoteGroupMembership] = []
 
     @Published var peers: [Peer] = [
         Peer(name: "Aarav Sharma", degree: "M.Sc. Informatics", year: "Year 2", languages: ["Hindi", "English", "German"], replyMinutes: 11, aura: 99, isOnline: true, bio: "Helped 24 incoming students settle in Munich."),

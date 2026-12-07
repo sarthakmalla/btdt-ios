@@ -18,7 +18,10 @@ This document tracks what is already implemented in **BTDT iOS** (`btdt-ios`) an
     - Student ID card photo upload via `PhotosPicker` to Supabase Storage (`mentor-ids` bucket).
 - **Relocation Kit & Safe-Chat (`BTDT/KitView.swift`, `BTDT/ChatView.swift`)**
   - `KitView` syncs task completion (`is_done`) and custom task creation to `kit_tasks`.
-  - `ChatView` sends messages to `chat_messages` while preserving local Safe-Chat contact-blocking rules.
+  - `ChatView` resolves/creates `chat_threads`, polls `chat_messages` every 3s for live receiving, uploads photo/PDF attachments to `chat-attachments`, and enforces local Safe-Chat contact blocking.
+- **Bookings & Peer Groups (`BTDT/PeersView.swift`, `BTDT/MentorView.swift`, `BTDT/SessionsView.swift`)**
+  - `PeersView` loads approved mentors from Supabase, submits bookings to `bookings`, and lets students request to join `peer_groups` (`group_memberships`).
+  - `MentorView` syncs mentor Accept/Decline booking decisions back to Supabase `bookings`.
 - **Admin Consoles (`BTDT/AdminView.swift`, `btdt-web/src/AdminDashboard.tsx`)**
   - In-app **Admin** tab (visible only when `role == "admin"`).
   - Web Admin Dashboard with short-name login, stats, search/role filters, group join approvals, and Student ID photo preview.
@@ -46,16 +49,10 @@ This document tracks what is already implemented in **BTDT iOS** (`btdt-ios`) an
 ---
 
 ## 3. Remaining Engineering Tasks (Next Phase)
-- **Live Chat Receiving & Realtime:**
-  - Subscribe to Supabase Realtime (or poll) in `ChatView.swift` so incoming messages from mentors/students appear live without refreshing.
-  - Wire `chat-attachments` upload/download for Safe-Chat photos and PDFs.
-- **Peer Groups (`group_memberships`):**
-  - Add UI in `PeersView.swift` / `HomeView.swift` for students to request joining a university/country peer group (`POST /rest/v1/group_memberships`), which then appears in the Admin Console for approval.
-- **Bookings & Payments (`SessionsView.swift`):**
-  - Wire 1-tap booking creation (`POST /rest/v1/bookings`) and mentor accept/decline actions (`PATCH /rest/v1/bookings`).
-  - Integrate Stripe (or Apple Pay) if/when paid tiers (*€15 / €25 / €80*) go live.
 - **Automated Student ID Checks (Optional Server-Side):**
   - Add a Supabase Edge Function to check EXIF metadata (tamper detection) and run OCR on uploaded Student IDs before Admin review.
+- **Payments (Optional):**
+  - Integrate Stripe / Apple Pay for paid booking tiers (*€15 / €25 / €80*) when monetization is turned on.
 - **Main Website Integration (`btdt-alpha-upgraded`):**
   - Port `AdminDashboard` into `btdt-alpha-upgraded/admin.html` using the site's native HTML/CSS/JS if you want the Admin Console hosted directly inside your main website.
 - **Push Notifications:**
