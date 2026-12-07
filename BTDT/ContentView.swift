@@ -19,20 +19,18 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch store.selectedTab {
-                case 0: HomeView()
-                case 1: PeersView()
-                case 2: ChatView()
-                case 3: KitView()
-                case 5: AdminView()
-                default: SessionsView()
-                }
+        Group {
+            switch store.selectedTab {
+            case 0: HomeView()
+            case 1: PeersView()
+            case 2: ChatView()
+            case 3: KitView()
+            case 5: AdminView()
+            default: SessionsView()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentMargins(.bottom, store.isInChatThread ? 0 : 88, for: .scrollContent)
-
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isInChatThread {
                 HStack(spacing: 4) {
                     ForEach(tabs, id: \.id) { tab in
@@ -72,9 +70,10 @@ struct ContentView: View {
                 .modifier(LiquidGlassCapsuleModifier())
                 .padding(.horizontal, 18)
                 .padding(.bottom, 6)
-                .ignoresSafeArea(.keyboard)
+                .background(Color.clear)
             }
         }
+        .ignoresSafeArea(.keyboard)
         .tint(.crimzon)
         .preferredColorScheme(.dark)
     }

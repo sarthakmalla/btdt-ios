@@ -245,25 +245,23 @@ struct MentorView: View {
     ]
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch store.mentorTab {
-                case 0: MentorMenteesTab()
-                case 1: MentorRequestsTab()
-                case 2: MentorEarningsTab()
-                default: MentorProfileTab()
-                }
+        Group {
+            switch store.mentorTab {
+            case 0: MentorMenteesTab()
+            case 1: MentorRequestsTab()
+            case 2: MentorEarningsTab()
+            default: MentorProfileTab()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentMargins(.bottom, store.isInChatThread ? 0 : 88, for: .scrollContent)
-
-            // Altiq Editorial Floating Glass Pill Dock (hidden inside active chat thread)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isInChatThread {
                 HStack(spacing: 4) {
                     ForEach(tabs, id: \.id) { tab in
                         let active = store.mentorTab == tab.id
                         Button {
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                store.isInChatThread = false
                                 store.mentorTab = tab.id
                             }
                         } label: {
@@ -289,10 +287,12 @@ struct MentorView: View {
                 .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 2)
-                .ignoresSafeArea(.keyboard)
+                .background(Color.clear)
             }
         }
+        .ignoresSafeArea(.keyboard)
         .tint(.crimzon)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -1023,17 +1023,20 @@ private struct MentorProfileTab: View {
                 }
 
                 // Combined Profile Photo, Name & About Me Card
+                let mentorLocalPhoto = store.mentorPhotoData
+                let mentorRemoteAvatar = store.avatarUrl
+                let mentorInitial = String((store.userName.isEmpty ? "M" : store.userName).prefix(1))
                 Section {
                     HStack(spacing: 14) {
                         PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                             ZStack(alignment: .bottomTrailing) {
-                                if let data = store.mentorPhotoData, let uiImg = UIImage(data: data) {
+                                if let data = mentorLocalPhoto, let uiImg = UIImage(data: data) {
                                     Image(uiImage: uiImg)
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 64, height: 64)
                                         .clipShape(Circle())
-                                } else if let urlStr = store.avatarUrl, let url = URL(string: urlStr) {
+                                } else if let urlStr = mentorRemoteAvatar, let url = URL(string: urlStr) {
                                     AsyncImage(url: url) { phase in
                                         if let img = phase.image {
                                             img.resizable().scaledToFill()
@@ -1048,7 +1051,7 @@ private struct MentorProfileTab: View {
                                         .fill(Color.crimzon.opacity(0.22))
                                         .frame(width: 64, height: 64)
                                         .overlay(
-                                            Text(String((store.userName.isEmpty ? "M" : store.userName).prefix(1)))
+                                            Text(mentorInitial)
                                                 .font(.title2.bold())
                                                 .foregroundStyle(Color.crimzon)
                                         )
