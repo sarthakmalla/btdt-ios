@@ -390,64 +390,74 @@ final class BTDTStore: ObservableObject {
                 )
             }
         }
-        if let remoteThreads = try? await SupabaseService.shared.fetchChatThreads() {
-            let uid = SupabaseService.shared.currentUserId
-            var loaded: [ChatThread] = []
-            for rt in remoteThreads {
-                let peerId = rt.student_id == uid ? rt.mentor_id : rt.student_id
-                let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
-                    remoteId: peerId,
-                    name: "BTDT User",
-                    degree: "Campus Peer",
-                    year: "",
-                    languages: ["English"],
-                    replyMinutes: 15,
-                    aura: 90,
-                    isOnline: true,
-                    bio: ""
+        let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
+        let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
+        let uid = SupabaseService.shared.currentUserId
+        let neededIds = remoteThreads.flatMap { [$0.student_id, $0.mentor_id] }
+            + remoteBookings.flatMap { [$0.student_id, $0.mentor_id] }
+        let profileMap = (try? await SupabaseService.shared.fetchProfilesByIds(neededIds)) ?? [:]
+
+        var loaded: [ChatThread] = []
+        for rt in remoteThreads {
+            let peerId = rt.student_id == uid ? rt.mentor_id : rt.student_id
+            let remotePeer = profileMap[peerId]
+            let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
+                remoteId: peerId,
+                name: remotePeer?.full_name.isEmpty == false ? remotePeer!.full_name : (remotePeer?.email ?? "Campus Peer"),
+                degree: remotePeer?.degree ?? "Student",
+                year: remotePeer?.year ?? "",
+                languages: remotePeer?.languages ?? ["English"],
+                replyMinutes: remotePeer?.reply_minutes ?? 15,
+                aura: remotePeer?.aura ?? 90,
+                isOnline: remotePeer?.is_online ?? false,
+                bio: remotePeer?.bio ?? ""
+            )
+            let msgs = (try? await SupabaseService.shared.fetchMessages(threadId: rt.id)) ?? []
+            let mappedMsgs = msgs.map { m in
+                ChatMessage(
+                    remoteId: m.id,
+                    text: m.text,
+                    isFromMe: m.sender_id == uid,
+                    timestamp: "Live",
+                    imageUrl: m.image_url,
+                    pdfName: m.pdf_name,
+                    pdfUrl: m.pdf_url
                 )
-                let msgs = (try? await SupabaseService.shared.fetchMessages(threadId: rt.id)) ?? []
-                let mappedMsgs = msgs.map { m in
-                    ChatMessage(
-                        remoteId: m.id,
-                        text: m.text,
-                        isFromMe: m.sender_id == uid,
-                        timestamp: "Live",
-                        imageUrl: m.image_url,
-                        pdfName: m.pdf_name,
-                        pdfUrl: m.pdf_url
-                    )
-                }
-                loaded.append(ChatThread(remoteId: rt.id, peer: matchedPeer, messages: mappedMsgs, unread: false))
             }
-            self.threads = loaded
-            self.mentorThreads = loaded
+            loaded.append(ChatThread(remoteId: rt.id, peer: matchedPeer, messages: mappedMsgs, unread: false))
         }
-        if let remoteBookings = try? await SupabaseService.shared.fetchBookings() {
-            let uid = SupabaseService.shared.currentUserId
-            self.sessions = remoteBookings.map { b in
-                let peerName = self.peers.first(where: { $0.remoteId == b.mentor_id })?.name ?? "Mentor"
-                return SessionBooking(
+        self.threads = loaded
+        self.mentorThreads = loaded
+
+        self.sessions = remoteBookings.map { b in
+            let otherId = b.student_id == uid ? b.mentor_id : b.student_id
+            let otherProfile = profileMap[otherId]
+            let peerName = self.peers.first(where: { $0.remoteId == otherId })?.name
+                ?? (otherProfile?.full_name.isEmpty == false ? otherProfile!.full_name : (otherProfile?.email ?? "Peer"))
+            return SessionBooking(
+                remoteId: b.id,
+                peerName: peerName,
+                type: b.tier,
+                dateLabel: b.notes?.isEmpty == false ? b.notes! : "Scheduled",
+                status: b.status.capitalized
+            )
+        }
+        self.mentorRequests = remoteBookings
+            .filter { $0.mentor_id == uid }
+            .map { b in
+                let student = profileMap[b.student_id]
+                let sName = student?.full_name.isEmpty == false ? student!.full_name : (student?.email ?? "Student")
+                let sOrigin = student?.home_country?.isEmpty == false ? student!.home_country! : homeCountry
+                let sUni = student?.target_university?.isEmpty == false ? student!.target_university! : targetUniversity
+                return MentorRequest(
                     remoteId: b.id,
-                    peerName: peerName,
-                    type: b.tier,
-                    dateLabel: b.notes?.isEmpty == false ? b.notes! : "Scheduled",
-                    status: b.status.capitalized
+                    studentName: sName,
+                    route: "\(sOrigin) → \(sUni)",
+                    tier: "\(b.tier) (€\(b.price_eur))",
+                    topic: b.notes ?? "Session request",
+                    status: b.status == "confirmed" ? "accepted" : b.status
                 )
             }
-            self.mentorRequests = remoteBookings
-                .filter { $0.mentor_id == uid }
-                .map { b in
-                    MentorRequest(
-                        remoteId: b.id,
-                        studentName: "Student \(b.student_id.prefix(6))",
-                        route: "\(homeCountry) → \(targetUniversity)",
-                        tier: "\(b.tier) (€\(b.price_eur))",
-                        topic: b.notes ?? "Session request",
-                        status: b.status == "confirmed" ? "accepted" : b.status
-                    )
-                }
-        }
         if let groups = try? await SupabaseService.shared.fetchPeerGroups() {
             self.peerGroups = groups
         }
