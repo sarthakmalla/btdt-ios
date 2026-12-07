@@ -13,23 +13,7 @@ struct PeersView: View {
     @State private var bookingMentor: Peer? = nil
 
     private var routePeers: [Peer] {
-        let uni = store.universityUndecided ? store.targetCountry : store.targetUniversity
-        let from = store.homeCountry
-        let namesByOrigin: [String: (String, String, String)] = [
-            "Hong Kong": ("Chloe Cheung", "Jason Wong", "Tiffany Leung"),
-            "India": ("Aarav Sharma", "Ananya Iyer", "Rohan Kulkarni"),
-            "China": ("Wei Zhang", "Mei Lin", "Lucas Chen"),
-            "Vietnam": ("Minh Nguyen", "Linh Tran", "Duc Pham"),
-            "Brazil": ("Lucas Silva", "Mariana Costa", "Gabriel Santos"),
-            "Turkey": ("Emre Yilmaz", "Zeynep Kaya", "Can Demir"),
-            "Nigeria": ("Chidi Okafor", "Amaka Eze", "Tunde Adeyemi")
-        ]
-        let trio = namesByOrigin[from] ?? ("Alex Chen", "Maya Lin", "Daniel Park")
-        return [
-            Peer(name: trio.0, degree: "M.Sc. Computer Science", year: "Year 2 · \(uni)", languages: ["English", from == "Hong Kong" ? "Cantonese" : "Native"], replyMinutes: 9, aura: 99, isOnline: true, bio: "From \(from), now at \(uni). Happy to help with housing, visa prep & course selection."),
-            Peer(name: trio.1, degree: "M.Sc. Data & Analytics", year: "Year 2 · \(uni)", languages: ["English", from == "Hong Kong" ? "Cantonese" : "Mandarin"], replyMinutes: 14, aura: 97, isOnline: true, bio: "Moved from \(from) to \(store.targetCountry). Ask me about banking, SIMs & part-time jobs."),
-            Peer(name: trio.2, degree: "B.Sc. Engineering", year: "Year 3 · \(uni)", languages: ["English"], replyMinutes: 18, aura: 95, isOnline: false, bio: "3rd-year mentor from \(from) at \(uni). Can review your application & SOP.")
-        ]
+        store.peers
     }
 
     var filteredPeers: [Peer] {
@@ -81,7 +65,25 @@ struct PeersView: View {
                 }
 
                 VStack(spacing: 10) {
-                    ForEach(filteredPeers) { peer in
+                    if filteredPeers.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "person.2.slash")
+                                .font(.title2)
+                                .foregroundStyle(Color.crimzon)
+                            Text("No verified mentors yet")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                            Text("Approved mentors from Supabase will appear here automatically.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(20)
+                        .background(Color.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    } else {
+                        ForEach(filteredPeers) { peer in
                         VStack(alignment: .leading, spacing: 8) {
                             Button {
                                 selectedMentor = peer
@@ -147,6 +149,7 @@ struct PeersView: View {
                         .padding(12)
                         .background(Color.cardSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
                     }
                 }
 

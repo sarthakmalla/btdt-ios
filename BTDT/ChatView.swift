@@ -8,6 +8,12 @@ struct ChatView: View {
     var body: some View {
         NavigationStack {
             List {
+                if store.threads.isEmpty {
+                    Text("No messages yet. Message a mentor from the Mentors tab.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                }
                 ForEach($store.threads) { $thread in
                     NavigationLink(destination: ChatThreadView(thread: $thread)) {
                         HStack(spacing: 12) {
