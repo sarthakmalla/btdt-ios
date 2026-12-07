@@ -22,8 +22,26 @@ create table if not exists public.profiles (
   edu_email text default '',
   student_id_url text,
   avatar_url text,
+  student_stage text default 'Applying',
+  accept_async boolean not null default true,
+  accept_calls boolean not null default true,
+  accept_pickup boolean not null default true,
+  available_days text[] default array['Mon','Tue','Wed','Thu','Fri'],
+  available_start text default '10:30',
+  available_end text default '18:00',
+  calendar_connected boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+-- Safe additive migrations for existing deployments
+alter table public.profiles add column if not exists student_stage text default 'Applying';
+alter table public.profiles add column if not exists accept_async boolean not null default true;
+alter table public.profiles add column if not exists accept_calls boolean not null default true;
+alter table public.profiles add column if not exists accept_pickup boolean not null default true;
+alter table public.profiles add column if not exists available_days text[] default array['Mon','Tue','Wed','Thu','Fri'];
+alter table public.profiles add column if not exists available_start text default '10:30';
+alter table public.profiles add column if not exists available_end text default '18:00';
+alter table public.profiles add column if not exists calendar_connected boolean not null default true;
 
 -- 2. BOOKINGS
 create table if not exists public.bookings (
@@ -109,7 +127,7 @@ returns boolean as $$
     select 1 from public.profiles
     where id = auth.uid() and role = 'admin'
   );
-$$ language sql security definer;
+$$ language sql security definer set search_path = public;
 
 -- Profiles policies
 drop policy if exists "Public can view approved profiles" on public.profiles;
@@ -135,12 +153,14 @@ create policy "Users can insert own profile"
   on public.profiles for insert
   with check (id = auth.uid() or public.is_admin());
 
+drop policy if exists "Users can update own profile, admins can update any" on public.profiles;
 create policy "Users can update own profile, admins can update any"
   on public.profiles for update
-  using (id = auth.uid() or public.is_admin());
+  using (id = auth.uid() or public.is_admin())
+  with check (id = auth.uid() or public.is_admin());
 
--- Prevent non-admins from escalating to admin or approving themselves,
--- while allowing users to switch their own onboarding role between student and mentor.
+-- Prevent non-admins from escalating role/status/verification/aura,
+-- while allowing active/pending users to switch onboarding role between student and mentor.
 create or replace function public.prevent_role_status_escalation()
 returns trigger as $$
 begin
@@ -148,7 +168,16 @@ begin
     if new.status is distinct from old.status then
       raise exception 'Only admins can change status';
     end if;
+    if new.edu_verified is distinct from old.edu_verified then
+      raise exception 'Only admins can verify academic status';
+    end if;
+    if new.aura is distinct from old.aura then
+      raise exception 'Only admins or system can modify aura';
+    end if;
     if new.role is distinct from old.role then
+      if old.status = 'rejected' then
+        raise exception 'Rejected accounts cannot change role';
+      end if;
       if new.role not in ('student', 'mentor') then
         raise exception 'Only admins can assign admin role';
       end if;
@@ -159,34 +188,91 @@ begin
   end if;
   return new;
 end;
-$$ language plpgsql security definer;
+$$ language plpgsql security definer set search_path = public;
 
 drop trigger if exists trg_prevent_role_status_escalation on public.profiles;
 create trigger trg_prevent_role_status_escalation
   before update on public.profiles
   for each row execute function public.prevent_role_status_escalation();
 
--- Bookings policies
+-- Bookings policies & integrity
+drop policy if exists "Users see own bookings, admins see all" on public.bookings;
 create policy "Users see own bookings, admins see all"
   on public.bookings for select
   using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
+drop policy if exists "Students can create bookings" on public.bookings;
 create policy "Students can create bookings"
   on public.bookings for insert
-  with check (student_id = auth.uid());
+  with check (student_id = auth.uid() and student_id <> mentor_id);
 
+drop policy if exists "Participants or admins can update bookings" on public.bookings;
 create policy "Participants or admins can update bookings"
   on public.bookings for update
-  using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+  using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin())
+  with check (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+
+create or replace function public.enforce_booking_integrity()
+returns trigger as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.tier = 'Async Q&A' then new.price_eur := 15;
+    elsif new.tier = '1-on-1 Video Call' then new.price_eur := 25;
+    elsif new.tier = 'Airport Concierge' then new.price_eur := 80;
+    else raise exception 'Unsupported booking tier';
+    end if;
+    if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+      new.status := 'pending';
+    end if;
+  elsif tg_op = 'UPDATE' then
+    if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+      if new.student_id is distinct from old.student_id
+         or new.mentor_id is distinct from old.mentor_id
+         or new.tier is distinct from old.tier
+         or new.price_eur is distinct from old.price_eur then
+        raise exception 'Booking parties, tier, and price cannot be modified';
+      end if;
+      if new.status is distinct from old.status then
+        if auth.uid() = old.student_id and new.status <> 'cancelled' then
+          raise exception 'Students may only cancel their own bookings';
+        end if;
+        if auth.uid() = old.mentor_id and new.status not in ('confirmed', 'cancelled', 'completed') then
+          raise exception 'Invalid mentor booking status transition';
+        end if;
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists trg_enforce_booking_integrity on public.bookings;
+create trigger trg_enforce_booking_integrity
+  before insert or update on public.bookings
+  for each row execute function public.enforce_booking_integrity();
 
 -- Chat policies
+drop policy if exists "Thread participants can view threads" on public.chat_threads;
 create policy "Thread participants can view threads"
   on public.chat_threads for select
   using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
+drop policy if exists "Thread participants can create threads" on public.chat_threads;
 create policy "Thread participants can create threads"
   on public.chat_threads for insert
-  with check (student_id = auth.uid() or mentor_id = auth.uid());
+  with check (
+    student_id <> mentor_id
+    and (
+      student_id = auth.uid()
+      or (
+        mentor_id = auth.uid()
+        and exists (
+          select 1 from public.profiles p where p.id = auth.uid() and p.role in ('mentor', 'admin')
+        )
+      )
+      or public.is_admin()
+    )
+  );
 
 create policy "Thread participants can view messages"
   on public.chat_messages for select
@@ -209,38 +295,70 @@ create policy "Thread participants can send messages"
   );
 
 -- Group memberships policies
+drop policy if exists "Users see own memberships, admins see all" on public.group_memberships;
 create policy "Users see own memberships, admins see all"
   on public.group_memberships for select
   using (user_id = auth.uid() or public.is_admin());
 
+drop policy if exists "Users can request to join a group" on public.group_memberships;
 create policy "Users can request to join a group"
   on public.group_memberships for insert
-  with check (user_id = auth.uid());
+  with check (user_id = auth.uid() and status = 'pending');
 
+drop policy if exists "Users can re-request group join after rejection" on public.group_memberships;
+create policy "Users can re-request group join after rejection"
+  on public.group_memberships for update
+  using (user_id = auth.uid() and status = 'rejected')
+  with check (user_id = auth.uid() and status = 'pending');
+
+drop policy if exists "Admins can approve or reject group memberships" on public.group_memberships;
 create policy "Admins can approve or reject group memberships"
   on public.group_memberships for update
-  using (public.is_admin());
+  using (public.is_admin())
+  with check (public.is_admin());
 
 -- Peer groups policies
+drop policy if exists "Anyone can view peer groups" on public.peer_groups;
 create policy "Anyone can view peer groups"
   on public.peer_groups for select
   using (true);
 
+drop policy if exists "Admins can manage peer groups" on public.peer_groups;
 create policy "Admins can manage peer groups"
   on public.peer_groups for all
-  using (public.is_admin());
+  using (public.is_admin())
+  with check (public.is_admin());
 
 -- Kit tasks policies
+drop policy if exists "Users see own kit tasks" on public.kit_tasks;
 create policy "Users see own kit tasks"
   on public.kit_tasks for select
   using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
+drop policy if exists "Users and mentors can insert kit tasks" on public.kit_tasks;
 create policy "Users and mentors can insert kit tasks"
   on public.kit_tasks for insert
-  with check (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+  with check (
+    user_id = auth.uid()
+    or public.is_admin()
+    or (
+      mentor_id = auth.uid()
+      and (
+        exists (select 1 from public.chat_threads t where t.mentor_id = auth.uid() and t.student_id = user_id)
+        or exists (select 1 from public.bookings b where b.mentor_id = auth.uid() and b.student_id = user_id)
+      )
+    )
+  );
 
+drop policy if exists "Users and mentors can update kit tasks" on public.kit_tasks;
 create policy "Users and mentors can update kit tasks"
   on public.kit_tasks for update
+  using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin())
+  with check (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+
+drop policy if exists "Users and mentors can delete kit tasks" on public.kit_tasks;
+create policy "Users and mentors can delete kit tasks"
+  on public.kit_tasks for delete
   using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
 -- Auto-create public.profiles row whenever a new auth user signs up (Email, Google, Apple, or Dashboard)
@@ -251,14 +369,18 @@ begin
   values (
     new.id,
     coalesce(new.email, ''),
-    coalesce(new.raw_user_meta_data->>'full_name', split_part(coalesce(new.email, ''), '@', 1)),
+    coalesce(
+      nullif(new.raw_user_meta_data->>'full_name', ''),
+      nullif(new.raw_user_meta_data->>'name', ''),
+      split_part(coalesce(new.email, ''), '@', 1)
+    ),
     'student',
     'pending'
   )
   on conflict (id) do nothing;
   return new;
 end;
-$$ language plpgsql security definer;
+$$ language plpgsql security definer set search_path = public;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
@@ -268,3 +390,49 @@ create trigger on_auth_user_created
 -- Schema & table grants for Supabase anon/authenticated roles
 grant usage on schema public to anon, authenticated;
 grant select, insert, update on all tables in schema public to anon, authenticated;
+grant delete on public.kit_tasks to authenticated;
+
+-- Private storage bucket policies (mentor-ids, chat-attachments) and public avatars
+insert into storage.buckets (id, name, public) values ('mentor-ids', 'mentor-ids', false) on conflict (id) do update set public = false;
+insert into storage.buckets (id, name, public) values ('chat-attachments', 'chat-attachments', false) on conflict (id) do update set public = false;
+insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true) on conflict (id) do update set public = true;
+
+drop policy if exists "Users upload own mentor ID, admins read all" on storage.objects;
+create policy "Users upload own mentor ID, admins read all"
+  on storage.objects for select
+  using (bucket_id = 'mentor-ids' and (auth.uid()::text = split_part(name, '.', 1) or public.is_admin()));
+
+drop policy if exists "Users insert own mentor ID" on storage.objects;
+create policy "Users insert own mentor ID"
+  on storage.objects for insert
+  with check (bucket_id = 'mentor-ids' and auth.uid()::text = split_part(name, '.', 1));
+
+drop policy if exists "Users update own mentor ID" on storage.objects;
+create policy "Users update own mentor ID"
+  on storage.objects for update
+  using (bucket_id = 'mentor-ids' and auth.uid()::text = split_part(name, '.', 1));
+
+drop policy if exists "Authenticated users upload chat attachments" on storage.objects;
+create policy "Authenticated users upload chat attachments"
+  on storage.objects for insert
+  with check (bucket_id = 'chat-attachments' and auth.uid()::text = (storage.foldername(name))[1]);
+
+drop policy if exists "Authenticated users read chat attachments" on storage.objects;
+create policy "Authenticated users read chat attachments"
+  on storage.objects for select
+  using (bucket_id = 'chat-attachments' and auth.role() = 'authenticated');
+
+drop policy if exists "Anyone reads avatars" on storage.objects;
+create policy "Anyone reads avatars"
+  on storage.objects for select
+  using (bucket_id = 'avatars');
+
+drop policy if exists "Users upload own avatar" on storage.objects;
+create policy "Users upload own avatar"
+  on storage.objects for insert
+  with check (bucket_id = 'avatars' and auth.uid()::text = split_part(name, '.', 1));
+
+drop policy if exists "Users update own avatar" on storage.objects;
+create policy "Users update own avatar"
+  on storage.objects for update
+  using (bucket_id = 'avatars' and auth.uid()::text = split_part(name, '.', 1));

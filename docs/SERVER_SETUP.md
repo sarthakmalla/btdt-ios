@@ -14,11 +14,12 @@ This guide walks you through setting up the free Supabase backend for **BTDT iOS
 3. Copy and paste the entire contents of [`docs/supabase_schema.sql`](./supabase_schema.sql).
 4. Click **Run** (or `Cmd + Enter`). You should see `Success. No rows returned`.
 
-## 3. Enable Storage Buckets (Avatars & Chat Attachments)
-1. Go to **Storage** in the left sidebar.
-2. Create two buckets:
-   - `avatars` (set to **Public** so profile photos load in-app)
-   - `chat-attachments` (keep **Private**, accessed via signed URLs)
+## 3. Enable Storage Buckets (Avatars, Mentor IDs & Chat Attachments)
+1. Go to **Storage** in the left sidebar (also created automatically by `docs/supabase_schema.sql` along with RLS policies).
+2. Confirm three buckets exist:
+   - `avatars` (**Public** so profile photos load in-app)
+   - `mentor-ids` (**Private**, admin & owner read only via signed URLs)
+   - `chat-attachments` (**Private**, accessed via signed URLs)
 
 ## 4. Enable Realtime for Safe-Chat
 1. Go to **Database → Replication** (or **Table Editor → chat_messages**).
@@ -29,6 +30,10 @@ This guide walks you through setting up the free Supabase backend for **BTDT iOS
 2. Copy:
    - **Project URL** (`SUPABASE_URL`, e.g., `https://xxxx.supabase.co`)
    - **anon / public key** (`SUPABASE_ANON_KEY`)
-3. Add these to:
-   - **iOS (`btdt-ios`):** `BTDT/SupabaseConfig.swift` (never commit real keys to a public repo; use `.xcconfig` or gitignored config for production).
+3. Configure keys in:
+   - **iOS (`btdt-ios`):** `BTDT/SupabaseService.swift` (`SupabaseConfig`, reading optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` env vars or built-in defaults; never commit private service-role keys).
    - **Web (`btdt-web`):** `.env` as `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
+
+## 6. Authentication Providers
+- Enable **Email** and **Google** (add redirect URL `btdt://auth-callback`) in **Authentication → Providers / URL Configuration**.
+- Enable **Apple** under **Authentication → Providers → Apple** if using Sign In with Apple on physical devices.
