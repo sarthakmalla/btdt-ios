@@ -51,6 +51,40 @@ struct ChatView: View {
     }
 }
 
+private struct RemoteChatImage: View {
+    let urlString: String
+    let onTap: (Data) -> Void
+    @State private var imageData: Data?
+
+    var body: some View {
+        Group {
+            if let data = imageData, let uiImg = UIImage(data: data) {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: 220, maxHeight: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onTapGesture { onTap(data) }
+            } else {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.cardSurface)
+                    .frame(width: 180, height: 120)
+                    .overlay(ProgressView().tint(Color.crimzon))
+            }
+        }
+        .task {
+            guard imageData == nil, let url = URL(string: urlString) else { return }
+            var req = URLRequest(url: url)
+            req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
+            req.setValue("Bearer \(SupabaseService.shared.accessToken ?? SupabaseConfig.anonKey)", forHTTPHeaderField: "Authorization")
+            if let (data, res) = try? await URLSession.shared.data(for: req),
+               let http = res as? HTTPURLResponse, http.statusCode < 400 {
+                self.imageData = data
+            }
+        }
+    }
+}
+
 private struct PreviewImageItem: Identifiable {
     let id = UUID()
     let data: Data
@@ -125,6 +159,10 @@ struct ChatThreadView: View {
                                         .onTapGesture {
                                             previewImage = PreviewImageItem(data: data)
                                         }
+                                } else if let imageUrl = msg.imageUrl {
+                                    RemoteChatImage(urlString: imageUrl) { loadedData in
+                                        previewImage = PreviewImageItem(data: loadedData)
+                                    }
                                 } else if let pdf = msg.pdfName {
                                     HStack(spacing: 8) {
                                         Image(systemName: "doc.fill")
