@@ -22,6 +22,7 @@ struct PeersView: View {
     @State private var filter: PeerFilter = .all
     @State private var searchText = ""
     @State private var activeSheet: ActivePeerSheet? = nil
+    @State private var pendingBookMentor: Peer? = nil
     @State private var selectedGroup: RemotePeerGroup? = nil
     @State private var actionError: String? = nil
     @State private var groupError: String? = nil
@@ -362,18 +363,20 @@ struct PeersView: View {
                     }
                 }
             }
-            .sheet(item: $activeSheet) { sheet in
+            .sheet(item: $activeSheet, onDismiss: {
+                if let next = pendingBookMentor {
+                    pendingBookMentor = nil
+                    activeSheet = .book(next)
+                }
+            }) { sheet in
                 switch sheet {
                 case .detail(let mentor):
                     MentorDetailSheet(mentor: mentor, onMessage: {
                         activeSheet = nil
                         openChat(with: mentor)
                     }, onBook: {
+                        pendingBookMentor = mentor
                         activeSheet = nil
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(250))
-                            activeSheet = .book(mentor)
-                        }
                     })
                 case .book(let mentor):
                     BookSessionSheet(mentor: mentor) { tier, slot in

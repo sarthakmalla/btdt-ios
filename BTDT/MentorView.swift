@@ -4,6 +4,8 @@ import PhotosUI
 struct MentorTopBar: ViewModifier {
     @EnvironmentObject var store: BTDTStore
     @State private var showNotifications = false
+    @State private var isUpdatingStatus = false
+    @State private var statusToggleError: String? = nil
     var showSignOut = false
 
     private var unreadCount: Int {
@@ -15,12 +17,25 @@ struct MentorTopBar: ViewModifier {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
+                        guard !isUpdatingStatus else { return }
+                        let previous = store.isMentorOnline
+                        let next = !previous
                         withAnimation(.easeInOut(duration: 0.2)) {
-                            store.isMentorOnline.toggle()
-                            if !store.isMentorOnline { store.lastOnlineDate = Date() }
+                            store.isMentorOnline = next
+                            if !next { store.lastOnlineDate = Date() }
                         }
-                        let online = store.isMentorOnline
-                        Task { try? await SupabaseService.shared.saveProfileDetails(isOnline: online) }
+                        isUpdatingStatus = true
+                        Task {
+                            defer { isUpdatingStatus = false }
+                            do {
+                                try await SupabaseService.shared.saveProfileDetails(isOnline: next)
+                            } catch {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    store.isMentorOnline = previous
+                                }
+                                statusToggleError = "Could not update online status: \(error.localizedDescription)"
+                            }
+                        }
                     } label: {
                         HStack(spacing: 5) {
                             Circle()
@@ -31,6 +46,7 @@ struct MentorTopBar: ViewModifier {
                                 .foregroundStyle(store.isMentorOnline ? .green : .red)
                         }
                     }
+                    .disabled(isUpdatingStatus)
 
                 }
 
@@ -103,6 +119,11 @@ struct MentorTopBar: ViewModifier {
                 }
                 .presentationDetents([.medium])
                 .preferredColorScheme(.dark)
+            }
+            .alert("Status Update Failed", isPresented: Binding(get: { statusToggleError != nil }, set: { if !$0 { statusToggleError = nil } })) {
+                Button("OK", role: .cancel) { statusToggleError = nil }
+            } message: {
+                Text(statusToggleError ?? "")
             }
     }
 }
@@ -694,9 +715,11 @@ private struct MentorMenteesTab: View {
                         }
                     }
                     .onAppear {
-                        if checklistRecipient.isEmpty, let first = menteeOptions.first?.1 {
+                        let validIds = Set(menteeOptions.map(\.1))
+                        if !validIds.contains(checklistRecipient), let first = menteeOptions.first?.1 {
                             checklistRecipient = first
                         }
+                        checklistError = nil
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())

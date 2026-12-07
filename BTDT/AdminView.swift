@@ -58,6 +58,7 @@ struct AdminView: View {
     @State private var newGroupName = ""
     @State private var newGroupUni = "TU Munich"
     @State private var newGroupHome = "India"
+    @State private var createGroupError: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -272,32 +273,53 @@ struct AdminView: View {
                                 ForEach(UniversityCatalog.all.map(\.name), id: \.self) { Text($0).tag($0) }
                             }
                         }
+                        if let createGroupError {
+                            Section {
+                                Text(createGroupError)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                            }
+                        }
                         Section {
-                            Button("Create Group") {
+                            Button(busyActionId == "create_group" ? "Creating..." : "Create Group") {
                                 let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let home = newGroupHome.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !name.isEmpty, !home.isEmpty else { return }
+                                guard !name.isEmpty, !home.isEmpty, busyActionId == nil else { return }
+                                busyActionId = "create_group"
+                                createGroupError = nil
                                 Task {
+                                    defer { busyActionId = nil }
                                     do {
                                         _ = try await supabase.createPeerGroup(name: name, university: newGroupUni, homeCountry: home)
                                         newGroupName = ""
+                                        createGroupError = nil
                                         showCreateGroup = false
                                         await loadData()
                                         await store.loadFromSupabase()
                                     } catch {
-                                        statusMessage = "Error: \(error.localizedDescription)"
+                                        createGroupError = error.localizedDescription
                                     }
                                 }
                             }
                             .foregroundStyle(Color.crimzon)
+                            .disabled(
+                                busyActionId == "create_group"
+                                || newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || newGroupHome.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            )
                         }
                     }
+                    .onAppear { createGroupError = nil }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
                     .navigationTitle("New Peer Group")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Cancel") { showCreateGroup = false }.foregroundStyle(Color.crimzon)
+                            Button("Cancel") {
+                                createGroupError = nil
+                                showCreateGroup = false
+                            }
+                            .foregroundStyle(Color.crimzon)
                         }
                     }
                 }

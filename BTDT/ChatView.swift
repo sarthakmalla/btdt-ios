@@ -143,6 +143,7 @@ struct ChatThreadView: View {
     @State private var previewImage: PreviewImageItem? = nil
     @State private var blockedWarning: String? = nil
     @State private var isPolling = false
+    @State private var inFlightIds: Set<UUID> = []
     @FocusState private var inputFocused: Bool
 
     private func ensureRemoteThreadId() async throws -> String? {
@@ -173,26 +174,38 @@ struct ChatThreadView: View {
             guard let mid = msg.remoteId else { return nil }
             return (mid, msg)
         }, uniquingKeysWith: { first, _ in first })
+        let oldByImageUrl = Dictionary(thread.messages.compactMap { msg -> (String, Data)? in
+            guard let url = msg.imageUrl, let data = msg.imageData else { return nil }
+            return (url, data)
+        }, uniquingKeysWith: { first, _ in first })
 
         var merged = remote.map { m in
             let old = oldByRemote[m.id]
+            let cachedImg = old?.imageData ?? m.image_url.flatMap { oldByImageUrl[$0] }
             return ChatMessage(
                 id: UUID(uuidString: m.id) ?? BTDTStore.deterministicUUID(seed: "msg:\(m.id)"),
                 remoteId: m.id,
                 text: m.text,
                 isFromMe: m.sender_id == uid,
                 timestamp: BTDTStore.formatMessageTimestamp(m.created_at),
-                imageData: old?.imageData,
+                imageData: cachedImg,
                 imageUrl: m.image_url,
                 pdfName: m.pdf_name,
                 pdfUrl: m.pdf_url
             )
         }
-        let remoteTexts = Set(merged.map { "\($0.text)|\($0.pdfName ?? "")" })
-        let pendingLocal = thread.messages.filter { $0.remoteId == nil && !remoteTexts.contains("\($0.text)|\($0.pdfName ?? "")") }
+        let pendingLocal = thread.messages.filter { $0.remoteId == nil && inFlightIds.contains($0.id) }
         merged.append(contentsOf: pendingLocal)
         thread.messages = merged
+        store.syncThread(thread)
         store.markThreadRead(threadId: rid, messageCount: remote.count)
+    }
+
+    private func failLocalMessage(_ id: UUID, reason: String) {
+        inFlightIds.remove(id)
+        thread.messages.removeAll { $0.id == id }
+        store.syncThread(thread)
+        blockedWarning = reason
     }
 
     private func containsPersonalContact(_ text: String) -> Bool {
@@ -352,16 +365,21 @@ struct ChatThreadView: View {
                     }
                     blockedWarning = nil
                     let localMsg = ChatMessage(text: trimmed, isFromMe: true, timestamp: "Now")
+                    inFlightIds.insert(localMsg.id)
                     thread.messages.append(localMsg)
+                    store.syncThread(thread)
                     draft = ""
                     Task {
                         do {
-                            guard let tid = try await ensureRemoteThreadId() else { return }
+                            guard let tid = try await ensureRemoteThreadId() else {
+                                failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
+                                return
+                            }
                             try await SupabaseService.shared.sendChatMessage(threadId: tid, text: trimmed)
+                            inFlightIds.remove(localMsg.id)
                             await refreshMessages()
                         } catch {
-                            thread.messages.removeAll { $0.id == localMsg.id }
-                            blockedWarning = "Failed to send message: \(error.localizedDescription)"
+                            failLocalMessage(localMsg.id, reason: "Failed to send message: \(error.localizedDescription)")
                         }
                     }
                 } label: {
@@ -410,31 +428,43 @@ struct ChatThreadView: View {
         }
         .onDisappear {
             store.isInChatThread = false
+            store.syncThread(thread)
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhoto, matching: .images)
         .onChange(of: selectedPhoto) { _, newItem in
             guard let item = newItem else { return }
             Task {
                 defer { selectedPhoto = nil }
+                var localId: UUID? = nil
                 do {
                     if let raw = try await item.loadTransferable(type: Data.self) {
                         let compressed = SupabaseService.shared.normalizedJPEGData(from: raw)
                         let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", imageData: compressed)
+                        localId = localMsg.id
+                        inFlightIds.insert(localMsg.id)
                         thread.messages.append(localMsg)
-                        guard let tid = try await ensureRemoteThreadId() else { return }
+                        store.syncThread(thread)
+                        guard let tid = try await ensureRemoteThreadId() else {
+                            failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
+                            return
+                        }
                         guard let imgUrl = try await SupabaseService.shared.uploadChatAttachment(data: compressed, filename: "photo.jpg", contentType: "image/jpeg") else {
-                            thread.messages.removeAll { $0.id == localMsg.id }
-                            blockedWarning = "Photo upload failed."
+                            failLocalMessage(localMsg.id, reason: "Photo upload failed.")
                             return
                         }
                         if let idx = thread.messages.firstIndex(where: { $0.id == localMsg.id }) {
                             thread.messages[idx].imageUrl = imgUrl
                         }
                         try await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", imageUrl: imgUrl)
+                        inFlightIds.remove(localMsg.id)
                         await refreshMessages()
                     }
                 } catch {
-                    blockedWarning = "Photo failed: \(error.localizedDescription)"
+                    if let localId {
+                        failLocalMessage(localId, reason: "Photo failed: \(error.localizedDescription)")
+                    } else {
+                        blockedWarning = "Photo failed: \(error.localizedDescription)"
+                    }
                 }
             }
         }
@@ -442,26 +472,30 @@ struct ChatThreadView: View {
             if case .success(let url) = result {
                 let name = url.lastPathComponent
                 let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: name)
+                inFlightIds.insert(localMsg.id)
                 thread.messages.append(localMsg)
+                store.syncThread(thread)
                 Task {
                     do {
-                        guard let tid = try await ensureRemoteThreadId() else { return }
+                        guard let tid = try await ensureRemoteThreadId() else {
+                            failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
+                            return
+                        }
                         let accessed = url.startAccessingSecurityScopedResource()
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                         let pdfData = try Data(contentsOf: url)
                         guard let pdfUrl = try await SupabaseService.shared.uploadChatAttachment(data: pdfData, filename: name, contentType: "application/pdf") else {
-                            thread.messages.removeAll { $0.id == localMsg.id }
-                            blockedWarning = "PDF upload failed."
+                            failLocalMessage(localMsg.id, reason: "PDF upload failed.")
                             return
                         }
                         if let idx = thread.messages.firstIndex(where: { $0.id == localMsg.id }) {
                             thread.messages[idx].pdfUrl = pdfUrl
                         }
                         try await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", pdfName: name, pdfUrl: pdfUrl)
+                        inFlightIds.remove(localMsg.id)
                         await refreshMessages()
                     } catch {
-                        thread.messages.removeAll { $0.id == localMsg.id }
-                        blockedWarning = "PDF failed: \(error.localizedDescription)"
+                        failLocalMessage(localMsg.id, reason: "PDF failed: \(error.localizedDescription)")
                     }
                 }
             }
