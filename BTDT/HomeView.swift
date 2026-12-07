@@ -24,6 +24,18 @@ struct HomeView: View {
         }
     }
 
+    private var quickFacts: (living: String, intake: String, housing: String, currencyIcon: String) {
+        switch store.targetCountry {
+        case "United States": return ("$1,600/mo", "Aug / Jan", "12w prior", "dollarsign.circle.fill")
+        case "United Kingdom": return ("£1,200/mo", "Sep / Jan", "10w prior", "sterlingsign.circle.fill")
+        case "Canada": return ("C$1,500/mo", "Sep / Jan", "10w prior", "dollarsign.circle.fill")
+        case "Australia": return ("A$1,700/mo", "Feb / Jul", "8w prior", "dollarsign.circle.fill")
+        case "Poland": return ("2,800 PLN/mo", "Oct / Feb", "6w prior", "banknote.fill")
+        case "Switzerland": return ("CHF 1,850/mo", "Sep / Feb", "10w prior", "francsign.circle.fill")
+        default: return ("€950/mo", "Oct / Apr", "8w prior", "eurosign.circle.fill")
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -267,9 +279,9 @@ struct HomeView: View {
                         Text("\(store.targetCountry) Quick Facts")
                             .font(.headline)
                         HStack(spacing: 10) {
-                            QuickFactCard(label: "LIVING", value: "€950/mo", icon: "eurosign.circle.fill")
-                            QuickFactCard(label: "INTAKE", value: "Oct / Apr", icon: "calendar")
-                            QuickFactCard(label: "HOUSING", value: "8w prior", icon: "house.fill")
+                            QuickFactCard(label: "LIVING", value: quickFacts.living, icon: quickFacts.currencyIcon)
+                            QuickFactCard(label: "INTAKE", value: quickFacts.intake, icon: "calendar")
+                            QuickFactCard(label: "HOUSING", value: quickFacts.housing, icon: "house.fill")
                         }
                     }
 
@@ -292,7 +304,10 @@ struct HomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 24)
+                .padding(.bottom, 96)
+            }
+            .refreshable {
+                await store.loadFromSupabase()
             }
             .background(AltiqBackground())
             .toolbar(.hidden, for: .navigationBar)

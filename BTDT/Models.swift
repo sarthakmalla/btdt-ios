@@ -149,7 +149,7 @@ struct SessionBooking: Identifiable {
     let peerName: String
     let type: String
     let dateLabel: String
-    let status: String
+    var status: String
 }
 
 struct MentorRequest: Identifiable {
