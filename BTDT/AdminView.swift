@@ -1,5 +1,49 @@
 import SwiftUI
 
+private struct AdminSignedImage: View {
+    let urlString: String
+    @State private var imageData: Data?
+    @State private var failed = false
+
+    private func load() async {
+        failed = false
+        do {
+            let data = try await SupabaseService.shared.fetchAuthenticatedData(from: urlString)
+            if UIImage(data: data) != nil {
+                self.imageData = data
+            } else {
+                self.failed = true
+            }
+        } catch {
+            self.failed = true
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let imageData, let uiImg = UIImage(data: imageData) {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 160)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else if failed {
+                Button("Tap to retry Student ID preview") {
+                    Task { await load() }
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+            } else {
+                ProgressView().frame(height: 60)
+            }
+        }
+        .task(id: urlString) {
+            guard imageData == nil else { return }
+            await load()
+        }
+    }
+}
+
 struct AdminView: View {
     @EnvironmentObject var store: BTDTStore
     @StateObject private var supabase = SupabaseService.shared
@@ -8,7 +52,12 @@ struct AdminView: View {
     @State private var peerGroups: [RemotePeerGroup] = []
     @State private var pendingGroups: [RemoteGroupMembership] = []
     @State private var isLoading = false
+    @State private var busyActionId: String? = nil
     @State private var statusMessage: String?
+    @State private var showCreateGroup = false
+    @State private var newGroupName = ""
+    @State private var newGroupUni = "TU Munich"
+    @State private var newGroupHome = "India"
 
     var body: some View {
         NavigationStack {
@@ -18,6 +67,17 @@ struct AdminView: View {
                         Label("Supabase keys not configured yet. See docs/SERVER_SETUP.md.", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .font(.footnote)
+                    }
+                }
+
+                if isLoading {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(Color.crimzon)
+                            Text("Loading admin records...")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -59,21 +119,8 @@ struct AdminView: View {
                                         .font(.caption2.bold())
                                         .foregroundStyle(.green)
                                 }
-                                if let idUrlStr = profile.student_id_url, let idUrl = URL(string: idUrlStr) {
-                                    AsyncImage(url: idUrl) { phase in
-                                        switch phase {
-                                        case .success(let image):
-                                            image
-                                                .resizable()
-                                                .scaledToFit()
-                                                .frame(maxHeight: 160)
-                                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        case .empty:
-                                            ProgressView().frame(height: 60)
-                                        default:
-                                            EmptyView()
-                                        }
-                                    }
+                                if let idUrlStr = profile.student_id_url, !idUrlStr.isEmpty {
+                                    AdminSignedImage(urlString: idUrlStr)
                                 }
                                 HStack(spacing: 12) {
                                     Button("Approve") {
@@ -81,17 +128,20 @@ struct AdminView: View {
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .tint(.green)
+                                    .disabled(busyActionId == profile.id)
 
                                     Button("Approve as Mentor") {
                                         Task { await approveProfile(profile, asMentor: true) }
                                     }
                                     .buttonStyle(.bordered)
+                                    .disabled(busyActionId == profile.id)
 
                                     Button("Reject") {
                                         Task { await rejectProfile(profile) }
                                     }
                                     .buttonStyle(.bordered)
                                     .tint(.red)
+                                    .disabled(busyActionId == profile.id)
                                 }
                                 .font(.caption)
                                 .padding(.top, 4)
@@ -124,6 +174,7 @@ struct AdminView: View {
                                 .buttonStyle(.borderedProminent)
                                 .tint(.green)
                                 .font(.caption)
+                                .disabled(busyActionId == req.id)
 
                                 Button("Reject") {
                                     Task { await updateGroup(req.id, status: "rejected") }
@@ -131,35 +182,127 @@ struct AdminView: View {
                                 .buttonStyle(.bordered)
                                 .tint(.red)
                                 .font(.caption)
+                                .disabled(busyActionId == req.id)
                             }
                         }
                     }
                 }
 
+                Section {
+                    Button {
+                        showCreateGroup = true
+                    } label: {
+                        Label("Create Campus Peer Group", systemImage: "plus.circle.fill")
+                            .foregroundStyle(Color.crimzon)
+                    }
+                    ForEach(peerGroups) { grp in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(grp.name).font(.subheadline.weight(.semibold))
+                            Text("\(grp.home_country) → \(grp.university)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Peer Groups (\(peerGroups.count))")
+                }
+
                 Section("All Users (\(allProfiles.count))") {
                     ForEach(allProfiles) { user in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(user.full_name.isEmpty ? user.email : user.full_name)
-                                    .font(.subheadline.bold())
-                                Text("\(user.role.uppercased()) • \(user.status.uppercased())")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(user.full_name.isEmpty ? user.email : user.full_name)
+                                        .font(.subheadline.bold())
+                                    Text("\(user.role.uppercased()) • \(user.status.uppercased())")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
                             }
-                            Spacer()
-                            if user.role != "mentor" && user.role != "admin" {
-                                Button("Make Mentor") {
-                                    Task {
-                                        await approveProfile(user, asMentor: true)
-                                        await loadData()
+                            if user.role != "admin" {
+                                HStack(spacing: 8) {
+                                    if user.status != "approved" {
+                                        Button("Approve") {
+                                            Task { await approveProfile(user, asMentor: user.role == "mentor") }
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(.green)
+                                        .font(.caption)
+                                        .disabled(busyActionId == user.id)
+                                    }
+                                    if user.role == "student" {
+                                        Button("Make Mentor") {
+                                            Task { await approveProfile(user, asMentor: true) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .font(.caption)
+                                        .disabled(busyActionId == user.id)
+                                    } else if user.role == "mentor" {
+                                        Button("Set Student") {
+                                            Task { await demoteToStudent(user) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .font(.caption)
+                                        .disabled(busyActionId == user.id)
+                                    }
+                                    if user.status != "rejected" {
+                                        Button("Reject") {
+                                            Task { await rejectProfile(user) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .tint(.red)
+                                        .font(.caption)
+                                        .disabled(busyActionId == user.id)
                                     }
                                 }
-                                .buttonStyle(.bordered)
-                                .font(.caption)
                             }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            .sheet(isPresented: $showCreateGroup) {
+                NavigationStack {
+                    Form {
+                        Section("New Campus Peer Group") {
+                            TextField("Group Name (e.g. India → TU Munich Fall 26)", text: $newGroupName)
+                            TextField("Home Country", text: $newGroupHome)
+                            Picker("University", selection: $newGroupUni) {
+                                ForEach(UniversityCatalog.all.map(\.name), id: \.self) { Text($0).tag($0) }
+                            }
+                        }
+                        Section {
+                            Button("Create Group") {
+                                let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let home = newGroupHome.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !name.isEmpty, !home.isEmpty else { return }
+                                Task {
+                                    do {
+                                        _ = try await supabase.createPeerGroup(name: name, university: newGroupUni, homeCountry: home)
+                                        newGroupName = ""
+                                        showCreateGroup = false
+                                        await loadData()
+                                        await store.loadFromSupabase()
+                                    } catch {
+                                        statusMessage = "Error: \(error.localizedDescription)"
+                                    }
+                                }
+                            }
+                            .foregroundStyle(Color.crimzon)
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(AltiqBackground())
+                    .navigationTitle("New Peer Group")
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Cancel") { showCreateGroup = false }.foregroundStyle(Color.crimzon)
                         }
                     }
                 }
+                .presentationDetents([.medium])
+                .preferredColorScheme(.dark)
             }
             .refreshable {
                 await loadData()
@@ -191,6 +334,7 @@ struct AdminView: View {
 
     private func loadData() async {
         isLoading = true
+        statusMessage = nil
         defer { isLoading = false }
         do {
             pendingProfiles = try await supabase.fetchPendingProfiles().filter { $0.role != "admin" }
@@ -203,12 +347,15 @@ struct AdminView: View {
     }
 
     private func approveProfile(_ profile: RemoteProfile, asMentor: Bool) async {
+        busyActionId = profile.id
+        defer { busyActionId = nil }
         do {
+            let verifyEdu = asMentor || (profile.role == "mentor" && !(profile.edu_email ?? "").isEmpty)
             try await supabase.updateProfile(
                 id: profile.id,
                 role: asMentor ? "mentor" : profile.role,
                 status: "approved",
-                eduVerified: asMentor ? true : nil
+                eduVerified: verifyEdu ? true : nil
             )
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Approved \(profile.email)"
@@ -219,22 +366,42 @@ struct AdminView: View {
         }
     }
 
+    private func demoteToStudent(_ profile: RemoteProfile) async {
+        busyActionId = profile.id
+        defer { busyActionId = nil }
+        do {
+            try await supabase.updateProfile(id: profile.id, role: "student", status: "approved", eduVerified: false)
+            statusMessage = "Switched \(profile.email) to student"
+            await loadData()
+            await store.loadFromSupabase()
+        } catch {
+            statusMessage = "Error: \(error.localizedDescription)"
+        }
+    }
+
     private func rejectProfile(_ profile: RemoteProfile) async {
+        busyActionId = profile.id
+        defer { busyActionId = nil }
         do {
             try await supabase.updateProfile(id: profile.id, status: "rejected")
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Rejected \(profile.email)"
             await loadData()
+            await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
         }
     }
 
     private func updateGroup(_ id: String, status: String) async {
+        busyActionId = id
+        defer { busyActionId = nil }
         do {
             try await supabase.updateGroupMembership(id: id, status: status)
             pendingGroups.removeAll { $0.id == id }
             statusMessage = "Group request \(status)"
+            await loadData()
+            await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
         }

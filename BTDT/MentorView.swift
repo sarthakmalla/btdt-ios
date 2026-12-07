@@ -62,19 +62,31 @@ struct MentorTopBar: ViewModifier {
                 NavigationStack {
                     List {
                         Section("Notifications") {
+                            if store.mentorRequests.isEmpty {
+                                Text("No notifications yet.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                             ForEach(store.mentorRequests) { req in
-                                HStack(spacing: 10) {
-                                    Image(systemName: req.status == "pending" ? "bell.badge.fill" : "checkmark.circle.fill")
-                                        .foregroundStyle(req.status == "pending" ? Color.crimzon : .green)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(req.studentName) · \(req.tier)")
-                                            .font(.subheadline.weight(.semibold))
-                                        Text(req.topic)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
+                                Button {
+                                    showNotifications = false
+                                    store.mentorTab = 1
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: req.status == "pending" ? "bell.badge.fill" : "checkmark.circle.fill")
+                                            .foregroundStyle(req.status == "pending" ? Color.crimzon : .green)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(req.studentName) · \(req.tier)")
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                            Text(req.topic)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
                                     }
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -90,6 +102,7 @@ struct MentorTopBar: ViewModifier {
                     }
                 }
                 .presentationDetents([.medium])
+                .preferredColorScheme(.dark)
             }
     }
 }
@@ -132,20 +145,28 @@ struct MentorVerificationCard: View {
                         .padding(10)
                         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
 
-                    Button(otpSent ? "Resend" : "Send OTP") {
+                    Button(otpSent ? "Resend" : "Verify .edu") {
+                        let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard MentorVerifyView.isAcademicEmail(cleanEdu) else {
+                            statusText = "Enter a valid university email (.edu, .de, .ac, etc.)."
+                            return
+                        }
                         Task {
                             do {
-                                try await SupabaseService.shared.sendEduOTP(eduEmail: eduEmail.trimmingCharacters(in: .whitespaces))
+                                try await SupabaseService.shared.sendEduOTP(eduEmail: cleanEdu)
                                 otpSent = true
-                                statusText = "OTP sent to \(eduEmail)"
-                            } catch {
-                                statusText = error.localizedDescription
+                                statusText = "OTP sent to \(cleanEdu)"
+                            } catch let err as NSError {
+                                if err.code == 202 {
+                                    store.mentorEduEmail = cleanEdu
+                                }
+                                statusText = err.localizedDescription
                             }
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.crimzon)
-                    .disabled(eduEmail.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
                 if otpSent {
@@ -158,10 +179,11 @@ struct MentorVerificationCard: View {
                         Button("Verify") {
                             Task {
                                 do {
-                                    let cleanEdu = eduEmail.trimmingCharacters(in: .whitespaces)
-                                    try await SupabaseService.shared.verifyEduOTP(eduEmail: cleanEdu, code: otpCode.trimmingCharacters(in: .whitespaces))
-                                    store.completeMentorVerification(eduEmail: cleanEdu)
-                                    statusText = "Mentor .edu email verified!"
+                                    let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let cleanCode = otpCode.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    try await SupabaseService.shared.verifyEduOTP(eduEmail: cleanEdu, code: cleanCode)
+                                    store.mentorEduEmail = cleanEdu
+                                    statusText = "OTP confirmed and submitted for Admin approval."
                                 } catch {
                                     statusText = error.localizedDescription
                                 }
@@ -169,7 +191,7 @@ struct MentorVerificationCard: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
-                        .disabled(otpCode.trimmingCharacters(in: .whitespaces).count < 6)
+                        .disabled(otpCode.trimmingCharacters(in: .whitespacesAndNewlines).count < 6)
                     }
                 }
 
@@ -277,14 +299,52 @@ struct MentorView: View {
 private struct MentorRequestsTab: View {
     @EnvironmentObject var store: BTDTStore
     @State private var filter = "All"
-    private let filters = ["All", "Pending", "Accepted"]
+    @State private var requestError: String? = nil
+    @State private var processingRequestId: String? = nil
+    private let filters = ["All", "Pending", "Accepted", "Completed"]
 
-    private var visibleRequests: [Binding<MentorRequest>] {
-        $store.mentorRequests.filter { req in
+    private var visibleRequests: [MentorRequest] {
+        store.mentorRequests.filter { req in
             switch filter {
-            case "Pending": return req.wrappedValue.status == "pending"
-            case "Accepted": return req.wrappedValue.status == "accepted"
+            case "Pending": return req.status == "pending"
+            case "Accepted": return req.status == "accepted"
+            case "Completed": return req.status == "completed"
             default: return true
+            }
+        }
+    }
+
+    private func iconForStatus(_ status: String) -> String {
+        switch status {
+        case "accepted", "completed": return "checkmark.circle.fill"
+        case "declined", "cancelled": return "xmark.circle.fill"
+        default: return "clock"
+        }
+    }
+
+    private func updateRequestStatus(_ req: MentorRequest, newLocal: String, newRemote: String, createThread: Bool = false) {
+        guard let idx = store.mentorRequests.firstIndex(where: { $0.id == req.id }) else { return }
+        let prev = store.mentorRequests[idx].status
+        requestError = nil
+        withAnimation(.spring(response: 0.25)) {
+            store.mentorRequests[idx].status = newLocal
+        }
+        guard let rid = req.remoteId else { return }
+        processingRequestId = rid
+        let sId = req.studentId
+        Task {
+            defer { processingRequestId = nil }
+            do {
+                try await SupabaseService.shared.updateBookingStatus(id: rid, status: newRemote)
+                if createThread, let sId, let mId = SupabaseService.shared.currentUserId {
+                    _ = try await SupabaseService.shared.createOrGetThread(studentId: sId, mentorId: mId)
+                    await store.loadFromSupabase()
+                }
+            } catch {
+                if let rIdx = store.mentorRequests.firstIndex(where: { $0.id == req.id }) {
+                    store.mentorRequests[rIdx].status = prev
+                }
+                requestError = "Could not update booking: \(error.localizedDescription)"
             }
         }
     }
@@ -324,6 +384,12 @@ private struct MentorRequestsTab: View {
                     }
                     .padding(.top, 4)
 
+                    if let requestError {
+                        Text(requestError)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                    }
+
                     if visibleRequests.isEmpty {
                         Text("No booking requests yet.")
                             .font(.subheadline)
@@ -334,7 +400,7 @@ private struct MentorRequestsTab: View {
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
-                    ForEach(visibleRequests) { $req in
+                    ForEach(visibleRequests) { req in
                         VStack(alignment: .leading, spacing: 14) {
                             // Top Boarding-Pass Row: Avatar + Name + Price
                             HStack(spacing: 12) {
@@ -383,7 +449,7 @@ private struct MentorRequestsTab: View {
                                 Text("“\(req.topic)”")
                                     .font(.subheadline)
                                     .foregroundStyle(.white.opacity(0.88))
-                                Label(req.status.capitalized, systemImage: "clock")
+                                Label(req.status.capitalized, systemImage: iconForStatus(req.status))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -392,10 +458,7 @@ private struct MentorRequestsTab: View {
                             if req.status == "pending" {
                                 HStack {
                                     Button {
-                                        withAnimation(.spring(response: 0.25)) { req.status = "declined" }
-                                        if let rid = req.remoteId {
-                                            Task { try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "cancelled") }
-                                        }
+                                        updateRequestStatus(req, newLocal: "declined", newRemote: "cancelled")
                                     } label: {
                                         Text("Decline")
                                             .font(.caption.weight(.medium))
@@ -404,21 +467,12 @@ private struct MentorRequestsTab: View {
                                             .padding(.vertical, 8)
                                     }
                                     .buttonStyle(.plain)
+                                    .disabled(processingRequestId == req.remoteId)
 
                                     Spacer()
 
                                     Button {
-                                        withAnimation(.spring(response: 0.25)) { req.status = "accepted" }
-                                        if let rid = req.remoteId {
-                                            let sId = req.studentId
-                                            Task {
-                                                try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "confirmed")
-                                                if let sId, let mId = SupabaseService.shared.currentUserId {
-                                                    _ = try? await SupabaseService.shared.createOrGetThread(studentId: sId, mentorId: mId)
-                                                    await store.loadFromSupabase()
-                                                }
-                                            }
-                                        }
+                                        updateRequestStatus(req, newLocal: "accepted", newRemote: "confirmed", createThread: true)
                                     } label: {
                                         HStack(spacing: 4) {
                                             Text("Accept")
@@ -433,15 +487,39 @@ private struct MentorRequestsTab: View {
                                         .clipShape(Capsule())
                                     }
                                     .buttonStyle(.plain)
+                                    .disabled(processingRequestId == req.remoteId)
+                                }
+                            } else if req.status == "accepted" {
+                                HStack {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(Color.green)
+                                            .frame(width: 7, height: 7)
+                                        Text("Accepted · Ready in Chat")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.green)
+                                    }
+                                    Spacer()
+                                    Button("Mark Completed") {
+                                        updateRequestStatus(req, newLocal: "completed", newRemote: "completed")
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Color.green.opacity(0.2))
+                                    .foregroundStyle(.green)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+                                    .disabled(processingRequestId == req.remoteId)
                                 }
                             } else {
                                 HStack(spacing: 6) {
                                     Circle()
-                                        .fill(req.status == "accepted" ? Color.green : Color.secondary)
+                                        .fill(req.status == "completed" ? Color.green : Color.secondary)
                                         .frame(width: 7, height: 7)
-                                    Text(req.status == "accepted" ? "Accepted · Ready in Chat" : "Declined")
+                                    Text(req.status == "completed" ? "Completed · Added to Earnings" : req.status.capitalized)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(req.status == "accepted" ? .green : .secondary)
+                                        .foregroundStyle(req.status == "completed" ? .green : .secondary)
                                 }
                             }
                         }
@@ -482,6 +560,8 @@ private struct MentorMenteesTab: View {
     @State private var checklistRecipient = ""
     @State private var checklistTitle = ""
     @State private var checklistNote = ""
+    @State private var isSendingChecklist = false
+    @State private var checklistError: String? = nil
 
     private var menteeOptions: [(String, String)] {
         store.mentorThreads.map { ($0.peer.name, $0.peer.remoteId ?? $0.peer.name) }
@@ -577,24 +657,40 @@ private struct MentorMenteesTab: View {
                             TextField("Personalized recommendation & budget note...", text: $checklistNote, axis: .vertical)
                                 .lineLimit(3...5)
                         }
+                        if let checklistError {
+                            Section {
+                                Text(checklistError)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                            }
+                        }
                         Section {
-                            Button("Send to Mentee Checklist") {
+                            Button(isSendingChecklist ? "Sending..." : "Send to Mentee Checklist") {
                                 let t = checklistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let n = checklistNote.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !t.isEmpty else { return }
-                                store.addMentorChecklistTask(
-                                    phase: checklistPhase,
-                                    title: t,
-                                    subtitle: "Customized by your mentor",
-                                    note: n.isEmpty ? "Tailored to your move & budget." : n,
-                                    recipientEmail: checklistRecipient
-                                )
-                                checklistTitle = ""
-                                checklistNote = ""
-                                showChecklistSheet = false
+                                guard !t.isEmpty, !isSendingChecklist else { return }
+                                isSendingChecklist = true
+                                checklistError = nil
+                                Task {
+                                    defer { isSendingChecklist = false }
+                                    do {
+                                        try await store.addMentorChecklistTask(
+                                            phase: checklistPhase,
+                                            title: t,
+                                            subtitle: "Customized by your mentor",
+                                            note: n.isEmpty ? "Tailored to your move & budget." : n,
+                                            recipientEmail: checklistRecipient
+                                        )
+                                        checklistTitle = ""
+                                        checklistNote = ""
+                                        showChecklistSheet = false
+                                    } catch {
+                                        checklistError = "Could not send item: \(error.localizedDescription)"
+                                    }
+                                }
                             }
                             .foregroundStyle(Color.crimzon)
-                            .disabled(menteeOptions.isEmpty || checklistTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(isSendingChecklist || menteeOptions.isEmpty || checklistTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                     }
                     .onAppear {
@@ -625,16 +721,17 @@ private struct MentorEarningsTab: View {
 
     private var completedPayouts: [(String, String, String, String)] {
         store.mentorRequests
-            .filter { $0.status == "accepted" }
+            .filter { $0.status == "accepted" || $0.status == "completed" }
             .map { req in
                 let price = req.tier.contains("80") ? "€80.00" : (req.tier.contains("15") ? "€15.00" : "€25.00")
-                return (req.studentName, req.tier, "Confirmed", price)
+                let statusLabel = req.status == "completed" ? "Completed" : "Confirmed"
+                return (req.studentName, req.tier, statusLabel, price)
             }
     }
 
     private var totalBalanceEur: Int {
         store.mentorRequests
-            .filter { $0.status == "accepted" }
+            .filter { $0.status == "accepted" || $0.status == "completed" }
             .reduce(0) { sum, req in
                 sum + (req.tier.contains("80") ? 80 : (req.tier.contains("15") ? 15 : 25))
             }
@@ -650,11 +747,11 @@ private struct MentorEarningsTab: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack {
-                                Text("PAYOUT BALANCE")
+                                Text("BOOKING LEDGER")
                                     .font(.caption2.monospaced().weight(.bold))
                                     .foregroundStyle(Color.crimzon)
                                 Spacer()
-                                Label("Stripe Instant", systemImage: "checkmark.seal.fill")
+                                Label("Tracked Sessions", systemImage: "checkmark.seal.fill")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.green)
                             }
@@ -718,15 +815,21 @@ private struct MentorEarningsTab: View {
 
                     ServiceToggleCard(
                         icon: "airplane.arrival",
-                        title: "Airport Pickup Add-On",
+                        title: "Airport Concierge",
                         subtitle: "Meet at arrivals & transit setup",
-                        price: "+€40",
+                        price: "€80",
                         isOn: $store.acceptPickup
                     )
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
+            }
+            .onChange(of: store.acceptAsync) { _, _ in Task { try? await store.syncMentorSettingsToSupabase() } }
+            .onChange(of: store.acceptCalls) { _, _ in Task { try? await store.syncMentorSettingsToSupabase() } }
+            .onChange(of: store.acceptPickup) { _, _ in Task { try? await store.syncMentorSettingsToSupabase() } }
+            .refreshable {
+                await store.loadFromSupabase()
             }
             .background(AltiqBackground())
             .navigationTitle("Earnings")
@@ -864,6 +967,7 @@ private struct MentorProfileTab: View {
     @State private var showAvailabilitySheet = false
     @State private var showAuraReviews = false
     @State private var languageInput = ""
+    @State private var profileSaveError: String? = nil
 
     private let weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -883,22 +987,13 @@ private struct MentorProfileTab: View {
 
     private let auraReviews: [(String, String, Int, String)] = []
 
-    private func universityAsset(for uni: String) -> String {
-        switch uni {
-        case "TU Munich": return "uni_tum"
-        case "ETH Zürich": return "uni_ethz"
-        case "University of Oxford": return "uni_oxford"
-        case "University of Toronto": return "uni_uoft"
-        case "McGill University": return "uni_mcgill"
-        case "University of Bologna": return "uni_unibo"
-        case "RWTH Aachen": return "uni_rwth"
-        case "TU Delft": return "uni_delft"
-        case "Trinity College Dublin": return "uni_tcd"
-        default: return "uni_tum"
-        }
-    }
-
-    private let homeCountries = ["India", "Nigeria", "Turkey", "Brazil", "Vietnam", "Colombia", "South Korea", "Sri Lanka", "Pakistan", "Bangladesh", "Nepal", "Indonesia", "Mexico", "Kenya"]
+    private let homeCountries: [String] = {
+        let locale = Locale(identifier: "en_US")
+        return Locale.Region.isoRegions
+            .filter { $0.subRegions.isEmpty && $0.identifier.count == 2 }
+            .compactMap { locale.localizedString(forRegionCode: $0.identifier) }
+            .sorted()
+    }()
     private let allLanguages = ["English", "German", "Hindi", "Mandarin", "Spanish", "French", "Portuguese", "Turkish", "Italian", "Arabic", "Korean", "Japanese", "Polish", "Dutch", "Vietnamese"]
 
     private var languageSuggestions: [String] {
@@ -919,6 +1014,14 @@ private struct MentorProfileTab: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let profileSaveError {
+                    Section {
+                        Text(profileSaveError)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                    }
+                }
+
                 // Combined Profile Photo, Name & About Me Card
                 Section {
                     HStack(spacing: 14) {
@@ -930,6 +1033,16 @@ private struct MentorProfileTab: View {
                                         .scaledToFill()
                                         .frame(width: 64, height: 64)
                                         .clipShape(Circle())
+                                } else if let urlStr = store.avatarUrl, let url = URL(string: urlStr) {
+                                    AsyncImage(url: url) { phase in
+                                        if let img = phase.image {
+                                            img.resizable().scaledToFill()
+                                        } else {
+                                            Circle().fill(Color.crimzon.opacity(0.22))
+                                        }
+                                    }
+                                    .frame(width: 64, height: 64)
+                                    .clipShape(Circle())
                                 } else {
                                     Circle()
                                         .fill(Color.crimzon.opacity(0.22))
@@ -951,10 +1064,13 @@ private struct MentorProfileTab: View {
                         }
                         .buttonStyle(.plain)
                         .onChange(of: selectedPhotoItem) { _, newItem in
+                            guard let newItem else { return }
                             Task {
-                                if let data = try? await newItem?.loadTransferable(type: Data.self) {
-                                    await MainActor.run {
-                                        store.saveMentorPhoto(data)
+                                if let raw = try? await newItem.loadTransferable(type: Data.self) {
+                                    let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
+                                    store.saveMentorPhoto(compressed)
+                                    if let uploadedUrl = try? await SupabaseService.shared.uploadAvatar(imageData: compressed) {
+                                        store.avatarUrl = uploadedUrl
                                     }
                                 }
                             }
@@ -968,10 +1084,12 @@ private struct MentorProfileTab: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                let slug = store.userName
+                                let rawSlug = store.userName
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
                                     .lowercased()
                                     .replacingOccurrences(of: " ", with: "-")
-                                    .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "mentor"
+                                    .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+                                let slug = rawSlug.isEmpty ? "mentor" : rawSlug
                                 let shareURL = URL(string: "https://btdt.app/mentor/\(slug)") ?? URL(string: "https://btdt.app")!
                                 ShareLink(item: shareURL) {
                                     Image(systemName: "square.and.arrow.up")
@@ -1021,9 +1139,9 @@ private struct MentorProfileTab: View {
                             .lineLimit(2...5)
                             .focused($aboutFocused)
                     } else {
-                        Text(store.mentorBio)
+                        Text(store.mentorBio.isEmpty ? "Tap Edit to add a short bio for incoming students." : store.mentorBio)
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(store.mentorBio.isEmpty ? Color.secondary : Color.white.opacity(0.85))
                             .lineLimit(3)
                     }
                 } header: {
@@ -1032,7 +1150,16 @@ private struct MentorProfileTab: View {
                         Spacer()
                         Button(isEditingAbout ? "Save" : "Edit") {
                             withAnimation(.easeInOut(duration: 0.2)) {
-                                if isEditingAbout { store.syncMentorOnboardingToSupabase() }
+                                if isEditingAbout {
+                                    profileSaveError = nil
+                                    Task {
+                                        do {
+                                            try await store.syncMentorOnboardingToSupabase()
+                                        } catch {
+                                            profileSaveError = error.localizedDescription
+                                        }
+                                    }
+                                }
                                 isEditingAbout.toggle()
                                 aboutFocused = isEditingAbout
                             }
@@ -1072,7 +1199,7 @@ private struct MentorProfileTab: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("\(store.mentorHomeCountry) → \(store.mentorUniversity)")
                                     .font(.subheadline.weight(.semibold))
-                                Text("\(store.mentorHostCountry) · \(store.mentorDegree)")
+                                Text(store.mentorDegree.isEmpty ? store.mentorHostCountry : "\(store.mentorHostCountry) · \(store.mentorDegree)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1085,7 +1212,16 @@ private struct MentorProfileTab: View {
                         Spacer()
                         Button(isEditingOrigin ? "Save" : "Edit") {
                             withAnimation(.easeInOut(duration: 0.2)) {
-                                if isEditingOrigin { store.syncMentorOnboardingToSupabase() }
+                                if isEditingOrigin {
+                                    profileSaveError = nil
+                                    Task {
+                                        do {
+                                            try await store.syncMentorOnboardingToSupabase()
+                                        } catch {
+                                            profileSaveError = error.localizedDescription
+                                        }
+                                    }
+                                }
                                 isEditingOrigin.toggle()
                             }
                         }
@@ -1164,7 +1300,14 @@ private struct MentorProfileTab: View {
                                         addLanguage(languageSuggestions.first ?? languageInput)
                                     }
                                     isEditingLanguages = false
-                                    store.syncMentorOnboardingToSupabase()
+                                    profileSaveError = nil
+                                    Task {
+                                        do {
+                                            try await store.syncMentorOnboardingToSupabase()
+                                        } catch {
+                                            profileSaveError = error.localizedDescription
+                                        }
+                                    }
                                 } else {
                                     isEditingLanguages = true
                                 }
@@ -1292,7 +1435,7 @@ private struct MentorProfileTab: View {
                             }
                         }
 
-                        Section("Available Hours (Your Local Time · CET)") {
+                        Section("Available Hours (Your Local Time · \(TimeZone.current.abbreviation() ?? "Local"))") {
                             DatePicker("From", selection: $store.mentorStartTime, displayedComponents: .hourAndMinute)
                             DatePicker("To", selection: $store.mentorEndTime, displayedComponents: .hourAndMinute)
                         }
@@ -1302,7 +1445,7 @@ private struct MentorProfileTab: View {
                                 .tint(.green)
                                 .onChange(of: store.isMentorOnline) { _, isOnline in
                                     if !isOnline { store.lastOnlineDate = Date() }
-                                    Task { try? await SupabaseService.shared.saveProfileDetails(isOnline: isOnline) }
+                                    Task { try? await store.syncMentorSettingsToSupabase() }
                                 }
                             Toggle("Sync Apple Calendar", isOn: $store.calendarConnected)
                                 .tint(.crimzon)
@@ -1314,12 +1457,22 @@ private struct MentorProfileTab: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { showAvailabilitySheet = false }
-                                .foregroundStyle(Color.crimzon)
+                            Button("Done") {
+                                showAvailabilitySheet = false
+                                Task {
+                                    do {
+                                        try await store.syncMentorSettingsToSupabase()
+                                    } catch {
+                                        profileSaveError = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .foregroundStyle(Color.crimzon)
                         }
                     }
                 }
                 .presentationDetents([.large])
+                .preferredColorScheme(.dark)
             }
         }
     }
