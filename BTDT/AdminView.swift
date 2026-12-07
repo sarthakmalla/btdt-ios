@@ -3,6 +3,7 @@ import SwiftUI
 struct AdminView: View {
     @StateObject private var supabase = SupabaseService.shared
     @State private var pendingProfiles: [RemoteProfile] = []
+    @State private var allProfiles: [RemoteProfile] = []
     @State private var pendingGroups: [RemoteGroupMembership] = []
     @State private var isLoading = false
     @State private var statusMessage: String?
@@ -50,6 +51,27 @@ struct AdminView: View {
                                     Text("\(profile.home_country ?? "") → \(uni)")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
+                                }
+                                if profile.edu_verified == true {
+                                    Label(".edu OTP Verified (\(profile.edu_email ?? ""))", systemImage: "checkmark.seal.fill")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.green)
+                                }
+                                if let idUrlStr = profile.student_id_url, let idUrl = URL(string: idUrlStr) {
+                                    AsyncImage(url: idUrl) { phase in
+                                        switch phase {
+                                        case .success(let image):
+                                            image
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(maxHeight: 160)
+                                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        case .empty:
+                                            ProgressView().frame(height: 60)
+                                        default:
+                                            EmptyView()
+                                        }
+                                    }
                                 }
                                 HStack(spacing: 12) {
                                     Button("Approve") {
@@ -109,6 +131,31 @@ struct AdminView: View {
                         }
                     }
                 }
+
+                Section("All Users (\(allProfiles.count))") {
+                    ForEach(allProfiles) { user in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(user.full_name.isEmpty ? user.email : user.full_name)
+                                    .font(.subheadline.bold())
+                                Text("\(user.role.uppercased()) • \(user.status.uppercased())")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if user.role != "mentor" && user.role != "admin" {
+                                Button("Make Mentor") {
+                                    Task {
+                                        await approveProfile(user, asMentor: true)
+                                        await loadData()
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .font(.caption)
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle("Admin Console")
             .toolbar {
@@ -130,7 +177,8 @@ struct AdminView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            pendingProfiles = try await supabase.fetchPendingProfiles()
+            pendingProfiles = try await supabase.fetchPendingProfiles().filter { $0.role != "admin" }
+            allProfiles = try await supabase.fetchAllProfiles()
             pendingGroups = try await supabase.fetchPendingGroupMemberships()
         } catch {
             statusMessage = "Failed to load: \(error.localizedDescription)"

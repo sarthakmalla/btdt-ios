@@ -116,7 +116,12 @@ struct AuthView: View {
         Task {
             do {
                 try await SupabaseService.shared.signUp(email: trimmedEmail, password: password, fullName: fullName)
-                store.completeAuth(name: fullName, email: trimmedEmail)
+                if SupabaseConfig.isConfigured && SupabaseService.shared.accessToken == nil {
+                    errorMessage = "Verification link sent to \(trimmedEmail). Confirm your email, then log in."
+                    mode = .signIn
+                } else {
+                    store.completeAuth(name: fullName, email: trimmedEmail)
+                }
             } catch {
                 errorMessage = error.localizedDescription
             }
