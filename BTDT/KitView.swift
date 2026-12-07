@@ -25,7 +25,7 @@ struct KitView: View {
                             .foregroundStyle(Color.crimzon)
                             .font(.title3)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Personalized for \(store.homeCountry) → \(store.targetUniversity)")
+                            Text("Personalized for \(store.homeCountry) → \(store.universityUndecided ? store.targetCountry : store.targetUniversity)")
                                 .font(.subheadline.weight(.semibold))
                             Text("Tasks & notes are kept up to date by your matched mentors.")
                                 .font(.caption)
