@@ -185,6 +185,8 @@ struct ChatThreadView: View {
                     }
                     blockedWarning = nil
                     thread.messages.append(ChatMessage(text: trimmed, isFromMe: true, timestamp: "Now"))
+                    let threadId = thread.id.uuidString.lowercased()
+                    Task { try? await SupabaseService.shared.sendChatMessage(threadId: threadId, text: trimmed) }
                     draft = ""
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")

@@ -1,9 +1,9 @@
 import Foundation
+import AuthenticationServices
 
 enum SupabaseConfig {
-    // Replace with your Supabase Project URL and anon key from Project Settings -> API
-    static let url = ProcessInfo.processInfo.environment["SUPABASE_URL"] ?? "https://YOUR_PROJECT_ID.supabase.co"
-    static let anonKey = ProcessInfo.processInfo.environment["SUPABASE_ANON_KEY"] ?? "YOUR_SUPABASE_ANON_KEY"
+    static let url = ProcessInfo.processInfo.environment["SUPABASE_URL"] ?? "https://pfyswwiwbzbzkiuignxw.supabase.co"
+    static let anonKey = ProcessInfo.processInfo.environment["SUPABASE_ANON_KEY"] ?? "sb_publishable_3-YLBVeMOMpOEe41S3XMQg_0WMfP8DJ"
 
     static var isConfigured: Bool {
         !url.contains("YOUR_PROJECT_ID") && !anonKey.contains("YOUR_SUPABASE_ANON_KEY")
@@ -19,7 +19,41 @@ struct RemoteProfile: Codable, Identifiable {
     var home_country: String?
     var target_country: String?
     var target_university: String?
+    var degree: String?
+    var year: String?
+    var bio: String?
+    var languages: [String]?
+    var aura: Int?
+    var is_online: Bool?
+    var reply_minutes: Int?
     var edu_verified: Bool?
+    var student_id_url: String?
+}
+
+struct RemoteChatThread: Codable, Identifiable {
+    let id: String
+    let student_id: String
+    let mentor_id: String
+    let created_at: String?
+}
+
+struct RemoteChatMessage: Codable, Identifiable {
+    let id: String
+    let thread_id: String
+    let sender_id: String
+    let text: String
+    let created_at: String?
+}
+
+struct RemoteKitTask: Codable, Identifiable {
+    let id: String
+    let user_id: String
+    let phase: String
+    let title: String
+    let subtitle: String?
+    let mentor_note: String?
+    var is_done: Bool
+    var decision: String
 }
 
 struct RemoteGroupMembership: Codable, Identifiable {
@@ -47,6 +81,129 @@ final class SupabaseService: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
         return req
+    }
+
+    struct AuthResponse: Codable {
+        let access_token: String?
+        let user: AuthUser?
+        let msg: String?
+        let error_description: String?
+    }
+
+    struct AuthUser: Codable {
+        let id: String
+        let email: String?
+    }
+
+    func signIn(email: String, password: String) async throws -> RemoteProfile? {
+        guard SupabaseConfig.isConfigured else { return nil }
+        let body = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
+        guard let req = makeRequest(path: "/auth/v1/token?grant_type=password", method: "POST", body: body) else { return nil }
+        let (data, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 {
+            let errObj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            let msg = (errObj["error_description"] as? String)
+                ?? (errObj["msg"] as? String)
+                ?? (errObj["message"] as? String)
+                ?? String(data: data, encoding: .utf8)
+                ?? "Sign in failed"
+            throw NSError(domain: "SupabaseAuth", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        self.accessToken = auth.access_token
+        self.currentUserId = auth.user?.id
+        if let uid = auth.user?.id,
+           let profileReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1") {
+            if let (pData, _) = try? await URLSession.shared.data(for: profileReq),
+               let profiles = try? JSONDecoder().decode([RemoteProfile].self, from: pData),
+               let profile = profiles.first {
+                self.currentRole = profile.role
+                return profile
+            }
+        }
+        return nil
+    }
+
+    func signUp(email: String, password: String, fullName: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let body = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
+        guard let req = makeRequest(path: "/auth/v1/signup", method: "POST", body: body) else { return }
+        let (data, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 {
+            let errObj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            let msg = (errObj["error_description"] as? String)
+                ?? (errObj["msg"] as? String)
+                ?? (errObj["message"] as? String)
+                ?? String(data: data, encoding: .utf8)
+                ?? "Sign up failed"
+            throw NSError(domain: "SupabaseAuth", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        self.accessToken = auth.access_token
+        self.currentUserId = auth.user?.id
+        if let uid = auth.user?.id {
+            let profilePayload: [String: Any] = [
+                "id": uid,
+                "email": email,
+                "full_name": fullName,
+                "role": "student",
+                "status": "pending"
+            ]
+            let pBody = try JSONSerialization.data(withJSONObject: profilePayload)
+            if let pReq = makeRequest(path: "/rest/v1/profiles", method: "POST", body: pBody) {
+                _ = try await URLSession.shared.data(for: pReq)
+            }
+        }
+    }
+
+    func signInWithGoogle() async throws -> RemoteProfile? {
+        guard SupabaseConfig.isConfigured else { return nil }
+        let redirectURL = "btdt://auth-callback"
+        let encodedRedirect = redirectURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? redirectURL
+        guard let authURL = URL(string: "\(SupabaseConfig.url)/auth/v1/authorize?provider=google&redirect_to=\(encodedRedirect)") else {
+            return nil
+        }
+
+        let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: authURL, callbackURLScheme: "btdt") { url, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let url {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(throwing: NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "No callback URL"]))
+                }
+            }
+            session.prefersEphemeralWebBrowserSession = false
+            session.start()
+        }
+
+        // Supabase returns access_token in URL fragment (#access_token=...)
+        if let fragment = callbackURL.fragment {
+            let params = Dictionary(uniqueKeysWithValues: fragment.split(separator: "&").compactMap { pair -> (String, String)? in
+                let parts = pair.split(separator: "=", maxSplits: 1)
+                guard parts.count == 2 else { return nil }
+                return (String(parts[0]), String(parts[1]))
+            })
+            if let token = params["access_token"] {
+                self.accessToken = token
+                if let userReq = makeRequest(path: "/auth/v1/user") {
+                    let (uData, _) = try await URLSession.shared.data(for: userReq)
+                    if let user = try? JSONDecoder().decode(AuthUser.self, from: uData) {
+                        self.currentUserId = user.id
+                        if let pReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(user.id)&limit=1") {
+                            let (pData, _) = try await URLSession.shared.data(for: pReq)
+                            let profiles = try? JSONDecoder().decode([RemoteProfile].self, from: pData)
+                            if let profile = profiles?.first {
+                                self.currentRole = profile.role
+                                return profile
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     func fetchPendingProfiles() async throws -> [RemoteProfile] {
@@ -87,10 +244,159 @@ final class SupabaseService: ObservableObject {
         return try JSONDecoder().decode([RemoteGroupMembership].self, from: data)
     }
 
+    func signOut() {
+        accessToken = nil
+        currentUserId = nil
+        currentRole = "student"
+    }
+
+    func saveProfileDetails(
+        role: String? = nil,
+        homeCountry: String? = nil,
+        targetCountry: String? = nil,
+        targetUniversity: String? = nil,
+        degree: String? = nil,
+        year: String? = nil,
+        bio: String? = nil,
+        languages: [String]? = nil
+    ) async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        var payload: [String: Any] = [:]
+        if let role { payload["role"] = role }
+        if let homeCountry { payload["home_country"] = homeCountry }
+        if let targetCountry { payload["target_country"] = targetCountry }
+        if let targetUniversity { payload["target_university"] = targetUniversity }
+        if let degree { payload["degree"] = degree }
+        if let year { payload["year"] = year }
+        if let bio { payload["bio"] = bio }
+        if let languages { payload["languages"] = languages }
+        guard !payload.isEmpty else { return }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) else { return }
+        _ = try await URLSession.shared.data(for: req)
+    }
+
+    func fetchApprovedMentors() async throws -> [RemoteProfile] {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(path: "/rest/v1/profiles?role=eq.mentor&status=eq.approved&order=aura.desc") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteProfile].self, from: data)) ?? []
+    }
+
+    func fetchChatThreads() async throws -> [RemoteChatThread] {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/chat_threads?or=(student_id.eq.\(uid),mentor_id.eq.\(uid))&order=created_at.desc") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteChatThread].self, from: data)) ?? []
+    }
+
+    func fetchMessages(threadId: String) async throws -> [RemoteChatMessage] {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(path: "/rest/v1/chat_messages?thread_id=eq.\(threadId)&order=created_at.asc") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteChatMessage].self, from: data)) ?? []
+    }
+
+    func sendChatMessage(threadId: String, text: String) async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "thread_id": threadId,
+            "sender_id": uid,
+            "text": text
+        ])
+        guard let req = makeRequest(path: "/rest/v1/chat_messages", method: "POST", body: body) else { return }
+        _ = try await URLSession.shared.data(for: req)
+    }
+
+    func fetchKitTasks() async throws -> [RemoteKitTask] {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/kit_tasks?user_id=eq.\(uid)&order=created_at.asc") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteKitTask].self, from: data)) ?? []
+    }
+
+    func toggleKitTask(id: String, isDone: Bool) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let body = try JSONSerialization.data(withJSONObject: ["is_done": isDone])
+        guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(id)", method: "PATCH", body: body) else { return }
+        _ = try await URLSession.shared.data(for: req)
+    }
+
+    func createKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String) async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "id": id,
+            "user_id": uid,
+            "phase": phase,
+            "title": title,
+            "subtitle": subtitle,
+            "mentor_note": mentorNote,
+            "is_done": false
+        ])
+        guard let req = makeRequest(path: "/rest/v1/kit_tasks", method: "POST", body: body) else { return }
+        _ = try await URLSession.shared.data(for: req)
+    }
+
+    func uploadStudentID(imageData: Data) async throws -> String? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        let path = "/storage/v1/object/mentor-ids/\(uid).jpg"
+        guard let url = URL(string: "\(SupabaseConfig.url)\(path)") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(accessToken ?? SupabaseConfig.anonKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        req.setValue("true", forHTTPHeaderField: "x-upsert")
+        req.httpBody = imageData
+        let (_, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 {
+            throw NSError(domain: "SupabaseStorage", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "Failed to upload Student ID"])
+        }
+        let publicURL = "\(SupabaseConfig.url)/storage/v1/object/public/mentor-ids/\(uid).jpg"
+        let body = try JSONSerialization.data(withJSONObject: ["student_id_url": publicURL])
+        if let pReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) {
+            _ = try await URLSession.shared.data(for: pReq)
+        }
+        return publicURL
+    }
+
     func updateGroupMembership(id: String, status: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["status": status])
         guard let req = makeRequest(path: "/rest/v1/group_memberships?id=eq.\(id)", method: "PATCH", body: body) else { return }
         _ = try await URLSession.shared.data(for: req)
+    }
+
+    func sendEduOTP(eduEmail: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let body = try JSONSerialization.data(withJSONObject: ["email": eduEmail, "create_user": false])
+        guard let req = makeRequest(path: "/auth/v1/otp", method: "POST", body: body) else { return }
+        let (data, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 {
+            let msg = String(data: data, encoding: .utf8) ?? "Failed to send OTP"
+            throw NSError(domain: "SupabaseOTP", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+    }
+
+    func verifyEduOTP(eduEmail: String, code: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let body = try JSONSerialization.data(withJSONObject: ["email": eduEmail, "token": code, "type": "email"])
+        guard let req = makeRequest(path: "/auth/v1/verify", method: "POST", body: body) else { return }
+        let (data, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 {
+            let msg = String(data: data, encoding: .utf8) ?? "Invalid OTP"
+            throw NSError(domain: "SupabaseOTP", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        if let uid = currentUserId {
+            try await updateProfile(id: uid, eduVerified: true)
+        }
     }
 }

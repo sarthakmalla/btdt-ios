@@ -281,10 +281,72 @@ final class BTDTStore: ObservableObject {
         isAdmin = admin
         if admin { mentorVerified = true }
         isSignedIn = true
+        Task { await loadFromSupabase() }
     }
 
     func selectRole(_ role: String) {
         userRole = role
+        Task {
+            try? await SupabaseService.shared.saveProfileDetails(role: role)
+        }
+    }
+
+    func syncStudentOnboardingToSupabase() {
+        Task {
+            try? await SupabaseService.shared.saveProfileDetails(
+                role: "student",
+                homeCountry: homeCountry,
+                targetCountry: targetCountry,
+                targetUniversity: universityUndecided ? "Undecided" : targetUniversity,
+                bio: studentBio
+            )
+        }
+    }
+
+    func syncMentorOnboardingToSupabase() {
+        Task {
+            try? await SupabaseService.shared.saveProfileDetails(
+                role: "mentor",
+                homeCountry: mentorHomeCountry,
+                targetCountry: mentorHostCountry,
+                targetUniversity: mentorUniversity,
+                degree: mentorDegree,
+                bio: mentorBio,
+                languages: Array(mentorLanguages)
+            )
+        }
+    }
+
+    @MainActor
+    func loadFromSupabase() async {
+        guard SupabaseConfig.isConfigured else { return }
+        if let mentors = try? await SupabaseService.shared.fetchApprovedMentors(), !mentors.isEmpty {
+            self.peers = mentors.map { m in
+                Peer(
+                    name: m.full_name.isEmpty ? m.email : m.full_name,
+                    degree: m.degree ?? "Mentor",
+                    year: m.year ?? "",
+                    languages: m.languages ?? ["English"],
+                    replyMinutes: m.reply_minutes ?? 30,
+                    aura: m.aura ?? 90,
+                    isOnline: m.is_online ?? false,
+                    bio: m.bio ?? ""
+                )
+            }
+        }
+        if let remoteTasks = try? await SupabaseService.shared.fetchKitTasks(), !remoteTasks.isEmpty {
+            self.kitTasks = remoteTasks.map { t in
+                KitTask(
+                    phase: KitPhase(rawValue: t.phase) ?? .preArrival,
+                    title: t.title,
+                    subtitle: t.subtitle ?? "",
+                    updatedByMentor: "Synced from Supabase",
+                    mentorNote: t.mentor_note ?? "",
+                    isDone: t.is_done,
+                    decision: t.decision
+                )
+            }
+        }
     }
 
     func completeMentorVerification(eduEmail: String) {
@@ -297,6 +359,9 @@ final class BTDTStore: ObservableObject {
         isAdmin = false
         userRole = ""
         mentorVerified = false
+        Task { @MainActor in
+            SupabaseService.shared.signOut()
+        }
     }
 
     @Published var peers: [Peer] = [

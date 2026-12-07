@@ -92,6 +92,123 @@ struct MentorTopBar: ViewModifier {
     }
 }
 
+struct MentorVerificationCard: View {
+    @State private var eduEmail = ""
+    @State private var otpCode = ""
+    @State private var otpSent = false
+    @State private var isVerified = false
+    @State private var idUploaded = false
+    @State private var selectedIDItem: PhotosPickerItem?
+    @State private var statusText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(isVerified ? "Verified Mentor" : "Get Verified", systemImage: isVerified ? "checkmark.seal.fill" : "shield.checkerboard")
+                    .font(.headline)
+                    .foregroundStyle(isVerified ? .green : Color.crimzon)
+                Spacer()
+                if isVerified {
+                    Text("ACTIVE")
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.2), in: Capsule())
+                        .foregroundStyle(.green)
+                }
+            }
+
+            if !isVerified {
+                Text("Verify your .edu email via OTP to unlock your Verified Mentor badge.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    TextField("yourname@university.edu", text: $eduEmail)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.emailAddress)
+                        .padding(10)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+
+                    Button(otpSent ? "Resend" : "Send OTP") {
+                        Task {
+                            do {
+                                try await SupabaseService.shared.sendEduOTP(eduEmail: eduEmail.trimmingCharacters(in: .whitespaces))
+                                otpSent = true
+                                statusText = "OTP sent to \(eduEmail)"
+                            } catch {
+                                statusText = error.localizedDescription
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.crimzon)
+                    .disabled(eduEmail.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+
+                if otpSent {
+                    HStack(spacing: 8) {
+                        TextField("6-digit OTP", text: $otpCode)
+                            .keyboardType(.numberPad)
+                            .padding(10)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+
+                        Button("Verify") {
+                            Task {
+                                do {
+                                    try await SupabaseService.shared.verifyEduOTP(eduEmail: eduEmail.trimmingCharacters(in: .whitespaces), code: otpCode.trimmingCharacters(in: .whitespaces))
+                                    isVerified = true
+                                    statusText = "Mentor .edu email verified!"
+                                } catch {
+                                    statusText = error.localizedDescription
+                                }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .disabled(otpCode.trimmingCharacters(in: .whitespaces).count < 6)
+                    }
+                }
+
+                if let statusText {
+                    Text(statusText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                PhotosPicker(selection: $selectedIDItem, matching: .images) {
+                    HStack {
+                        Image(systemName: idUploaded ? "checkmark.circle.fill" : "doc.badge.plus")
+                        Text(idUploaded ? "Student ID Uploaded for Review" : "Upload Student ID Card")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(idUploaded ? Color.green.opacity(0.18) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(idUploaded ? .green : .white)
+                }
+                .onChange(of: selectedIDItem) { _, newItem in
+                    guard let newItem else { return }
+                    Task {
+                        do {
+                            if let data = try await newItem.loadTransferable(type: Data.self) {
+                                _ = try await SupabaseService.shared.uploadStudentID(imageData: data)
+                                idUploaded = true
+                                statusText = "Student ID uploaded for admin review!"
+                            }
+                        } catch {
+                            statusText = error.localizedDescription
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color.cardSurface.opacity(0.95), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.1), lineWidth: 0.8))
+    }
+}
+
 struct MentorView: View {
     @EnvironmentObject var store: BTDTStore
 
@@ -173,6 +290,7 @@ private struct MentorRequestsTab: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    MentorVerificationCard()
                     // Minimal Altiq Filter Bar
                     HStack(spacing: 8) {
                         ForEach(filters, id: \.self) { item in

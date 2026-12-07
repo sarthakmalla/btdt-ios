@@ -70,7 +70,18 @@ struct AuthView: View {
             return
         }
         errorMessage = nil
-        store.completeAuth(name: store.userName.isEmpty ? "Student" : store.userName, email: trimmedEmail)
+        Task {
+            do {
+                let profile = try await SupabaseService.shared.signIn(email: trimmedEmail, password: password)
+                let displayName = profile?.full_name.isEmpty == false ? profile!.full_name : (store.userName.isEmpty ? "Student" : store.userName)
+                if let role = profile?.role {
+                    store.userRole = role
+                }
+                store.completeAuth(name: displayName, email: trimmedEmail, admin: profile?.role == "admin")
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func submitSignUp() {
@@ -101,7 +112,15 @@ struct AuthView: View {
             store.userRole = ""
         }
         markRegistered(trimmedEmail)
-        store.completeAuth(name: "\(fName) \(lName)", email: trimmedEmail)
+        let fullName = "\(fName) \(lName)"
+        Task {
+            do {
+                try await SupabaseService.shared.signUp(email: trimmedEmail, password: password, fullName: fullName)
+                store.completeAuth(name: fullName, email: trimmedEmail)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private var passwordStrength: Int {
@@ -384,9 +403,17 @@ struct AuthView: View {
 
                 HStack(spacing: 10) {
                     Button {
-                        oauthName = ""
-                        oauthEmail = ""
-                        oauthProvider = "Google"
+                        Task {
+                            do {
+                                let profile = try await SupabaseService.shared.signInWithGoogle()
+                                let name = profile?.full_name.isEmpty == false ? profile!.full_name : "Student"
+                                let email = profile?.email ?? ""
+                                if let role = profile?.role { store.userRole = role }
+                                store.completeAuth(name: name, email: email, admin: profile?.role == "admin")
+                            } catch {
+                                errorMessage = error.localizedDescription
+                            }
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             Text("G").font(.subheadline.bold()).foregroundStyle(Color.crimzon)
@@ -807,6 +834,7 @@ struct MentorVerifyView: View {
                     }
                     errorMsg = nil
                     store.completeMentorVerification(eduEmail: eduEmail)
+                    store.syncMentorOnboardingToSupabase()
                 } label: {
                     Text("Enter Mentor Studio →")
                         .font(.headline)
@@ -1097,6 +1125,7 @@ struct StudentOnboardingView: View {
                         store.targetUniversity = "Undecided (\(store.targetCountry))"
                     }
                     store.studentOnboarded = true
+                    store.syncStudentOnboardingToSupabase()
                     if isEditingProfile {
                         dismiss()
                     }

@@ -16,6 +16,8 @@
 		E907B608EAF64C938A80CEC7 /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 330BB70CF29445E58870C1BA /* SessionsView.swift */; };
 				3E7EDCFFDA18495F925B3CCB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */; };
 				B3042F53E3AF4297BAC88474 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB8361AC3554CFF9902135D /* AuthView.swift */; };
+				A1B2C3D4E5F6478901234501 /* SupabaseService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6478901234502 /* SupabaseService.swift */; };
+				A1B2C3D4E5F6478901234503 /* AdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6478901234504 /* AdminView.swift */; };
 				11B414CB4D40442F81A49439 /* MentorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C8984480A2043A38EBEC4A7 /* MentorView.swift */; };
 		/* End PBXBuildFile section */
 
@@ -31,6 +33,8 @@
 		6B35012273F7439984424817 /* BTDT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BTDT.app; sourceTree = BUILT_PRODUCTS_DIR; };
 				0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 				1EB8361AC3554CFF9902135D /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
+				A1B2C3D4E5F6478901234502 /* SupabaseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseService.swift; sourceTree = "<group>"; };
+				A1B2C3D4E5F6478901234504 /* AdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminView.swift; sourceTree = "<group>"; };
 				4C8984480A2043A38EBEC4A7 /* MentorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MentorView.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
@@ -66,6 +70,8 @@
 				330BB70CF29445E58870C1BA /* SessionsView.swift */,
 				4C8984480A2043A38EBEC4A7 /* MentorView.swift */,
 				1EB8361AC3554CFF9902135D /* AuthView.swift */,
+				A1B2C3D4E5F6478901234502 /* SupabaseService.swift */,
+				A1B2C3D4E5F6478901234504 /* AdminView.swift */,
 				0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */,
 			);
 			path = BTDT;
@@ -153,6 +159,8 @@
 				E907B608EAF64C938A80CEC7 /* SessionsView.swift in Sources */,
 				11B414CB4D40442F81A49439 /* MentorView.swift in Sources */,
 				B3042F53E3AF4297BAC88474 /* AuthView.swift in Sources */,
+				A1B2C3D4E5F6478901234501 /* SupabaseService.swift in Sources */,
+				A1B2C3D4E5F6478901234503 /* AdminView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

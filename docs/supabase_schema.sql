@@ -19,6 +19,8 @@ create table if not exists public.profiles (
   is_online boolean not null default false,
   reply_minutes integer not null default 30,
   edu_verified boolean not null default false,
+  edu_email text default '',
+  student_id_url text,
   avatar_url text,
   created_at timestamptz not null default now()
 );
@@ -121,6 +123,24 @@ create policy "Users can insert own profile"
 create policy "Users can update own profile, admins can update any"
   on public.profiles for update
   using (id = auth.uid() or public.is_admin());
+
+-- Prevent non-admins from changing their own role or status
+create or replace function public.prevent_role_status_escalation()
+returns trigger as $$
+begin
+  if (new.role is distinct from old.role or new.status is distinct from old.status) then
+    if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+      raise exception 'Only admins can change role or status';
+    end if;
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer;
+
+drop trigger if exists trg_prevent_role_status_escalation on public.profiles;
+create trigger trg_prevent_role_status_escalation
+  before update on public.profiles
+  for each row execute function public.prevent_role_status_escalation();
 
 -- Bookings policies
 create policy "Users see own bookings, admins see all"
