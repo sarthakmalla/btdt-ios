@@ -643,6 +643,8 @@ struct MentorVerifyView: View {
     @State private var eduEmail = ""
     @State private var languageInput = ""
     @State private var idUploaded = false
+    @State private var selectedIDPhoto: PhotosPickerItem? = nil
+    @State private var isUploadingID = false
     @State private var acceptedPolicy = false
     @State private var errorMsg: String? = nil
 
@@ -785,14 +787,16 @@ struct MentorVerifyView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
-                Button {
-                    idUploaded.toggle()
-                } label: {
+                PhotosPicker(selection: $selectedIDPhoto, matching: .images) {
                     VStack(spacing: 8) {
-                        Image(systemName: idUploaded ? "checkmark.seal.fill" : "camera.viewfinder")
-                            .font(.largeTitle)
-                            .foregroundStyle(idUploaded ? .green : Color.crimzon)
-                        Text(idUploaded ? "Student_ID_Enrollment.pdf attached" : "Tap to scan Student ID or enrollment doc")
+                        if isUploadingID {
+                            ProgressView().tint(Color.crimzon)
+                        } else {
+                            Image(systemName: idUploaded ? "checkmark.seal.fill" : "camera.viewfinder")
+                                .font(.largeTitle)
+                                .foregroundStyle(idUploaded ? .green : Color.crimzon)
+                        }
+                        Text(isUploadingID ? "Uploading Student ID..." : (idUploaded ? "Student ID uploaded for review" : "Tap to upload Student ID or enrollment doc"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                     }
@@ -805,7 +809,22 @@ struct MentorVerifyView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .onChange(of: selectedIDPhoto) { _, newItem in
+                    guard let newItem else { return }
+                    isUploadingID = true
+                    Task {
+                        do {
+                            if let data = try await newItem.loadTransferable(type: Data.self) {
+                                _ = try await SupabaseService.shared.uploadStudentID(imageData: data)
+                                idUploaded = true
+                                errorMsg = nil
+                            }
+                        } catch {
+                            errorMsg = error.localizedDescription
+                        }
+                        isUploadingID = false
+                    }
+                }
 
                 Toggle(isOn: $acceptedPolicy) {
                     Text("I agree to the Safe Student Protocol (no off-platform phone numbers, WhatsApp, or private payments).")
@@ -833,7 +852,8 @@ struct MentorVerifyView: View {
                         return
                     }
                     errorMsg = nil
-                    store.completeMentorVerification(eduEmail: eduEmail)
+                    store.mentorEduEmail = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    store.mentorOnboarded = true
                     store.syncMentorOnboardingToSupabase()
                 } label: {
                     Text("Enter Mentor Studio →")

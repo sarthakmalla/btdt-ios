@@ -11,9 +11,11 @@ struct BTDTApp: App {
                 Group {
                     if !store.isSignedIn {
                         AuthView()
+                    } else if store.isAdmin || store.userRole == "admin" {
+                        ContentView()
                     } else if store.userRole.isEmpty {
                         RoleGateView()
-                    } else if store.userRole == "mentor" && !store.mentorVerified {
+                    } else if store.userRole == "mentor" && !store.mentorOnboarded {
                         MentorVerifyView()
                     } else if store.userRole == "mentor" {
                         MentorView()

@@ -169,6 +169,7 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_user_name") var userName = ""
     @AppStorage("btdt_user_email") var userEmail = ""
     @AppStorage("btdt_user_role") var userRole = ""
+    @AppStorage("btdt_mentor_onboarded") var mentorOnboarded = false
     @AppStorage("btdt_mentor_verified") var mentorVerified = false
     @AppStorage("btdt_mentor_aura") var mentorAura = 0
     @AppStorage("btdt_mentor_edu") var mentorEduEmail = ""
@@ -316,7 +317,8 @@ final class BTDTStore: ObservableObject {
                 targetUniversity: mentorUniversity,
                 degree: mentorDegree,
                 bio: mentorBio,
-                languages: Array(mentorLanguages)
+                languages: Array(mentorLanguages),
+                eduEmail: mentorEduEmail.isEmpty ? nil : mentorEduEmail
             )
         }
     }
@@ -342,6 +344,7 @@ final class BTDTStore: ObservableObject {
                 self.targetUniversity = uni
                 self.mentorUniversity = uni
                 self.studentOnboarded = true
+                if me.role == "mentor" { self.mentorOnboarded = true }
             }
             if let deg = me.degree, !deg.isEmpty { self.mentorDegree = deg }
             if let bio = me.bio, !bio.isEmpty {
@@ -462,6 +465,7 @@ final class BTDTStore: ObservableObject {
         isSignedIn = false
         isAdmin = false
         userRole = ""
+        mentorOnboarded = false
         mentorVerified = false
         peers = []
         threads = []
