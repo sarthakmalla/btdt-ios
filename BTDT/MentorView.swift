@@ -371,7 +371,7 @@ private struct MentorRequestsTab: View {
                                 Text("“\(req.topic)”")
                                     .font(.subheadline)
                                     .foregroundStyle(.white.opacity(0.88))
-                                Label("Tomorrow · 18:00 CET", systemImage: "clock")
+                                Label(req.status.capitalized, systemImage: "clock")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -944,7 +944,7 @@ private struct MentorProfileTab: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "sparkles")
                                         .font(.caption2)
-                                    Text("Aura 99/100 · Very Good Aura")
+                                    Text(store.mentorAura > 0 ? "Aura \(store.mentorAura)/100" : "New Mentor · Aura 0")
                                         .font(.caption.weight(.semibold))
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 9, weight: .bold))
@@ -1212,7 +1212,7 @@ private struct MentorProfileTab: View {
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle("Aura · 99/100")
+                    .navigationTitle("Aura · \(store.mentorAura)/100")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {

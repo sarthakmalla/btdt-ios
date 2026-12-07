@@ -170,6 +170,7 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_user_email") var userEmail = ""
     @AppStorage("btdt_user_role") var userRole = ""
     @AppStorage("btdt_mentor_verified") var mentorVerified = false
+    @AppStorage("btdt_mentor_aura") var mentorAura = 0
     @AppStorage("btdt_mentor_edu") var mentorEduEmail = ""
     @AppStorage("btdt_mentor_home") var mentorHomeCountry = "India"
     @AppStorage("btdt_mentor_host_country") var mentorHostCountry = "Germany"
@@ -351,6 +352,7 @@ final class BTDTStore: ObservableObject {
                 self.mentorLanguages = Set(langs)
             }
             if let online = me.is_online { self.isMentorOnline = online }
+            if let aura = me.aura { self.mentorAura = aura }
             if let eduV = me.edu_verified, eduV { self.mentorVerified = true }
             if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
         } else if SupabaseService.shared.currentRole == "admin" {
