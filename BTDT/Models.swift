@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CryptoKit
 import SwiftUI
 
@@ -264,6 +265,7 @@ final class BTDTStore: ObservableObject {
     private var isLoadingFromSupabase = false
     private var pendingReloadAfterCurrent = false
     private var loadGeneration = 0
+    private var cancellables: Set<AnyCancellable> = []
     @AppStorage("btdt_student_home") var homeCountry = "India"
     @AppStorage("btdt_student_target_country") var targetCountry = "Germany"
     @AppStorage("btdt_student_uni") var targetUniversity = "TU Munich"
@@ -426,24 +428,44 @@ final class BTDTStore: ObservableObject {
     }
 
     func selectRole(_ role: String) async throws {
-        userRole = role
         let roleParam: String? = isAdmin ? nil : role
         try await SupabaseService.shared.saveProfileDetails(role: roleParam)
+        userRole = role
     }
 
-    func syncStudentOnboardingToSupabase() async throws {
-        let customized = kitTasks.filter { $0.isDone || $0.isCustom || $0.updatedByMentor != "Not updated by mentor yet" }
-        kitTasks = Self.mergeKitTasks(existing: customized, origin: homeCountry, destination: targetCountry, userId: SupabaseService.shared.currentUserId ?? "local")
+    func syncStudentOnboardingToSupabase(
+        homeCountry: String? = nil,
+        targetCountry: String? = nil,
+        universityUndecided: Bool? = nil,
+        targetUniversity: String? = nil,
+        studentStage: String? = nil,
+        studentBio: String? = nil
+    ) async throws {
+        let nextHome = homeCountry ?? self.homeCountry
+        let nextCountry = targetCountry ?? self.targetCountry
+        let nextUndecided = universityUndecided ?? self.universityUndecided
+        let nextUni = targetUniversity ?? self.targetUniversity
+        let nextStage = studentStage ?? self.studentStage
+        let nextBio = studentBio ?? self.studentBio
+        let uniPayload = nextUndecided ? "Undecided (\(nextCountry))" : nextUni
         let roleParam: String? = isAdmin ? nil : "student"
-        let uniPayload = universityUndecided ? "Undecided (\(targetCountry))" : targetUniversity
         try await SupabaseService.shared.saveProfileDetails(
             role: roleParam,
-            homeCountry: homeCountry,
-            targetCountry: targetCountry,
+            homeCountry: nextHome,
+            targetCountry: nextCountry,
             targetUniversity: uniPayload,
-            bio: studentBio,
-            studentStage: studentStage
+            bio: nextBio,
+            studentStage: nextStage
         )
+        self.homeCountry = nextHome
+        self.targetCountry = nextCountry
+        self.universityUndecided = nextUndecided
+        self.targetUniversity = uniPayload
+        self.studentStage = nextStage
+        self.studentBio = nextBio
+        let customized = kitTasks.filter { $0.isDone || $0.isCustom || $0.updatedByMentor != "Not updated by mentor yet" }
+        self.kitTasks = Self.mergeKitTasks(existing: customized, origin: nextHome, destination: nextCountry, userId: SupabaseService.shared.currentUserId ?? "local")
+        self.studentOnboarded = true
     }
 
     func syncMentorOnboardingToSupabase() async throws {
@@ -520,7 +542,7 @@ final class BTDTStore: ObservableObject {
         }
         if let online = me.is_online { self.isMentorOnline = online }
         if let aura = me.aura { self.mentorAura = aura }
-        if let eduV = me.edu_verified, eduV { self.mentorVerified = true }
+        self.mentorVerified = me.edu_verified ?? false
         if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
         if let aAsync = me.accept_async { self.acceptAsync = aAsync }
         if let aCalls = me.accept_calls { self.acceptCalls = aCalls }
@@ -584,6 +606,10 @@ final class BTDTStore: ObservableObject {
         let gen = loadGeneration
         guard isSignedIn else { return }
         _ = await SupabaseService.shared.refreshSessionIfNeeded()
+        guard SupabaseService.shared.hasActiveSession else {
+            self.signOut()
+            return
+        }
         guard isSignedIn, loadGeneration == gen else { return }
         let sessionUid = SupabaseService.shared.currentUserId
 
@@ -701,7 +727,7 @@ final class BTDTStore: ObservableObject {
                     pdfUrl: m.pdf_url
                 )
             }
-            let lastSeen = seenMap[rt.id] ?? mappedMsgs.count
+            let lastSeen = seenMap[rt.id] ?? 0
             let isUnread = mappedMsgs.count > lastSeen && (mappedMsgs.last?.isFromMe == false)
             loaded.append(ChatThread(
                 id: UUID(uuidString: rt.id) ?? Self.deterministicUUID(seed: "thread:\(rt.id)"),
@@ -841,6 +867,12 @@ final class BTDTStore: ObservableObject {
         let destination = UserDefaults.standard.string(forKey: "btdt_student_target_country") ?? "Germany"
         let custom = Self.loadCustomKitTasks(for: uid)
         kitTasks = Self.mergeKitTasks(existing: custom, origin: origin, destination: destination, userId: uid)
+        NotificationCenter.default.publisher(for: SupabaseService.sessionInvalidatedNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.signOut()
+            }
+            .store(in: &cancellables)
         if isSignedIn {
             Task { await loadFromSupabase() }
         }
@@ -866,8 +898,6 @@ final class BTDTStore: ObservableObject {
             mentorNote: "Shared with your matched mentor for review.",
             isCustom: true
         )
-        kitTasks.append(newTask)
-        saveCustomKitTasks(kitTasks, for: uid)
         try await SupabaseService.shared.createKitTask(
             id: newTask.id.uuidString.lowercased(),
             phase: phase.rawValue,
@@ -875,6 +905,8 @@ final class BTDTStore: ObservableObject {
             subtitle: newTask.subtitle,
             mentorNote: newTask.mentorNote
         )
+        kitTasks.append(newTask)
+        saveCustomKitTasks(kitTasks, for: uid)
     }
 
     func addMentorChecklistTask(phase: KitPhase, title: String, subtitle: String, note: String, recipientEmail: String = "") async throws {

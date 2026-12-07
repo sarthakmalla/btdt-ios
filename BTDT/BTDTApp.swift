@@ -12,10 +12,6 @@ struct BTDTApp: App {
                 Group {
                     if !store.isSignedIn {
                         AuthView()
-                    } else if store.isAdmin || store.userRole == "admin" {
-                        ContentView()
-                    } else if store.accountStatus == "rejected" {
-                        AccountRestrictedView()
                     } else if !store.isProfileLoaded {
                         VStack(spacing: 12) {
                             ProgressView()
@@ -26,6 +22,10 @@ struct BTDTApp: App {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(AltiqBackground())
+                    } else if store.isAdmin || store.userRole == "admin" {
+                        ContentView()
+                    } else if store.accountStatus == "rejected" {
+                        AccountRestrictedView()
                     } else if store.userRole.isEmpty {
                         RoleGateView()
                     } else if store.userRole == "mentor" && !store.mentorOnboarded {

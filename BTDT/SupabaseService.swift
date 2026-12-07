@@ -109,6 +109,11 @@ final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationCon
 @MainActor
 final class SupabaseService: ObservableObject {
     static let shared = SupabaseService()
+    static let sessionInvalidatedNotification = Notification.Name("BTDTSessionInvalidated")
+
+    var hasActiveSession: Bool {
+        !(accessToken ?? "").isEmpty && !(currentUserId ?? "").isEmpty
+    }
     @Published var accessToken: String? {
         didSet { UserDefaults.standard.set(accessToken, forKey: "btdt_sb_access_token") }
     }
@@ -142,6 +147,7 @@ final class SupabaseService: ObservableObject {
         }
         if http.statusCode == 400 || http.statusCode == 401 {
             signOut()
+            NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil)
             return false
         }
         guard http.statusCode < 400,
