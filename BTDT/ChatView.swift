@@ -474,7 +474,10 @@ struct ChatThreadView: View {
             }
         }
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
-            if case .success(let url) = result {
+            switch result {
+            case .failure(let error):
+                blockedWarning = "Could not select PDF: \(error.localizedDescription)"
+            case .success(let url):
                 let name = url.lastPathComponent
                 let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: name)
                 inFlightIds.insert(localMsg.id)
@@ -486,9 +489,15 @@ struct ChatThreadView: View {
                             failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
                             return
                         }
-                        let accessed = url.startAccessingSecurityScopedResource()
-                        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                        let pdfData = try Data(contentsOf: url)
+                        let pdfData: Data = try await Task.detached(priority: .userInitiated) {
+                            let accessed = url.startAccessingSecurityScopedResource()
+                            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                            let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+                            if let size = values?.fileSize, size > 20 * 1024 * 1024 {
+                                throw NSError(domain: "BTDTPDF", code: 413, userInfo: [NSLocalizedDescriptionKey: "PDF exceeds the 20 MB upload limit."])
+                            }
+                            return try Data(contentsOf: url)
+                        }.value
                         guard let pdfUrl = try await SupabaseService.shared.uploadChatAttachment(data: pdfData, filename: name, contentType: "application/pdf") else {
                             failLocalMessage(localMsg.id, reason: "PDF upload failed.")
                             return

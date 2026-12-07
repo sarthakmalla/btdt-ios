@@ -958,31 +958,6 @@ private struct MentorEarningsTab: View {
     }
 }
 
-private struct UniversityCrestView: View {
-    let code: String
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(0.06))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                )
-            VStack(spacing: 2) {
-                Image(systemName: "graduationcap.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.crimzon)
-                Text(code)
-                    .font(.system(size: code.count > 4 ? 9 : 11, weight: .bold, design: .monospaced))
-                    .tracking(0.4)
-                    .foregroundStyle(.white)
-            }
-        }
-        .frame(width: 46, height: 46)
-    }
-}
-
 private struct ServiceToggleCard: View {
     let icon: String
     let title: String
@@ -1071,8 +1046,6 @@ private struct MentorProfileTab: View {
         let abbr = TimeZone.current.abbreviation() ?? ""
         return "\(dayLabel) · \(formatCampusTime(store.mentorStartTime))–\(formatCampusTime(store.mentorEndTime)) \(abbr)"
     }
-
-    private let auraReviews: [(String, String, Int, String)] = []
 
     private let homeCountries: [String] = {
         let locale = Locale(identifier: "en_US")
@@ -1189,13 +1162,14 @@ private struct MentorProfileTab: View {
                                     .replacingOccurrences(of: " ", with: "-")
                                     .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
                                 let slug = rawSlug.isEmpty ? "mentor" : rawSlug
-                                let shareURL = URL(string: "https://btdt.app/mentor/\(slug)") ?? URL(string: "https://btdt.app")!
-                                ShareLink(item: shareURL) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.crimzon)
+                                if let shareURL = URL(string: "https://btdt.app/mentor/\(slug)") {
+                                    ShareLink(item: shareURL) {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(Color.crimzon)
+                                    }
+                                    .buttonStyle(.borderless)
                                 }
-                                .buttonStyle(.borderless)
                             }
                             Button {
                                 showAuraReviews = true
@@ -1469,32 +1443,9 @@ private struct MentorProfileTab: View {
                 NavigationStack {
                     List {
                         Section("Recent Mentee Reviews (Out of 10)") {
-                            if auraReviews.isEmpty {
-                                Text("No mentee reviews yet.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            ForEach(Array(auraReviews.enumerated()), id: \.offset) { _, rev in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(rev.0).font(.headline)
-                                        Spacer()
-                                        Text("\(rev.2)/10")
-                                            .font(.caption.monospacedDigit().weight(.bold))
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(Color.crimzon.opacity(0.2))
-                                            .foregroundStyle(Color.crimzon)
-                                            .clipShape(Capsule())
-                                    }
-                                    Text(rev.1)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                    Text("“\(rev.3)”")
-                                        .font(.subheadline)
-                                }
-                                .padding(.vertical, 4)
-                            }
+                            Text("No mentee reviews yet.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .scrollContentBackground(.hidden)
