@@ -233,11 +233,18 @@ begin
         raise exception 'Booking parties, tier, and price cannot be modified';
       end if;
       if new.status is distinct from old.status then
-        if auth.uid() = old.student_id and new.status <> 'cancelled' then
-          raise exception 'Students may only cancel their own bookings';
-        end if;
-        if auth.uid() = old.mentor_id and new.status not in ('confirmed', 'cancelled', 'completed') then
-          raise exception 'Invalid mentor booking status transition';
+        if auth.uid() = old.student_id then
+          if old.status not in ('pending', 'confirmed') or new.status <> 'cancelled' then
+            raise exception 'Students may only cancel pending or confirmed bookings';
+          end if;
+        elsif auth.uid() = old.mentor_id then
+          if old.status = 'pending' and new.status not in ('confirmed', 'cancelled') then
+            raise exception 'Pending bookings may only be confirmed or cancelled';
+          elsif old.status = 'confirmed' and new.status not in ('completed', 'cancelled') then
+            raise exception 'Confirmed bookings may only be completed or cancelled';
+          elsif old.status in ('completed', 'cancelled') then
+            raise exception 'Finalized bookings cannot transition to %', new.status;
+          end if;
         end if;
       end if;
     end if;
@@ -420,7 +427,23 @@ create policy "Authenticated users upload chat attachments"
 drop policy if exists "Authenticated users read chat attachments" on storage.objects;
 create policy "Authenticated users read chat attachments"
   on storage.objects for select
-  using (bucket_id = 'chat-attachments' and auth.role() = 'authenticated');
+  using (
+    bucket_id = 'chat-attachments'
+    and (
+      auth.uid()::text = (storage.foldername(name))[1]
+      or public.is_admin()
+      or exists (
+        select 1
+        from public.chat_messages m
+        join public.chat_threads t on t.id = m.thread_id
+        where (t.student_id = auth.uid() or t.mentor_id = auth.uid())
+          and (
+            split_part(coalesce(m.image_url, ''), '/chat-attachments/', 2) = name
+            or split_part(coalesce(m.pdf_url, ''), '/chat-attachments/', 2) = name
+          )
+      )
+    )
+  );
 
 drop policy if exists "Anyone reads avatars" on storage.objects;
 create policy "Anyone reads avatars"
