@@ -844,11 +844,7 @@ private struct MentorProfileTab: View {
         return "\(dayLabel) · \(formatCampusTime(store.mentorStartTime))–\(formatCampusTime(store.mentorEndTime)) \(abbr)"
     }
 
-    private let auraReviews = [
-        ("Priya Deshmukh", "India → TU Munich", 10, "Helped me nail my VPD & Munich dorm application in one call!"),
-        ("Karthik Nair", "India → TU Munich", 10, "Super clear on blocked account + TK insurance steps."),
-        ("Riya Verma", "India → TU Munich", 9, "Great airport pickup tips and honest neighborhood advice.")
-    ]
+    private let auraReviews: [(String, String, Int, String)] = []
 
     private func universityAsset(for uni: String) -> String {
         switch uni {
@@ -1186,6 +1182,11 @@ private struct MentorProfileTab: View {
                 NavigationStack {
                     List {
                         Section("Recent Mentee Reviews (Out of 10)") {
+                            if auraReviews.isEmpty {
+                                Text("No mentee reviews yet.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                             ForEach(auraReviews, id: \.0) { rev in
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
