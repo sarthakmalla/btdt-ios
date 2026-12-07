@@ -526,6 +526,16 @@ final class BTDTStore: ObservableObject {
             UserDefaults.standard.set(data, forKey: "btdt_custom_kit_tasks")
         }
         kitTasks = saved + Self.defaultKitTasks(from: homeCountry, to: targetCountry)
+        Task {
+            try? await SupabaseService.shared.upsertKitTask(
+                id: task.id.uuidString.lowercased(),
+                phase: phase.rawValue,
+                title: title,
+                subtitle: subtitle,
+                mentorNote: note,
+                isDone: false
+            )
+        }
     }
 
     static func loadCustomKitTasks() -> [KitTask] {
