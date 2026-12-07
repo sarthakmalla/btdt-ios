@@ -163,6 +163,7 @@ struct SessionBooking: Identifiable {
 struct MentorRequest: Identifiable {
     let id = UUID()
     var remoteId: String? = nil
+    var studentId: String? = nil
     let studentName: String
     let route: String
     let tier: String
@@ -472,6 +473,7 @@ final class BTDTStore: ObservableObject {
                 let sUni = student?.target_university?.isEmpty == false ? student!.target_university! : targetUniversity
                 return MentorRequest(
                     remoteId: b.id,
+                    studentId: b.student_id,
                     studentName: sName,
                     route: "\(sOrigin) → \(sUni)",
                     tier: "\(b.tier) (€\(b.price_eur))",
@@ -559,6 +561,7 @@ final class BTDTStore: ObservableObject {
             UserDefaults.standard.set(data, forKey: "btdt_custom_kit_tasks")
         }
         kitTasks = saved + Self.defaultKitTasks(from: homeCountry, to: targetCountry)
+        let targetUid = UUID(uuidString: recipientEmail) != nil ? recipientEmail : nil
         Task {
             try? await SupabaseService.shared.upsertKitTask(
                 id: task.id.uuidString.lowercased(),
@@ -566,7 +569,9 @@ final class BTDTStore: ObservableObject {
                 title: title,
                 subtitle: subtitle,
                 mentorNote: note,
-                isDone: false
+                isDone: false,
+                targetUserId: targetUid,
+                mentorId: SupabaseService.shared.currentUserId
             )
         }
     }
