@@ -312,6 +312,16 @@ private struct MentorRequestsTab: View {
                     }
                     .padding(.top, 4)
 
+                    if visibleRequests.isEmpty {
+                        Text("No booking requests yet.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(24)
+                            .background(Color.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+
                     ForEach(visibleRequests) { $req in
                         VStack(alignment: .leading, spacing: 14) {
                             // Top Boarding-Pass Row: Avatar + Name + Price
@@ -447,15 +457,13 @@ private struct MentorMenteesTab: View {
     @EnvironmentObject var store: BTDTStore
     @State private var showChecklistSheet = false
     @State private var checklistPhase: KitPhase = .preArrival
-    @State private var checklistRecipient = "priya@btdt.app"
+    @State private var checklistRecipient = ""
     @State private var checklistTitle = ""
     @State private var checklistNote = ""
 
-    private let menteeOptions: [(String, String)] = [
-        ("Priya Deshmukh", "priya@btdt.app"),
-        ("Karthik Nair", "karthik@btdt.app"),
-        ("Riya Verma", "riya@btdt.app")
-    ]
+    private var menteeOptions: [(String, String)] {
+        store.mentorThreads.map { ($0.peer.name, $0.peer.remoteId ?? $0.peer.name) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -480,6 +488,11 @@ private struct MentorMenteesTab: View {
                 }
 
                 Section("Active Mentee Conversations") {
+                    if store.mentorThreads.isEmpty {
+                        Text("No active mentee conversations yet.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach($store.mentorThreads) { $thread in
                         NavigationLink(destination: ChatThreadView(thread: $thread)) {
                             HStack(spacing: 12) {
@@ -573,12 +586,22 @@ private struct MentorEarningsTab: View {
     @EnvironmentObject var store: BTDTStore
     @State private var showSessionsBreakdown = false
 
-    private let completedPayouts = [
-        ("Priya Deshmukh", "1-on-1 Video Call", "Nov 28", "€25.00"),
-        ("Karthik Nair", "Async Q&A", "Nov 26", "€15.00"),
-        ("Riya Verma", "Arrival Concierge + Pickup", "Nov 22", "€120.00"),
-        ("Ananya Patel", "1-on-1 Video Call", "Nov 19", "€25.00")
-    ]
+    private var completedPayouts: [(String, String, String, String)] {
+        store.mentorRequests
+            .filter { $0.status == "accepted" }
+            .map { req in
+                let price = req.tier.contains("80") ? "€80.00" : (req.tier.contains("15") ? "€15.00" : "€25.00")
+                return (req.studentName, req.tier, "Confirmed", price)
+            }
+    }
+
+    private var totalBalanceEur: Int {
+        store.mentorRequests
+            .filter { $0.status == "accepted" }
+            .reduce(0) { sum, req in
+                sum + (req.tier.contains("80") ? 80 : (req.tier.contains("15") ? 15 : 25))
+            }
+    }
 
     var body: some View {
         NavigationStack {
@@ -600,12 +623,12 @@ private struct MentorEarningsTab: View {
                             }
 
                             HStack(alignment: .lastTextBaseline) {
-                                Text("€460.00")
+                                Text("€\(totalBalanceEur).00")
                                     .font(.system(size: 38, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
                                 Spacer()
                                 HStack(spacing: 4) {
-                                    Text("24 sessions")
+                                    Text("\(completedPayouts.count) sessions")
                                     Image(systemName: "chevron.right")
                                 }
                                 .font(.caption.weight(.semibold))
@@ -675,7 +698,12 @@ private struct MentorEarningsTab: View {
             .sheet(isPresented: $showSessionsBreakdown) {
                 NavigationStack {
                     List {
-                        Section("Recent Completed Sessions (24 Total)") {
+                        Section("Confirmed Sessions (\(completedPayouts.count) Total)") {
+                            if completedPayouts.isEmpty {
+                                Text("No confirmed sessions yet.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                             ForEach(completedPayouts, id: \.0) { item in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
