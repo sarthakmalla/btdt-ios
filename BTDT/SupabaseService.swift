@@ -139,6 +139,21 @@ final class SupabaseService: ObservableObject {
         return req
     }
 
+    @discardableResult
+    private func perform(_ req: URLRequest) async throws -> Data {
+        let (data, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 {
+            let errObj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            let msg = (errObj["error_description"] as? String)
+                ?? (errObj["message"] as? String)
+                ?? (errObj["msg"] as? String)
+                ?? String(data: data, encoding: .utf8)
+                ?? "Request failed (\(http.statusCode))"
+            throw NSError(domain: "SupabaseAPI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        return data
+    }
+
     struct AuthResponse: Codable {
         let access_token: String?
         let refresh_token: String?
@@ -177,6 +192,21 @@ final class SupabaseService: ObservableObject {
                let profile = profiles.first {
                 self.currentRole = profile.role
                 return profile
+            } else {
+                let fallbackName = email.split(separator: "@").first.map(String.init) ?? "Student"
+                let insertPayload: [String: Any] = [
+                    "id": uid,
+                    "email": email,
+                    "full_name": fallbackName,
+                    "role": "student",
+                    "status": "pending"
+                ]
+                if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
+                   let iReq = makeRequest(path: "/rest/v1/profiles", method: "POST", body: iBody) {
+                    _ = try? await perform(iReq)
+                }
+                self.currentRole = "student"
+                return RemoteProfile(id: uid, email: email, full_name: fallbackName, role: "student", status: "pending")
             }
         }
         return nil
@@ -303,7 +333,7 @@ final class SupabaseService: ObservableObject {
               let req = makeRequest(path: "/rest/v1/profiles?status=eq.pending&order=created_at.desc") else {
             return []
         }
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await perform(req)
         return try JSONDecoder().decode([RemoteProfile].self, from: data)
     }
 
@@ -312,7 +342,7 @@ final class SupabaseService: ObservableObject {
               let req = makeRequest(path: "/rest/v1/profiles?order=created_at.desc") else {
             return []
         }
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await perform(req)
         return try JSONDecoder().decode([RemoteProfile].self, from: data)
     }
 
@@ -324,7 +354,7 @@ final class SupabaseService: ObservableObject {
         if let eduVerified { payload["edu_verified"] = eduVerified }
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(id)", method: "PATCH", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func fetchPendingGroupMemberships() async throws -> [RemoteGroupMembership] {
@@ -332,7 +362,7 @@ final class SupabaseService: ObservableObject {
               let req = makeRequest(path: "/rest/v1/group_memberships?status=eq.pending&order=created_at.desc") else {
             return []
         }
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await perform(req)
         return try JSONDecoder().decode([RemoteGroupMembership].self, from: data)
     }
 
@@ -370,7 +400,7 @@ final class SupabaseService: ObservableObject {
         guard !payload.isEmpty else { return }
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func fetchApprovedMentors() async throws -> [RemoteProfile] {
@@ -447,7 +477,7 @@ final class SupabaseService: ObservableObject {
         if let pdfUrl { payload["pdf_url"] = pdfUrl }
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/chat_messages", method: "POST", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func createBooking(mentorId: String, tier: String, priceEur: Int, notes: String) async throws -> RemoteBooking? {
@@ -462,7 +492,7 @@ final class SupabaseService: ObservableObject {
         ])
         guard var req = makeRequest(path: "/rest/v1/bookings", method: "POST", body: body) else { return nil }
         req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await perform(req)
         return (try? JSONDecoder().decode([RemoteBooking].self, from: data))?.first
     }
 
@@ -479,7 +509,7 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["status": status])
         guard let req = makeRequest(path: "/rest/v1/bookings?id=eq.\(id)", method: "PATCH", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func fetchPeerGroups() async throws -> [RemotePeerGroup] {
@@ -508,7 +538,7 @@ final class SupabaseService: ObservableObject {
             "status": "pending"
         ])
         guard let req = makeRequest(path: "/rest/v1/group_memberships", method: "POST", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func fetchKitTasks() async throws -> [RemoteKitTask] {
@@ -533,14 +563,14 @@ final class SupabaseService: ObservableObject {
         ])
         guard var req = makeRequest(path: "/rest/v1/kit_tasks", method: "POST", body: body) else { return }
         req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func toggleKitTask(id: String, isDone: Bool) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["is_done": isDone])
         guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(id)", method: "PATCH", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func createKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String) async throws {
@@ -555,7 +585,7 @@ final class SupabaseService: ObservableObject {
             "is_done": false
         ])
         guard let req = makeRequest(path: "/rest/v1/kit_tasks", method: "POST", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func uploadStudentID(imageData: Data) async throws -> String? {
@@ -576,7 +606,7 @@ final class SupabaseService: ObservableObject {
         let publicURL = "\(SupabaseConfig.url)/storage/v1/object/public/mentor-ids/\(uid).jpg"
         let body = try JSONSerialization.data(withJSONObject: ["student_id_url": publicURL])
         if let pReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) {
-            _ = try await URLSession.shared.data(for: pReq)
+            try await perform(pReq)
         }
         return publicURL
     }
@@ -585,7 +615,7 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["status": status])
         guard let req = makeRequest(path: "/rest/v1/group_memberships?id=eq.\(id)", method: "PATCH", body: body) else { return }
-        _ = try await URLSession.shared.data(for: req)
+        try await perform(req)
     }
 
     func sendEduOTP(eduEmail: String) async throws {
