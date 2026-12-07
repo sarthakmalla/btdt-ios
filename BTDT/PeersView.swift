@@ -11,6 +11,7 @@ struct PeersView: View {
     @State private var searchText = ""
     @State private var selectedMentor: Peer? = nil
     @State private var bookingMentor: Peer? = nil
+    @State private var groupError: String? = nil
 
     private var routePeers: [Peer] {
         store.peers
@@ -181,9 +182,12 @@ struct PeersView: View {
                                 } else {
                                     Button("Request Join") {
                                         Task {
-                                            try? await SupabaseService.shared.requestGroupJoin(groupId: group.id)
-                                            if let updated = try? await SupabaseService.shared.fetchMyGroupMemberships() {
-                                                store.myGroupMemberships = updated
+                                            do {
+                                                try await SupabaseService.shared.requestGroupJoin(groupId: group.id)
+                                                store.myGroupMemberships = try await SupabaseService.shared.fetchMyGroupMemberships()
+                                                groupError = nil
+                                            } catch {
+                                                groupError = error.localizedDescription
                                             }
                                         }
                                     }
@@ -198,6 +202,11 @@ struct PeersView: View {
                         }
                     }
                     .padding(.top, 6)
+                    if let groupError {
+                        Text(groupError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                 }
 
                 Spacer(minLength: 0)
@@ -205,6 +214,9 @@ struct PeersView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 84)
+            }
+            .refreshable {
+                await store.loadFromSupabase()
             }
             .background(AltiqBackground())
             .navigationTitle("Mentors")

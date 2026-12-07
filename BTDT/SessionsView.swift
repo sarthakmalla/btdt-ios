@@ -12,23 +12,39 @@ struct SessionsView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(store.sessions) { session in
+                        ForEach($store.sessions) { $session in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(session.peerName).font(.headline)
                                     Spacer()
                                     Text(session.status)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color.crimzon)
+                                        .foregroundStyle(session.status.lowercased() == "cancelled" ? .secondary : Color.crimzon)
                                 }
-                                Text("\(session.type) · \(session.dateLabel)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                HStack {
+                                    Text("\(session.type) · \(session.dateLabel)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if session.status.lowercased() == "pending" {
+                                        Button("Cancel") {
+                                            session.status = "Cancelled"
+                                            if let rid = session.remoteId {
+                                                Task { try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "cancelled") }
+                                            }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.red)
+                                    }
+                                }
                             }
                             .padding(.vertical, 4)
                         }
                     }
                 }
+            }
+            .refreshable {
+                await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())

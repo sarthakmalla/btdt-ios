@@ -68,6 +68,9 @@ struct KitView: View {
                     }
                 }
             }
+            .refreshable {
+                await store.loadFromSupabase()
+            }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
             .navigationTitle("Relocation Kit")
