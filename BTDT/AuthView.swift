@@ -1111,17 +1111,20 @@ struct StudentOnboardingView: View {
                 .padding(.top, 6)
 
                 // Profile & About Me Card (at top, matching Mentor Profile)
+                let studentLocalPhoto = store.studentPhotoData
+                let studentRemoteAvatar = store.avatarUrl
+                let studentInitial = String((store.userName.isEmpty ? "S" : store.userName).prefix(1)).uppercased()
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 14) {
                         PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                             ZStack(alignment: .bottomTrailing) {
-                                if let data = store.studentPhotoData, let uiImg = UIImage(data: data) {
+                                if let data = studentLocalPhoto, let uiImg = UIImage(data: data) {
                                     Image(uiImage: uiImg)
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 56, height: 56)
                                         .clipShape(Circle())
-                                } else if let urlStr = store.avatarUrl, let url = URL(string: urlStr) {
+                                } else if let urlStr = studentRemoteAvatar, let url = URL(string: urlStr) {
                                     AsyncImage(url: url) { phase in
                                         if let img = phase.image {
                                             img.resizable().scaledToFill()
@@ -1136,7 +1139,7 @@ struct StudentOnboardingView: View {
                                         .fill(Color.crimzon.opacity(0.22))
                                         .frame(width: 56, height: 56)
                                         .overlay(
-                                            Text(String((store.userName.isEmpty ? "S" : store.userName).prefix(1)).uppercased())
+                                            Text(studentInitial)
                                                 .font(.title3.bold())
                                                 .foregroundStyle(Color.crimzon)
                                         )
