@@ -325,42 +325,52 @@ final class BTDTStore: ObservableObject {
     }
 
     @MainActor
+    func applyRemoteProfile(_ me: RemoteProfile) {
+        if !me.full_name.isEmpty { self.userName = me.full_name }
+        if !me.email.isEmpty { self.userEmail = me.email }
+        self.accountStatus = me.status
+        self.isAdmin = (me.role == "admin")
+        let hasCompletedOnboarding = !(me.target_university ?? "").isEmpty
+        if me.role == "admin" || me.role == "mentor" || hasCompletedOnboarding {
+            self.userRole = me.role
+        } else {
+            self.userRole = ""
+        }
+        if let home = me.home_country, !home.isEmpty {
+            self.homeCountry = home
+            self.mentorHomeCountry = home
+        }
+        if let tc = me.target_country, !tc.isEmpty {
+            self.targetCountry = tc
+            self.mentorHostCountry = tc
+        }
+        if let uni = me.target_university, !uni.isEmpty {
+            self.universityUndecided = uni.hasPrefix("Undecided")
+            self.targetUniversity = uni
+            self.mentorUniversity = uni
+            self.studentOnboarded = true
+            if me.role == "mentor" { self.mentorOnboarded = true }
+        }
+        if let deg = me.degree, !deg.isEmpty { self.mentorDegree = deg }
+        if let bio = me.bio, !bio.isEmpty {
+            self.mentorBio = bio
+            self.studentBio = bio
+        }
+        if let langs = me.languages, !langs.isEmpty {
+            self.mentorLanguages = Set(langs)
+        }
+        if let online = me.is_online { self.isMentorOnline = online }
+        if let aura = me.aura { self.mentorAura = aura }
+        if let eduV = me.edu_verified, eduV { self.mentorVerified = true }
+        if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
+    }
+
+    @MainActor
     func loadFromSupabase() async {
         guard SupabaseConfig.isConfigured else { return }
         await SupabaseService.shared.refreshSessionIfNeeded()
         if let me = try? await SupabaseService.shared.fetchMyProfile() {
-            if !me.full_name.isEmpty { self.userName = me.full_name }
-            if !me.email.isEmpty { self.userEmail = me.email }
-            self.userRole = me.role
-            self.accountStatus = me.status
-            self.isAdmin = (me.role == "admin")
-            if let home = me.home_country, !home.isEmpty {
-                self.homeCountry = home
-                self.mentorHomeCountry = home
-            }
-            if let tc = me.target_country, !tc.isEmpty {
-                self.targetCountry = tc
-                self.mentorHostCountry = tc
-            }
-            if let uni = me.target_university, !uni.isEmpty {
-                self.universityUndecided = uni.hasPrefix("Undecided")
-                self.targetUniversity = uni
-                self.mentorUniversity = uni
-                self.studentOnboarded = true
-                if me.role == "mentor" { self.mentorOnboarded = true }
-            }
-            if let deg = me.degree, !deg.isEmpty { self.mentorDegree = deg }
-            if let bio = me.bio, !bio.isEmpty {
-                self.mentorBio = bio
-                self.studentBio = bio
-            }
-            if let langs = me.languages, !langs.isEmpty {
-                self.mentorLanguages = Set(langs)
-            }
-            if let online = me.is_online { self.isMentorOnline = online }
-            if let aura = me.aura { self.mentorAura = aura }
-            if let eduV = me.edu_verified, eduV { self.mentorVerified = true }
-            if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
+            applyRemoteProfile(me)
         } else if SupabaseService.shared.currentRole == "admin" {
             self.isAdmin = true
         }
@@ -479,8 +489,17 @@ final class BTDTStore: ObservableObject {
         isAdmin = false
         userRole = ""
         accountStatus = "pending"
+        studentOnboarded = false
         mentorOnboarded = false
         mentorVerified = false
+        studentBio = ""
+        mentorBio = ""
+        mentorDegree = ""
+        mentorEduEmail = ""
+        mentorAura = 0
+        universityUndecided = false
+        selectedTab = 0
+        mentorTab = 0
         peers = []
         threads = []
         mentorThreads = []
