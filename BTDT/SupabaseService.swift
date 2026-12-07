@@ -27,6 +27,7 @@ struct RemoteProfile: Codable, Identifiable {
     var is_online: Bool?
     var reply_minutes: Int?
     var edu_verified: Bool?
+    var edu_email: String?
     var student_id_url: String?
 }
 
@@ -255,6 +256,20 @@ final class SupabaseService: ObservableObject {
                             if let profile = profiles?.first {
                                 self.currentRole = profile.role
                                 return profile
+                            } else {
+                                let email = user.email ?? ""
+                                let insertPayload: [String: Any] = [
+                                    "id": user.id,
+                                    "email": email,
+                                    "full_name": email.split(separator: "@").first.map(String.init) ?? "Student",
+                                    "role": "student",
+                                    "status": "pending"
+                                ]
+                                if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
+                                   let iReq = makeRequest(path: "/rest/v1/profiles", method: "POST", body: iBody) {
+                                    _ = try? await URLSession.shared.data(for: iReq)
+                                }
+                                return RemoteProfile(id: user.id, email: email, full_name: "", role: "student", status: "pending")
                             }
                         }
                     }
@@ -262,6 +277,15 @@ final class SupabaseService: ObservableObject {
             }
         }
         return nil
+    }
+
+    func fetchMyProfile() async throws -> RemoteProfile? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1") else {
+            return nil
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteProfile].self, from: data))?.first
     }
 
     func fetchPendingProfiles() async throws -> [RemoteProfile] {
