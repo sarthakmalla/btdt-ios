@@ -704,7 +704,7 @@ private struct MentorEarningsTab: View {
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
-                            ForEach(completedPayouts, id: \.0) { item in
+                            ForEach(Array(completedPayouts.enumerated()), id: \.offset) { _, item in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.0).font(.headline)
@@ -1187,7 +1187,7 @@ private struct MentorProfileTab: View {
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
-                            ForEach(auraReviews, id: \.0) { rev in
+                            ForEach(Array(auraReviews.enumerated()), id: \.offset) { _, rev in
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
                                         Text(rev.0).font(.headline)

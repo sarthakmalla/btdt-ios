@@ -139,7 +139,7 @@ struct ChatThreadView: View {
 
     private func containsPersonalContact(_ text: String) -> Bool {
         let lower = text.lowercased()
-        let blockedKeywords = ["whatsapp", "telegram", "instagram", "snapchat", "signal", "gmail", "yahoo", "outlook"]
+        let blockedKeywords = ["whatsapp", "telegram", "instagram", "snapchat", "signal", "gmail", "yahoo", "outlook", "http://", "https://", "wa.me/", "t.me/"]
         if blockedKeywords.contains(where: { lower.contains($0) }) { return true }
         if text.contains("@") { return true }
         // Block 7+ consecutive digits or phone-like patterns
@@ -186,6 +186,11 @@ struct ChatThreadView: View {
                                     .padding(10)
                                     .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .onTapGesture {
+                                        if let urlStr = msg.pdfUrl, let url = URL(string: urlStr) {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }
                                 } else {
                                     Text(msg.text)
                                         .padding(.horizontal, 14)
@@ -299,6 +304,7 @@ struct ChatThreadView: View {
             }
         }
         .onReceive(livePollTimer) { _ in
+            guard store.isInChatThread else { return }
             Task { await refreshMessages() }
         }
         .onDisappear {
