@@ -1,0 +1,29 @@
+{
+  "@@locale": "en",
+  "appTitle": "BTDT",
+  "componentGalleryTitle": "Component Gallery",
+  "toggleThemeTooltip": "Toggle light and dark theme",
+  "auraScoreLabel": "{score} Aura",
+  "@auraScoreLabel": {
+    "placeholders": {
+      "score": {
+        "type": "int"
+      }
+    }
+  },
+  "searchMentorsHint": "Search mentors, degrees, or languages",
+  "clearSearchLabel": "Clear search",
+  "retryButtonLabel": "Try Again",
+  "closeButtonLabel": "Close",
+  "confirmButtonLabel": "Confirm",
+  "cancelButtonLabel": "Cancel",
+  "emptyMentorsTitle": "No mentors matched yet",
+  "emptyMentorsSubtitle": "Try clearing your search or switching to all available universities in Germany.",
+  "onlineStatusLabel": "Online",
+  "offlineStatusLabel": "Offline",
+  "navHome": "Home",
+  "navMentors": "Mentors",
+  "navChat": "Chat",
+  "navKit": "Kit",
+  "navSessions": "Sessions"
+}
