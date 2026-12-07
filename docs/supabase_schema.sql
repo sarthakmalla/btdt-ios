@@ -211,3 +211,29 @@ create policy "Users and mentors can insert kit tasks"
 create policy "Users and mentors can update kit tasks"
   on public.kit_tasks for update
   using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+
+-- Auto-create public.profiles row whenever a new auth user signs up (Email, Google, Apple, or Dashboard)
+create or replace function public.handle_new_user()
+returns trigger as $$
+begin
+  insert into public.profiles (id, email, full_name, role, status)
+  values (
+    new.id,
+    coalesce(new.email, ''),
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(coalesce(new.email, ''), '@', 1)),
+    'student',
+    'pending'
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$ language plpgsql security definer;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Schema & table grants for Supabase anon/authenticated roles
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on all tables in schema public to anon, authenticated;
