@@ -288,6 +288,16 @@ final class SupabaseService: ObservableObject {
         return (try? JSONDecoder().decode([RemoteProfile].self, from: data))?.first
     }
 
+    func fetchProfilesByIds(_ ids: [String]) async throws -> [String: RemoteProfile] {
+        let unique = Array(Set(ids)).filter { !$0.isEmpty }
+        guard SupabaseConfig.isConfigured, !unique.isEmpty else { return [:] }
+        let list = unique.joined(separator: ",")
+        guard let req = makeRequest(path: "/rest/v1/profiles?id=in.(\(list))") else { return [:] }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        let listRes = (try? JSONDecoder().decode([RemoteProfile].self, from: data)) ?? []
+        return Dictionary(uniqueKeysWithValues: listRes.map { ($0.id, $0) })
+    }
+
     func fetchPendingProfiles() async throws -> [RemoteProfile] {
         guard SupabaseConfig.isConfigured,
               let req = makeRequest(path: "/rest/v1/profiles?status=eq.pending&order=created_at.desc") else {
