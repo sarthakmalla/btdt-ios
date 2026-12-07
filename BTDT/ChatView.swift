@@ -414,7 +414,8 @@ struct ChatThreadView: View {
         }
         .onAppear {
             store.isInChatThread = true
-            store.markThreadRead(threadId: thread.remoteId, messageCount: thread.messages.count)
+            let remoteCount = thread.messages.filter { $0.remoteId != nil }.count
+            store.markThreadRead(threadId: thread.remoteId, messageCount: remoteCount)
             if !store.safeProtocolAccepted {
                 showSafetyPopup = true
             }

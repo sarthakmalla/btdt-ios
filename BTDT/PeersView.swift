@@ -225,13 +225,17 @@ struct PeersView: View {
                                 .foregroundStyle(.white.opacity(0.78))
                                 .lineLimit(1)
 
+                            let peerAllowsBooking = peer.acceptAsync || peer.acceptCalls || peer.acceptPickup
                             HStack(spacing: 8) {
                                 Button("Message") { openChat(with: peer) }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.mini)
-                                Button("Book Session") { activeSheet = .book(peer) }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
+                                Button(peerAllowsBooking ? "Book Session" : "Paused") {
+                                    activeSheet = .book(peer)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(!peerAllowsBooking)
                                 Spacer()
                                 Text(peer.languages.joined(separator: " · "))
                                     .font(.caption2)
@@ -382,10 +386,12 @@ struct PeersView: View {
                     BookSessionSheet(mentor: mentor) { tier, slot in
                         if let mentorId = mentor.remoteId {
                             let duplicate = store.sessions.contains {
-                                $0.mentorId == mentorId && $0.status.lowercased() == "pending" && $0.dateLabel == slot
+                                $0.mentorId == mentorId
+                                && ["pending", "confirmed"].contains($0.status.lowercased())
+                                && $0.dateLabel == slot
                             }
                             if duplicate {
-                                throw NSError(domain: "BTDTBooking", code: 409, userInfo: [NSLocalizedDescriptionKey: "You already have a pending booking with \(mentor.name) for \(slot)."])
+                                throw NSError(domain: "BTDTBooking", code: 409, userInfo: [NSLocalizedDescriptionKey: "You already have an active booking with \(mentor.name) for \(slot)."])
                             }
                             let cleanTier: String
                             let price: Int
@@ -522,6 +528,7 @@ private struct MentorDetailSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     HStack(spacing: 12) {
+                        let mentorAcceptsAny = mentor.acceptAsync || mentor.acceptCalls || mentor.acceptPickup
                         Button(action: onMessage) {
                             Text("Message")
                                 .font(.headline)
@@ -535,15 +542,16 @@ private struct MentorDetailSheet: View {
                         .buttonStyle(.plain)
 
                         Button(action: onBook) {
-                            Text("Book Session")
+                            Text(mentorAcceptsAny ? "Book Session" : "Bookings Paused")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
-                                .background(Color.crimzon)
-                                .foregroundStyle(.white)
+                                .background(mentorAcceptsAny ? Color.crimzon : Color.white.opacity(0.12))
+                                .foregroundStyle(.white.opacity(mentorAcceptsAny ? 1.0 : 0.6))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!mentorAcceptsAny)
                     }
                 }
                 .padding(20)
@@ -577,7 +585,7 @@ private struct BookSessionSheet: View {
         if mentor.acceptAsync { out.append("Async Q&A (€15)") }
         if mentor.acceptCalls { out.append("1-on-1 Video Call (€25)") }
         if mentor.acceptPickup { out.append("Airport Concierge (€80)") }
-        return out.isEmpty ? ["Async Q&A (€15)", "1-on-1 Video Call (€25)", "Airport Concierge (€80)"] : out
+        return out
     }
     private var slots: [String] {
         let fmt = DateFormatter()
@@ -605,49 +613,59 @@ private struct BookSessionSheet: View {
                     Spacer()
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("SESSION TYPE")
-                        .font(.caption2.monospaced().weight(.bold))
+                if tiers.isEmpty {
+                    Text("This mentor is currently not accepting new bookings.")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    ForEach(tiers, id: \.self) { tier in
-                        let selected = selectedTier == tier
-                        Button { selectedTier = tier } label: {
-                            HStack {
-                                Text(tier).font(.subheadline.weight(.semibold))
-                                Spacer()
-                                if selected {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.crimzon)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("SESSION TYPE")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .foregroundStyle(.secondary)
+                        ForEach(tiers, id: \.self) { tier in
+                            let selected = selectedTier == tier
+                            Button { selectedTier = tier } label: {
+                                HStack {
+                                    Text(tier).font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    if selected {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.crimzon)
+                                    }
                                 }
-                            }
-                            .padding(12)
-                            .background(selected ? Color.crimzon.opacity(0.18) : Color.cardSurface)
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.white.opacity(0.08), lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("TIME SLOT")
-                        .font(.caption2.monospaced().weight(.bold))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        ForEach(slots, id: \.self) { slot in
-                            let selected = selectedSlot == slot
-                            Button { selectedSlot = slot } label: {
-                                Text(slot)
-                                    .font(.caption.weight(.semibold))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .padding(.horizontal, 6)
-                                    .background(selected ? Color.crimzon : Color.cardSurface)
-                                    .foregroundStyle(.white)
-                                    .clipShape(Capsule())
+                                .padding(12)
+                                .background(selected ? Color.crimzon.opacity(0.18) : Color.cardSurface)
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.white.opacity(0.08), lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("TIME SLOT")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            ForEach(slots, id: \.self) { slot in
+                                let selected = selectedSlot == slot
+                                Button { selectedSlot = slot } label: {
+                                    Text(slot)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .padding(.horizontal, 6)
+                                        .background(selected ? Color.crimzon : Color.cardSurface)
+                                        .foregroundStyle(.white)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -661,7 +679,7 @@ private struct BookSessionSheet: View {
                 Spacer()
 
                 Button {
-                    guard !isBooking else { return }
+                    guard !isBooking, !tiers.isEmpty else { return }
                     let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "1-on-1 Video Call (€25)") : selectedTier
                     let chosenSlot = selectedSlot.isEmpty ? (slots.first ?? "Next Available") : selectedSlot
                     bookingError = nil
@@ -682,12 +700,12 @@ private struct BookSessionSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(Color.crimzon.opacity(isBooking ? 0.6 : 1.0))
+                    .background(Color.crimzon.opacity(isBooking || tiers.isEmpty ? 0.45 : 1.0))
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(isBooking)
+                .disabled(isBooking || tiers.isEmpty)
             }
             .padding(20)
             .background(AltiqBackground())
