@@ -72,12 +72,13 @@ struct AuthView: View {
         errorMessage = nil
         Task {
             do {
-                let profile = try await SupabaseService.shared.signIn(email: trimmedEmail, password: password)
-                let displayName = profile?.full_name.isEmpty == false ? profile!.full_name : (store.userName.isEmpty ? "Student" : store.userName)
-                if let role = profile?.role {
-                    store.userRole = role
+                if let profile = try await SupabaseService.shared.signIn(email: trimmedEmail, password: password) {
+                    store.applyRemoteProfile(profile)
+                    let displayName = profile.full_name.isEmpty ? (store.userName.isEmpty ? "Student" : store.userName) : profile.full_name
+                    store.completeAuth(name: displayName, email: trimmedEmail, admin: profile.role == "admin")
+                } else {
+                    store.completeAuth(name: store.userName.isEmpty ? "Student" : store.userName, email: trimmedEmail)
                 }
-                store.completeAuth(name: displayName, email: trimmedEmail, admin: profile?.role == "admin")
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -410,11 +411,11 @@ struct AuthView: View {
                     Button {
                         Task {
                             do {
-                                let profile = try await SupabaseService.shared.signInWithGoogle()
-                                let name = profile?.full_name.isEmpty == false ? profile!.full_name : "Student"
-                                let email = profile?.email ?? ""
-                                if let role = profile?.role { store.userRole = role }
-                                store.completeAuth(name: name, email: email, admin: profile?.role == "admin")
+                                if let profile = try await SupabaseService.shared.signInWithGoogle() {
+                                    store.applyRemoteProfile(profile)
+                                    let name = profile.full_name.isEmpty ? "Student" : profile.full_name
+                                    store.completeAuth(name: name, email: profile.email, admin: profile.role == "admin")
+                                }
                             } catch {
                                 errorMessage = error.localizedDescription
                             }
@@ -443,13 +444,29 @@ struct AuthView: View {
                                     .compactMap { $0 }
                                     .joined(separator: " ")
                                 let emailAddr = cred.email ?? "\(cred.user)@privaterelay.appleid.com"
-                                let isNew = !registeredEmails.contains(emailAddr.lowercased())
-                                if isNew {
-                                    store.studentOnboarded = false
-                                    store.userRole = ""
+                                if let tokenData = cred.identityToken,
+                                   let idToken = String(data: tokenData, encoding: .utf8),
+                                   SupabaseConfig.isConfigured {
+                                    Task {
+                                        do {
+                                            if let profile = try await SupabaseService.shared.signInWithApple(idToken: idToken, fullName: fullName, email: emailAddr) {
+                                                store.applyRemoteProfile(profile)
+                                                let name = profile.full_name.isEmpty ? (fullName.isEmpty ? "Student" : fullName) : profile.full_name
+                                                store.completeAuth(name: name, email: profile.email, admin: profile.role == "admin")
+                                            }
+                                        } catch {
+                                            errorMessage = error.localizedDescription
+                                        }
+                                    }
+                                } else {
+                                    let isNew = !registeredEmails.contains(emailAddr.lowercased())
+                                    if isNew {
+                                        store.studentOnboarded = false
+                                        store.userRole = ""
+                                    }
+                                    markRegistered(emailAddr)
+                                    store.completeAuth(name: fullName.isEmpty ? "Apple User" : fullName, email: emailAddr)
                                 }
-                                markRegistered(emailAddr)
-                                store.completeAuth(name: fullName.isEmpty ? "Apple User" : fullName, email: emailAddr)
                             }
                         case .failure(let err):
                             errorMessage = err.localizedDescription

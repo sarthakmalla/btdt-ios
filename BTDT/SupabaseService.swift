@@ -1,5 +1,6 @@
 import Foundation
 import AuthenticationServices
+import UIKit
 
 enum SupabaseConfig {
     static let url = ProcessInfo.processInfo.environment["SUPABASE_URL"] ?? "https://pfyswwiwbzbzkiuignxw.supabase.co"
@@ -83,6 +84,14 @@ struct RemoteGroupMembership: Codable, Identifiable {
     let group_id: String
     let user_id: String
     var status: String     // "pending", "approved", "rejected"
+}
+
+final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static let shared = WebAuthContextProvider()
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+    }
 }
 
 @MainActor
@@ -263,11 +272,12 @@ final class SupabaseService: ObservableObject {
                     continuation.resume(throwing: NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "No callback URL"]))
                 }
             }
+            session.presentationContextProvider = WebAuthContextProvider.shared
             session.prefersEphemeralWebBrowserSession = false
             session.start()
         }
 
-        // Supabase returns access_token in URL fragment (#access_token=...)
+        // Supabase returns access_token & refresh_token in URL fragment (#access_token=...)
         if let fragment = callbackURL.fragment {
             let params = Dictionary(uniqueKeysWithValues: fragment.split(separator: "&").compactMap { pair -> (String, String)? in
                 let parts = pair.split(separator: "=", maxSplits: 1)
@@ -276,6 +286,7 @@ final class SupabaseService: ObservableObject {
             })
             if let token = params["access_token"] {
                 self.accessToken = token
+                if let rt = params["refresh_token"] { self.refreshToken = rt }
                 if let userReq = makeRequest(path: "/auth/v1/user") {
                     let (uData, _) = try await URLSession.shared.data(for: userReq)
                     if let user = try? JSONDecoder().decode(AuthUser.self, from: uData) {
@@ -288,23 +299,59 @@ final class SupabaseService: ObservableObject {
                                 return profile
                             } else {
                                 let email = user.email ?? ""
+                                let fallbackName = email.split(separator: "@").first.map(String.init) ?? "Student"
                                 let insertPayload: [String: Any] = [
                                     "id": user.id,
                                     "email": email,
-                                    "full_name": email.split(separator: "@").first.map(String.init) ?? "Student",
+                                    "full_name": fallbackName,
                                     "role": "student",
                                     "status": "pending"
                                 ]
                                 if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                                    let iReq = makeRequest(path: "/rest/v1/profiles", method: "POST", body: iBody) {
-                                    _ = try? await URLSession.shared.data(for: iReq)
+                                    _ = try? await perform(iReq)
                                 }
-                                return RemoteProfile(id: user.id, email: email, full_name: "", role: "student", status: "pending")
+                                return RemoteProfile(id: user.id, email: email, full_name: fallbackName, role: "student", status: "pending")
                             }
                         }
                     }
                 }
             }
+        }
+        throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in did not return an access token."])
+    }
+
+    func signInWithApple(idToken: String, fullName: String, email: String) async throws -> RemoteProfile? {
+        guard SupabaseConfig.isConfigured else { return nil }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "provider": "apple",
+            "id_token": idToken
+        ])
+        guard let req = makeRequest(path: "/auth/v1/token?grant_type=id_token", method: "POST", body: body) else { return nil }
+        let data = try await perform(req)
+        let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        self.accessToken = auth.access_token
+        self.refreshToken = auth.refresh_token
+        self.currentUserId = auth.user?.id
+        if let uid = auth.user?.id {
+            if let existing = try? await fetchMyProfile() {
+                self.currentRole = existing.role
+                return existing
+            }
+            let resolvedEmail = auth.user?.email ?? email
+            let resolvedName = fullName.isEmpty ? (resolvedEmail.split(separator: "@").first.map(String.init) ?? "Student") : fullName
+            let insertPayload: [String: Any] = [
+                "id": uid,
+                "email": resolvedEmail,
+                "full_name": resolvedName,
+                "role": "student",
+                "status": "pending"
+            ]
+            if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
+               let iReq = makeRequest(path: "/rest/v1/profiles", method: "POST", body: iBody) {
+                _ = try? await perform(iReq)
+            }
+            return RemoteProfile(id: uid, email: resolvedEmail, full_name: resolvedName, role: "student", status: "pending")
         }
         return nil
     }
