@@ -192,7 +192,11 @@ final class SupabaseService: ObservableObject {
                 ?? (errObj["msg"] as? String)
                 ?? String(data: data, encoding: .utf8)
                 ?? "Request failed (\(http.statusCode))"
-            throw NSError(domain: "SupabaseAPI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+            var info: [String: Any] = [NSLocalizedDescriptionKey: msg]
+            if let pgCode = errObj["code"] as? String {
+                info["pgCode"] = pgCode
+            }
+            throw NSError(domain: "SupabaseAPI", code: http.statusCode, userInfo: info)
         }
         return data
     }
@@ -533,19 +537,21 @@ final class SupabaseService: ObservableObject {
         calendarConnected: Bool? = nil
     ) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
-        var payload: [String: Any] = [:]
-        if let fullName { payload["full_name"] = fullName }
-        if let role { payload["role"] = role }
-        if let homeCountry { payload["home_country"] = homeCountry }
-        if let targetCountry { payload["target_country"] = targetCountry }
-        if let targetUniversity { payload["target_university"] = targetUniversity }
-        if let degree { payload["degree"] = degree }
-        if let year { payload["year"] = year }
-        if let bio { payload["bio"] = bio }
-        if let languages { payload["languages"] = languages }
-        if let isOnline { payload["is_online"] = isOnline }
-        if let eduEmail { payload["edu_email"] = eduEmail }
-        if let avatarUrl { payload["avatar_url"] = avatarUrl }
+        var corePayload: [String: Any] = [:]
+        if let fullName { corePayload["full_name"] = fullName }
+        if let role { corePayload["role"] = role }
+        if let homeCountry { corePayload["home_country"] = homeCountry }
+        if let targetCountry { corePayload["target_country"] = targetCountry }
+        if let targetUniversity { corePayload["target_university"] = targetUniversity }
+        if let degree { corePayload["degree"] = degree }
+        if let year { corePayload["year"] = year }
+        if let bio { corePayload["bio"] = bio }
+        if let languages { corePayload["languages"] = languages }
+        if let isOnline { corePayload["is_online"] = isOnline }
+        if let eduEmail { corePayload["edu_email"] = eduEmail }
+        if let avatarUrl { corePayload["avatar_url"] = avatarUrl }
+
+        var payload = corePayload
         if let studentStage { payload["student_stage"] = studentStage }
         if let acceptAsync { payload["accept_async"] = acceptAsync }
         if let acceptCalls { payload["accept_calls"] = acceptCalls }
@@ -555,9 +561,34 @@ final class SupabaseService: ObservableObject {
         if let availableEnd { payload["available_end"] = availableEnd }
         if let calendarConnected { payload["calendar_connected"] = calendarConnected }
         guard !payload.isEmpty else { return }
+
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) else { return }
-        try await perform(req)
+        do {
+            try await perform(req)
+        } catch {
+            let nsErr = error as NSError
+            let msg = nsErr.localizedDescription.lowercased()
+            let pgCode = (nsErr.userInfo["pgCode"] as? String)?.lowercased() ?? ""
+            let isMissingColumn = (nsErr.code == 400 || nsErr.code == 404) && (
+                pgCode == "42703" || pgCode == "pgrst204" ||
+                msg.contains("does not exist") || msg.contains("schema cache")
+            )
+            // Fall back to core schema columns if the remote DB hasn't run additive ALTER TABLE migrations yet.
+            guard isMissingColumn, payload.count > corePayload.count else { throw error }
+            if !corePayload.isEmpty {
+                let fallbackBody = try JSONSerialization.data(withJSONObject: corePayload)
+                if let fallbackReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: fallbackBody) {
+                    try await perform(fallbackReq)
+                    return
+                }
+            }
+            throw NSError(
+                domain: "SupabaseAPI",
+                code: nsErr.code,
+                userInfo: [NSLocalizedDescriptionKey: "Database migration pending: run docs/supabase_schema.sql in Supabase SQL Editor to sync extended profile fields."]
+            )
+        }
     }
 
     func normalizedJPEGData(from raw: Data, maxDimension: CGFloat = 1600, quality: CGFloat = 0.78) -> Data {
