@@ -261,6 +261,9 @@ final class BTDTStore: ObservableObject {
     @Published var mentorPhotoData: Data? = nil
     @Published var avatarUrl: String? = nil
     @Published var isProfileLoaded: Bool = false
+    private var isLoadingFromSupabase = false
+    private var pendingReloadAfterCurrent = false
+    private var loadGeneration = 0
     @AppStorage("btdt_student_home") var homeCountry = "India"
     @AppStorage("btdt_student_target_country") var targetCountry = "Germany"
     @AppStorage("btdt_student_uni") var targetUniversity = "TU Munich"
@@ -545,19 +548,54 @@ final class BTDTStore: ObservableObject {
         UserDefaults.standard.set(map, forKey: "btdt_thread_seen_counts")
     }
 
+    func syncThread(_ updated: ChatThread) {
+        if let idx = threads.firstIndex(where: { $0.id == updated.id || ($0.remoteId != nil && $0.remoteId == updated.remoteId) }) {
+            threads[idx] = updated
+        }
+        if let idx = mentorThreads.firstIndex(where: { $0.id == updated.id || ($0.remoteId != nil && $0.remoteId == updated.remoteId) }) {
+            mentorThreads[idx] = updated
+        }
+    }
+
     func loadFromSupabase() async {
         guard SupabaseConfig.isConfigured else {
             self.isProfileLoaded = true
             return
         }
-        defer { self.isProfileLoaded = true }
+        if isLoadingFromSupabase {
+            pendingReloadAfterCurrent = true
+            while isLoadingFromSupabase && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return
+        }
+        isLoadingFromSupabase = true
+        defer {
+            isLoadingFromSupabase = false
+            self.isProfileLoaded = self.isSignedIn
+        }
+        repeat {
+            pendingReloadAfterCurrent = false
+            await performLoadFromSupabase()
+        } while pendingReloadAfterCurrent && isSignedIn && !Task.isCancelled
+    }
+
+    private func performLoadFromSupabase() async {
+        let gen = loadGeneration
+        guard isSignedIn else { return }
         _ = await SupabaseService.shared.refreshSessionIfNeeded()
+        guard isSignedIn, loadGeneration == gen else { return }
+        let sessionUid = SupabaseService.shared.currentUserId
+
         if let me = try? await SupabaseService.shared.fetchMyProfile() {
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             applyRemoteProfile(me)
         } else if SupabaseService.shared.currentRole == "admin" {
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             self.isAdmin = true
         }
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             self.peers = mentors.map { m in
                 let days = (m.available_days ?? ["Mon", "Tue", "Wed", "Thu", "Fri"]).joined(separator: ", ")
                 return Peer(
@@ -587,18 +625,31 @@ final class BTDTStore: ObservableObject {
         }
         let uid = SupabaseService.shared.currentUserId
         let fetchedTasks = try? await SupabaseService.shared.fetchKitTasks()
-        let mappedRemote = (fetchedTasks ?? []).map { t in
-            KitTask(
+        guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
+        let defaultTitles = Set(Self.defaultKitTasks(from: self.homeCountry, to: self.targetCountry, userId: uid ?? "local").map { $0.title.lowercased() })
+        let mappedRemote = (fetchedTasks ?? []).map { t -> KitTask in
+            let isCustomTask = !defaultTitles.contains(t.title.lowercased())
+            let originLabel: String
+            if t.mentor_id?.isEmpty == false {
+                originLabel = "Mentor task"
+            } else if t.mentor_note?.isEmpty == false {
+                originLabel = "Updated by mentor"
+            } else if isCustomTask {
+                originLabel = "Added by you"
+            } else {
+                originLabel = "Not updated by mentor yet"
+            }
+            return KitTask(
                 id: UUID(uuidString: t.id) ?? Self.deterministicUUID(seed: "kit:\(t.id)"),
                 phase: KitPhase(rawValue: t.phase) ?? .preArrival,
                 title: t.title,
                 subtitle: t.subtitle ?? "",
-                updatedByMentor: (t.mentor_id?.isEmpty == false) ? "Mentor task" : "Added by you",
+                updatedByMentor: originLabel,
                 mentorNote: t.mentor_note ?? "",
                 isDone: t.is_done,
                 decision: t.decision,
                 mentorId: t.mentor_id,
-                isCustom: true
+                isCustom: isCustomTask
             )
         }
         if fetchedTasks != nil || !self.homeCountry.isEmpty {
@@ -610,6 +661,7 @@ final class BTDTStore: ObservableObject {
         let neededIds = remoteThreads.flatMap { [$0.student_id, $0.mentor_id] }
             + remoteBookings.flatMap { [$0.student_id, $0.mentor_id] }
         let profileMap = (try? await SupabaseService.shared.fetchProfilesByIds(neededIds)) ?? [:]
+        guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         let seenMap = seenCountsMap()
 
         var loaded: [ChatThread] = []
@@ -634,6 +686,7 @@ final class BTDTStore: ObservableObject {
             )
             let existingMsgs = self.threads.first(where: { $0.remoteId == rt.id })?.messages ?? []
             let msgs = (try? await SupabaseService.shared.fetchMessages(threadId: rt.id)) ?? []
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             let mappedMsgs = msgs.map { m in
                 let existingLocal = existingMsgs.first(where: { $0.remoteId == m.id })
                 return ChatMessage(
@@ -659,6 +712,7 @@ final class BTDTStore: ObservableObject {
                 isMentorThread: (rt.mentor_id == uid)
             ))
         }
+        guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         self.threads = loaded
         self.mentorThreads = loaded.filter { $0.isMentorThread }
 
@@ -697,9 +751,11 @@ final class BTDTStore: ObservableObject {
                 )
             }
         if let groups = try? await SupabaseService.shared.fetchPeerGroups() {
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             self.peerGroups = groups
         }
         if let memberships = try? await SupabaseService.shared.fetchMyGroupMemberships() {
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             self.myGroupMemberships = memberships
         }
     }
@@ -710,6 +766,8 @@ final class BTDTStore: ObservableObject {
     }
 
     func signOut() {
+        loadGeneration += 1
+        pendingReloadAfterCurrent = false
         isSignedIn = false
         isAdmin = false
         isProfileLoaded = false
