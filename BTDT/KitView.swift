@@ -10,7 +10,7 @@ struct KitView: View {
         case .essentials:
             return ("bag.fill", "Packing & Shopping List Before Departure", .blue)
         case .dayOne:
-            return ("airplane.arrival", "eSIM, Airport Transit & Student Bank Account", .orange)
+            return ("airplane.arrival", "eSIM, Local Carrier & Airport Transit", .orange)
         case .postArrival:
             return ("building.columns.fill", "Public Health Insurance, City Reg & Student ID", .green)
         }
@@ -93,29 +93,74 @@ struct KitZoneDetailView: View {
     @EnvironmentObject var store: BTDTStore
     let phase: KitPhase
     @State private var newTaskTitle = ""
+    @State private var syncError: String? = nil
+    @State private var isAdding = false
+
+    private var phaseTasks: [KitTask] {
+        store.kitTasks.filter { $0.phase == phase }
+    }
+
+    private func toggleTask(_ task: KitTask) {
+        guard let idx = store.kitTasks.firstIndex(where: { $0.id == task.id }) else { return }
+        store.kitTasks[idx].isDone.toggle()
+        let snapshot = store.kitTasks[idx]
+        store.saveCustomKitTasks(store.kitTasks, for: SupabaseService.shared.currentUserId)
+        syncError = nil
+        Task {
+            do {
+                try await SupabaseService.shared.upsertKitTask(
+                    id: snapshot.id.uuidString.lowercased(),
+                    phase: snapshot.phase.rawValue,
+                    title: snapshot.title,
+                    subtitle: snapshot.subtitle,
+                    mentorNote: snapshot.mentorNote,
+                    isDone: snapshot.isDone,
+                    mentorId: snapshot.mentorId
+                )
+            } catch {
+                if let rIdx = store.kitTasks.firstIndex(where: { $0.id == snapshot.id }) {
+                    store.kitTasks[rIdx].isDone.toggle()
+                    store.saveCustomKitTasks(store.kitTasks, for: SupabaseService.shared.currentUserId)
+                }
+                syncError = "Could not save task: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func deleteTask(_ task: KitTask) {
+        let removed = task
+        store.kitTasks.removeAll { $0.id == task.id }
+        store.saveCustomKitTasks(store.kitTasks, for: SupabaseService.shared.currentUserId)
+        Task {
+            do {
+                try await SupabaseService.shared.deleteKitTask(id: removed.id.uuidString.lowercased())
+            } catch {
+                store.kitTasks.append(removed)
+                store.saveCustomKitTasks(store.kitTasks, for: SupabaseService.shared.currentUserId)
+                syncError = "Could not delete task: \(error.localizedDescription)"
+            }
+        }
+    }
 
     var body: some View {
         List {
+            if let syncError {
+                Section {
+                    Text(syncError)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                }
+            }
+
             Section(phase.rawValue) {
-                if store.kitTasks.filter({ $0.phase == phase }).isEmpty {
+                if phaseTasks.isEmpty {
                     Text("No tasks in this phase yet — add one below.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach($store.kitTasks.filter { $0.wrappedValue.phase == phase }) { $task in
+                ForEach(phaseTasks) { task in
                     Button {
-                        task.isDone.toggle()
-                        let snapshot = task
-                        Task {
-                            try? await SupabaseService.shared.upsertKitTask(
-                                id: snapshot.id.uuidString.lowercased(),
-                                phase: snapshot.phase.rawValue,
-                                title: snapshot.title,
-                                subtitle: snapshot.subtitle,
-                                mentorNote: snapshot.mentorNote,
-                                isDone: snapshot.isDone
-                            )
-                        }
+                        toggleTask(task)
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
@@ -127,15 +172,24 @@ struct KitZoneDetailView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .strikethrough(task.isDone, color: .secondary)
-                                Text(task.mentorNote)
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.78))
+                                if !task.mentorNote.isEmpty {
+                                    Text(task.mentorNote)
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.78))
+                                }
                                 Text(task.updatedByMentor)
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(Color.crimzon)
                             }
                         }
                         .padding(.vertical, 4)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if task.isCustom {
+                            Button("Delete", role: .destructive) {
+                                deleteTask(task)
+                            }
+                        }
                     }
                 }
             }
@@ -145,31 +199,26 @@ struct KitZoneDetailView: View {
                     TextField("e.g. Bring notarized birth certificate", text: $newTaskTitle)
                     Button("Add") {
                         let trimmed = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        let newTask = KitTask(
-                            phase: phase,
-                            title: trimmed,
-                            subtitle: "Custom checklist item",
-                            updatedByMentor: "Added by you · Just now",
-                            mentorNote: "Shared with your matched mentor for review."
-                        )
-                        store.kitTasks.append(newTask)
-                        Task {
-                            try? await SupabaseService.shared.createKitTask(
-                                id: newTask.id.uuidString.lowercased(),
-                                phase: phase.rawValue,
-                                title: trimmed,
-                                subtitle: newTask.subtitle,
-                                mentorNote: newTask.mentorNote
-                            )
-                        }
+                        guard !trimmed.isEmpty, !isAdding else { return }
+                        isAdding = true
+                        syncError = nil
                         newTaskTitle = ""
+                        Task {
+                            defer { isAdding = false }
+                            do {
+                                try await store.addStudentCustomTask(phase: phase, title: trimmed)
+                            } catch {
+                                syncError = "Could not sync new task: \(error.localizedDescription)"
+                            }
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .disabled(isAdding || newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .scrollContentBackground(.hidden)
         .background(AltiqBackground())
         .navigationTitle(phase.rawValue)
