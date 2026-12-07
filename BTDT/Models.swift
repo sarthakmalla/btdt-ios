@@ -12,6 +12,9 @@ struct Peer: Identifiable, Hashable {
     let aura: Int
     let isOnline: Bool
     let bio: String
+    var homeCountry: String? = nil
+    var targetCountry: String? = nil
+    var targetUniversity: String? = nil
 }
 
 struct ChatMessage: Identifiable, Hashable {
@@ -301,15 +304,19 @@ final class BTDTStore: ObservableObject {
 
     func selectRole(_ role: String) {
         userRole = role
+        let roleParam: String? = isAdmin ? nil : role
         Task {
-            try? await SupabaseService.shared.saveProfileDetails(role: role)
+            try? await SupabaseService.shared.saveProfileDetails(role: roleParam)
         }
     }
 
     func syncStudentOnboardingToSupabase() {
+        let customized = kitTasks.filter { $0.isDone || $0.updatedByMentor != "Not updated by mentor yet" }
+        kitTasks = Self.mergeKitTasks(existing: customized, origin: homeCountry, destination: targetCountry)
+        let roleParam: String? = isAdmin ? nil : "student"
         Task {
             try? await SupabaseService.shared.saveProfileDetails(
-                role: "student",
+                role: roleParam,
                 homeCountry: homeCountry,
                 targetCountry: targetCountry,
                 targetUniversity: universityUndecided ? "Undecided" : targetUniversity,
@@ -319,9 +326,10 @@ final class BTDTStore: ObservableObject {
     }
 
     func syncMentorOnboardingToSupabase() {
+        let roleParam: String? = isAdmin ? nil : "mentor"
         Task {
             try? await SupabaseService.shared.saveProfileDetails(
-                role: "mentor",
+                role: roleParam,
                 homeCountry: mentorHomeCountry,
                 targetCountry: mentorHostCountry,
                 targetUniversity: mentorUniversity,
@@ -394,23 +402,29 @@ final class BTDTStore: ObservableObject {
                     replyMinutes: m.reply_minutes ?? 30,
                     aura: m.aura ?? 90,
                     isOnline: m.is_online ?? false,
-                    bio: m.bio ?? ""
+                    bio: m.bio ?? "",
+                    homeCountry: m.home_country,
+                    targetCountry: m.target_country,
+                    targetUniversity: m.target_university
                 )
             }
         }
-        if let remoteTasks = try? await SupabaseService.shared.fetchKitTasks(), !remoteTasks.isEmpty {
-            self.kitTasks = remoteTasks.map { t in
-                KitTask(
-                    id: UUID(uuidString: t.id) ?? UUID(),
-                    phase: KitPhase(rawValue: t.phase) ?? .preArrival,
-                    title: t.title,
-                    subtitle: t.subtitle ?? "",
-                    updatedByMentor: "Synced from Supabase",
-                    mentorNote: t.mentor_note ?? "",
-                    isDone: t.is_done,
-                    decision: t.decision
-                )
-            }
+        let fetchedTasks = try? await SupabaseService.shared.fetchKitTasks()
+        let mappedRemote = (fetchedTasks ?? []).map { t in
+            KitTask(
+                id: UUID(uuidString: t.id) ?? UUID(),
+                phase: KitPhase(rawValue: t.phase) ?? .preArrival,
+                title: t.title,
+                subtitle: t.subtitle ?? "",
+                updatedByMentor: "Synced from Supabase",
+                mentorNote: t.mentor_note ?? "",
+                isDone: t.is_done,
+                decision: t.decision
+            )
+        }
+        if fetchedTasks != nil || !self.homeCountry.isEmpty {
+            let localCustom = Self.loadCustomKitTasks()
+            self.kitTasks = Self.mergeKitTasks(existing: mappedRemote + localCustom, origin: homeCountry, destination: targetCountry)
         }
         let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
         let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
@@ -560,7 +574,8 @@ final class BTDTStore: ObservableObject {
         if let data = try? JSONEncoder().encode(saved) {
             UserDefaults.standard.set(data, forKey: "btdt_custom_kit_tasks")
         }
-        kitTasks = saved + Self.defaultKitTasks(from: homeCountry, to: targetCountry)
+        let preserved = kitTasks.filter { $0.isDone || $0.updatedByMentor != "Not updated by mentor yet" }
+        kitTasks = Self.mergeKitTasks(existing: saved + preserved, origin: homeCountry, destination: targetCountry)
         let targetUid = UUID(uuidString: recipientEmail) != nil ? recipientEmail : nil
         Task {
             try? await SupabaseService.shared.upsertKitTask(
@@ -582,6 +597,29 @@ final class BTDTStore: ObservableObject {
             return []
         }
         return decoded
+    }
+
+    static func mergeKitTasks(existing: [KitTask], origin: String, destination: String) -> [KitTask] {
+        let defaults = defaultKitTasks(from: origin, to: destination)
+        let defaultTitles = Set(defaults.map { $0.title.lowercased() })
+        var byTitle: [String: KitTask] = [:]
+        var extraTasks: [KitTask] = []
+        var seenExtraTitles: Set<String> = []
+
+        for task in existing {
+            let key = task.title.lowercased()
+            if defaultTitles.contains(key) {
+                if byTitle[key] == nil {
+                    byTitle[key] = task
+                }
+            } else if !seenExtraTitles.contains(key) {
+                seenExtraTitles.insert(key)
+                extraTasks.append(task)
+            }
+        }
+
+        let mergedDefaults = defaults.map { byTitle[$0.title.lowercased()] ?? $0 }
+        return extraTasks + mergedDefaults
     }
 
     static func defaultKitTasks(from origin: String, to destination: String) -> [KitTask] {
