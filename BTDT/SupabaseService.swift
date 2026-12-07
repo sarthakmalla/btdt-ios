@@ -468,21 +468,22 @@ final class SupabaseService: ObservableObject {
         return (try? JSONDecoder().decode([RemoteChatThread].self, from: data)) ?? []
     }
 
-    func createOrGetThread(mentorId: String) async throws -> RemoteChatThread? {
+    func createOrGetThread(studentId: String? = nil, mentorId: String) async throws -> RemoteChatThread? {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
-        if let checkReq = makeRequest(path: "/rest/v1/chat_threads?student_id=eq.\(uid)&mentor_id=eq.\(mentorId)&limit=1") {
+        let sId = studentId ?? uid
+        if let checkReq = makeRequest(path: "/rest/v1/chat_threads?student_id=eq.\(sId)&mentor_id=eq.\(mentorId)&limit=1") {
             let (cData, _) = try await URLSession.shared.data(for: checkReq)
             if let existing = try? JSONDecoder().decode([RemoteChatThread].self, from: cData), let first = existing.first {
                 return first
             }
         }
         let body = try JSONSerialization.data(withJSONObject: [
-            "student_id": uid,
+            "student_id": sId,
             "mentor_id": mentorId
         ])
         guard var req = makeRequest(path: "/rest/v1/chat_threads", method: "POST", body: body) else { return nil }
         req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await perform(req)
         return (try? JSONDecoder().decode([RemoteChatThread].self, from: data))?.first
     }
 
@@ -614,17 +615,19 @@ final class SupabaseService: ObservableObject {
         return (try? JSONDecoder().decode([RemoteKitTask].self, from: data)) ?? []
     }
 
-    func upsertKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String, isDone: Bool) async throws {
+    func upsertKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String, isDone: Bool, targetUserId: String? = nil, mentorId: String? = nil) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
-        let body = try JSONSerialization.data(withJSONObject: [
+        var payload: [String: Any] = [
             "id": id,
-            "user_id": uid,
+            "user_id": targetUserId ?? uid,
             "phase": phase,
             "title": title,
             "subtitle": subtitle,
             "mentor_note": mentorNote,
             "is_done": isDone
-        ])
+        ]
+        if let mentorId { payload["mentor_id"] = mentorId }
+        let body = try JSONSerialization.data(withJSONObject: payload)
         guard var req = makeRequest(path: "/rest/v1/kit_tasks", method: "POST", body: body) else { return }
         req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
         try await perform(req)

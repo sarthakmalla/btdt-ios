@@ -410,7 +410,14 @@ private struct MentorRequestsTab: View {
                                     Button {
                                         withAnimation(.spring(response: 0.25)) { req.status = "accepted" }
                                         if let rid = req.remoteId {
-                                            Task { try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "confirmed") }
+                                            let sId = req.studentId
+                                            Task {
+                                                try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "confirmed")
+                                                if let sId, let mId = SupabaseService.shared.currentUserId {
+                                                    _ = try? await SupabaseService.shared.createOrGetThread(studentId: sId, mentorId: mId)
+                                                    await store.loadFromSupabase()
+                                                }
+                                            }
                                         }
                                     } label: {
                                         HStack(spacing: 4) {
@@ -458,6 +465,9 @@ private struct MentorRequestsTab: View {
                 .padding(.bottom, 20)
             }
             .background(AltiqBackground())
+            .refreshable {
+                await store.loadFromSupabase()
+            }
             .navigationTitle("Requests")
             .navigationBarTitleDisplayMode(.inline)
             .modifier(MentorTopBar())
@@ -531,6 +541,9 @@ private struct MentorMenteesTab: View {
                 }
             }
             .listSectionSpacing(8)
+            .refreshable {
+                await store.loadFromSupabase()
+            }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
             .navigationTitle("Chat")
@@ -540,9 +553,15 @@ private struct MentorMenteesTab: View {
                 NavigationStack {
                     Form {
                         Section("For Mentee") {
-                            Picker("Mentee", selection: $checklistRecipient) {
-                                ForEach(menteeOptions, id: \.1) { name, email in
-                                    Text(name).tag(email)
+                            if menteeOptions.isEmpty {
+                                Text("No mentees in active chats yet.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Picker("Mentee", selection: $checklistRecipient) {
+                                    ForEach(menteeOptions, id: \.1) { name, uid in
+                                        Text(name).tag(uid)
+                                    }
                                 }
                             }
                         }
@@ -575,6 +594,12 @@ private struct MentorMenteesTab: View {
                                 showChecklistSheet = false
                             }
                             .foregroundStyle(Color.crimzon)
+                            .disabled(menteeOptions.isEmpty || checklistTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .onAppear {
+                        if checklistRecipient.isEmpty, let first = menteeOptions.first?.1 {
+                            checklistRecipient = first
                         }
                     }
                     .scrollContentBackground(.hidden)
@@ -943,7 +968,12 @@ private struct MentorProfileTab: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                ShareLink(item: URL(string: "https://btdt.app/mentor/\(store.userName.lowercased().replacingOccurrences(of: " ", with: "-"))")!) {
+                                let slug = store.userName
+                                    .lowercased()
+                                    .replacingOccurrences(of: " ", with: "-")
+                                    .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "mentor"
+                                let shareURL = URL(string: "https://btdt.app/mentor/\(slug)") ?? URL(string: "https://btdt.app")!
+                                ShareLink(item: shareURL) {
                                     Image(systemName: "square.and.arrow.up")
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(Color.crimzon)
@@ -1185,6 +1215,9 @@ private struct MentorProfileTab: View {
                 }
             }
             .listSectionSpacing(8)
+            .refreshable {
+                await store.loadFromSupabase()
+            }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
             .navigationTitle("Mentor Profile")
