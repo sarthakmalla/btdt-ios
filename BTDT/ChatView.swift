@@ -220,7 +220,11 @@ struct ChatThreadView: View {
             let matches = regex.matches(in: text, range: range)
             for match in matches {
                 if let swiftRange = Range(match.range, in: text) {
-                    let digitCount = text[swiftRange].filter(\.isNumber).count
+                    let token = String(text[swiftRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    // Allow common calendar dates (e.g. 14.10.2026, 2026-10-14, 14 10 2026) so students can discuss arrival dates
+                    let datePattern = #"^(?:(?:0?[1-9]|[12]\d|3[01])[\s.\-](?:0?[1-9]|1[0-2])[\s.\-](?:19|20)\d{2}|(?:19|20)\d{2}[\s.\-](?:0?[1-9]|1[0-2])[\s.\-](?:0?[1-9]|[12]\d|3[01]))$"#
+                    if token.range(of: datePattern, options: .regularExpression) != nil { continue }
+                    let digitCount = token.filter(\.isNumber).count
                     if digitCount >= 7 { return true }
                 }
             }
