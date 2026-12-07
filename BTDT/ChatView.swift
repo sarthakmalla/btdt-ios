@@ -68,6 +68,34 @@ struct ChatThreadView: View {
     @State private var previewImage: PreviewImageItem? = nil
     @State private var blockedWarning: String? = nil
     @FocusState private var inputFocused: Bool
+    private let livePollTimer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+
+    private func ensureRemoteThreadId() async -> String {
+        if let rid = thread.remoteId { return rid }
+        if let mentorId = thread.peer.remoteId,
+           let created = try? await SupabaseService.shared.createOrGetThread(mentorId: mentorId) {
+            thread.remoteId = created.id
+            return created.id
+        }
+        return thread.id.uuidString.lowercased()
+    }
+
+    private func refreshMessages() async {
+        guard SupabaseConfig.isConfigured, let rid = thread.remoteId else { return }
+        guard let remote = try? await SupabaseService.shared.fetchMessages(threadId: rid), !remote.isEmpty else { return }
+        let uid = SupabaseService.shared.currentUserId
+        thread.messages = remote.map { m in
+            ChatMessage(
+                remoteId: m.id,
+                text: m.text,
+                isFromMe: m.sender_id == uid,
+                timestamp: "Live",
+                imageUrl: m.image_url,
+                pdfName: m.pdf_name,
+                pdfUrl: m.pdf_url
+            )
+        }
+    }
 
     private func containsPersonalContact(_ text: String) -> Bool {
         let lower = text.lowercased()
@@ -185,8 +213,10 @@ struct ChatThreadView: View {
                     }
                     blockedWarning = nil
                     thread.messages.append(ChatMessage(text: trimmed, isFromMe: true, timestamp: "Now"))
-                    let threadId = thread.id.uuidString.lowercased()
-                    Task { try? await SupabaseService.shared.sendChatMessage(threadId: threadId, text: trimmed) }
+                    Task {
+                        let tid = await ensureRemoteThreadId()
+                        try? await SupabaseService.shared.sendChatMessage(threadId: tid, text: trimmed)
+                    }
                     draft = ""
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
@@ -219,6 +249,13 @@ struct ChatThreadView: View {
             if !store.safeProtocolAccepted {
                 showSafetyPopup = true
             }
+            Task {
+                _ = await ensureRemoteThreadId()
+                await refreshMessages()
+            }
+        }
+        .onReceive(livePollTimer) { _ in
+            Task { await refreshMessages() }
         }
         .onDisappear {
             store.isInChatThread = false
@@ -229,13 +266,28 @@ struct ChatThreadView: View {
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
                     thread.messages.append(ChatMessage(text: "", isFromMe: true, timestamp: "Now", imageData: data))
+                    let tid = await ensureRemoteThreadId()
+                    let imgUrl = try? await SupabaseService.shared.uploadChatAttachment(data: data, filename: "photo.jpg", contentType: "image/jpeg")
+                    try? await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", imageUrl: imgUrl)
                 }
                 selectedPhoto = nil
             }
         }
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
             if case .success(let url) = result {
-                thread.messages.append(ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: url.lastPathComponent))
+                let name = url.lastPathComponent
+                thread.messages.append(ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: name))
+                Task {
+                    let tid = await ensureRemoteThreadId()
+                    var pdfUrl: String? = nil
+                    if url.startAccessingSecurityScopedResource() {
+                        defer { url.stopAccessingSecurityScopedResource() }
+                        if let pdfData = try? Data(contentsOf: url) {
+                            pdfUrl = try? await SupabaseService.shared.uploadChatAttachment(data: pdfData, filename: name, contentType: "application/pdf")
+                        }
+                    }
+                    try? await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", pdfName: name, pdfUrl: pdfUrl)
+                }
             }
         }
         .fullScreenCover(item: $previewImage) { item in

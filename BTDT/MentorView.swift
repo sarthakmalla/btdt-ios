@@ -368,6 +368,9 @@ private struct MentorRequestsTab: View {
                                 HStack {
                                     Button {
                                         withAnimation(.spring(response: 0.25)) { req.status = "declined" }
+                                        if let rid = req.remoteId {
+                                            Task { try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "cancelled") }
+                                        }
                                     } label: {
                                         Text("Decline")
                                             .font(.caption.weight(.medium))
@@ -381,6 +384,9 @@ private struct MentorRequestsTab: View {
 
                                     Button {
                                         withAnimation(.spring(response: 0.25)) { req.status = "accepted" }
+                                        if let rid = req.remoteId {
+                                            Task { try? await SupabaseService.shared.updateBookingStatus(id: rid, status: "confirmed") }
+                                        }
                                     } label: {
                                         HStack(spacing: 4) {
                                             Text("Accept")

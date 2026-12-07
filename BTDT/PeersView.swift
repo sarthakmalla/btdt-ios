@@ -132,6 +132,52 @@ struct PeersView: View {
                     }
                 }
 
+                if !store.peerGroups.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("CAMPUS PEER GROUPS")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .foregroundStyle(.secondary)
+                        ForEach(store.peerGroups) { group in
+                            let membership = store.myGroupMemberships.first(where: { $0.group_id == group.id })
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(group.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                    Text("\(group.home_country) → \(group.university)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let m = membership {
+                                    Text(m.status.capitalized)
+                                        .font(.caption2.bold())
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(m.status == "approved" ? Color.green.opacity(0.2) : Color.orange.opacity(0.2), in: Capsule())
+                                        .foregroundStyle(m.status == "approved" ? .green : .orange)
+                                } else {
+                                    Button("Request Join") {
+                                        Task {
+                                            try? await SupabaseService.shared.requestGroupJoin(groupId: group.id)
+                                            if let updated = try? await SupabaseService.shared.fetchMyGroupMemberships() {
+                                                store.myGroupMemberships = updated
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Color.crimzon)
+                                    .controlSize(.mini)
+                                }
+                            }
+                            .padding(12)
+                            .background(Color.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -165,9 +211,23 @@ struct PeersView: View {
             .sheet(item: $bookingMentor) { mentor in
                 BookSessionSheet(mentor: mentor) { tier, slot in
                     store.sessions.insert(
-                        SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Confirmed"),
+                        SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Pending"),
                         at: 0
                     )
+                    if let mentorId = mentor.remoteId {
+                        let cleanTier: String
+                        let price: Int
+                        if tier.contains("Async") {
+                            cleanTier = "Async Q&A"; price = 15
+                        } else if tier.contains("Airport") {
+                            cleanTier = "Airport Concierge"; price = 80
+                        } else {
+                            cleanTier = "1-on-1 Video Call"; price = 25
+                        }
+                        Task {
+                            _ = try? await SupabaseService.shared.createBooking(mentorId: mentorId, tier: cleanTier, priceEur: price, notes: slot)
+                        }
+                    }
                     bookingMentor = nil
                     store.selectedTab = 4
                 }

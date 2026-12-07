@@ -42,7 +42,28 @@ struct RemoteChatMessage: Codable, Identifiable {
     let thread_id: String
     let sender_id: String
     let text: String
+    let image_url: String?
+    let pdf_name: String?
+    let pdf_url: String?
     let created_at: String?
+}
+
+struct RemoteBooking: Codable, Identifiable {
+    let id: String
+    let student_id: String
+    let mentor_id: String
+    let tier: String
+    let price_eur: Int
+    var status: String
+    let notes: String?
+    let created_at: String?
+}
+
+struct RemotePeerGroup: Codable, Identifiable {
+    let id: String
+    let name: String
+    let university: String
+    let home_country: String
 }
 
 struct RemoteKitTask: Codable, Identifiable {
@@ -294,6 +315,24 @@ final class SupabaseService: ObservableObject {
         return (try? JSONDecoder().decode([RemoteChatThread].self, from: data)) ?? []
     }
 
+    func createOrGetThread(mentorId: String) async throws -> RemoteChatThread? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        if let checkReq = makeRequest(path: "/rest/v1/chat_threads?student_id=eq.\(uid)&mentor_id=eq.\(mentorId)&limit=1") {
+            let (cData, _) = try await URLSession.shared.data(for: checkReq)
+            if let existing = try? JSONDecoder().decode([RemoteChatThread].self, from: cData), let first = existing.first {
+                return first
+            }
+        }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "student_id": uid,
+            "mentor_id": mentorId
+        ])
+        guard var req = makeRequest(path: "/rest/v1/chat_threads", method: "POST", body: body) else { return nil }
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteChatThread].self, from: data))?.first
+    }
+
     func fetchMessages(threadId: String) async throws -> [RemoteChatMessage] {
         guard SupabaseConfig.isConfigured,
               let req = makeRequest(path: "/rest/v1/chat_messages?thread_id=eq.\(threadId)&order=created_at.asc") else {
@@ -303,14 +342,96 @@ final class SupabaseService: ObservableObject {
         return (try? JSONDecoder().decode([RemoteChatMessage].self, from: data)) ?? []
     }
 
-    func sendChatMessage(threadId: String, text: String) async throws {
+    func uploadChatAttachment(data: Data, filename: String, contentType: String) async throws -> String? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        let safeName = "\(uid)/\(UUID().uuidString.lowercased())_\(filename)"
+        let path = "/storage/v1/object/chat-attachments/\(safeName)"
+        guard let url = URL(string: "\(SupabaseConfig.url)\(path)") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(accessToken ?? SupabaseConfig.anonKey)", forHTTPHeaderField: "Authorization")
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        req.setValue("true", forHTTPHeaderField: "x-upsert")
+        req.httpBody = data
+        let (_, res) = try await URLSession.shared.data(for: req)
+        if let http = res as? HTTPURLResponse, http.statusCode >= 400 { return nil }
+        return "\(SupabaseConfig.url)/storage/v1/object/authenticated/chat-attachments/\(safeName)"
+    }
+
+    func sendChatMessage(threadId: String, text: String, imageUrl: String? = nil, pdfName: String? = nil, pdfUrl: String? = nil) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
-        let body = try JSONSerialization.data(withJSONObject: [
+        var payload: [String: Any] = [
             "thread_id": threadId,
             "sender_id": uid,
             "text": text
-        ])
+        ]
+        if let imageUrl { payload["image_url"] = imageUrl }
+        if let pdfName { payload["pdf_name"] = pdfName }
+        if let pdfUrl { payload["pdf_url"] = pdfUrl }
+        let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/chat_messages", method: "POST", body: body) else { return }
+        _ = try await URLSession.shared.data(for: req)
+    }
+
+    func createBooking(mentorId: String, tier: String, priceEur: Int, notes: String) async throws -> RemoteBooking? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "student_id": uid,
+            "mentor_id": mentorId,
+            "tier": tier,
+            "price_eur": priceEur,
+            "status": "pending",
+            "notes": notes
+        ])
+        guard var req = makeRequest(path: "/rest/v1/bookings", method: "POST", body: body) else { return nil }
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteBooking].self, from: data))?.first
+    }
+
+    func fetchBookings() async throws -> [RemoteBooking] {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/bookings?or=(student_id.eq.\(uid),mentor_id.eq.\(uid))&order=created_at.desc") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteBooking].self, from: data)) ?? []
+    }
+
+    func updateBookingStatus(id: String, status: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let body = try JSONSerialization.data(withJSONObject: ["status": status])
+        guard let req = makeRequest(path: "/rest/v1/bookings?id=eq.\(id)", method: "PATCH", body: body) else { return }
+        _ = try await URLSession.shared.data(for: req)
+    }
+
+    func fetchPeerGroups() async throws -> [RemotePeerGroup] {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(path: "/rest/v1/peer_groups?order=name.asc") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemotePeerGroup].self, from: data)) ?? []
+    }
+
+    func fetchMyGroupMemberships() async throws -> [RemoteGroupMembership] {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/group_memberships?user_id=eq.\(uid)") else {
+            return []
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONDecoder().decode([RemoteGroupMembership].self, from: data)) ?? []
+    }
+
+    func requestGroupJoin(groupId: String) async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "group_id": groupId,
+            "user_id": uid,
+            "status": "pending"
+        ])
+        guard let req = makeRequest(path: "/rest/v1/group_memberships", method: "POST", body: body) else { return }
         _ = try await URLSession.shared.data(for: req)
     }
 
