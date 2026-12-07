@@ -236,11 +236,20 @@ struct MentorVerificationCard: View {
                 .onChange(of: selectedIDItem) { _, newItem in
                     guard let newItem else { return }
                     Task {
+                        defer { selectedIDItem = nil }
                         do {
                             if let data = try await newItem.loadTransferable(type: Data.self) {
-                                _ = try await SupabaseService.shared.uploadStudentID(imageData: data)
-                                idUploaded = true
-                                statusText = "Student ID uploaded for admin review!"
+                                if SupabaseConfig.isConfigured {
+                                    if try await SupabaseService.shared.uploadStudentID(imageData: data) != nil {
+                                        idUploaded = true
+                                        statusText = "Student ID uploaded for admin review!"
+                                    } else {
+                                        statusText = "Could not upload Student ID. Please try again."
+                                    }
+                                } else {
+                                    idUploaded = true
+                                    statusText = "Student ID staged for review!"
+                                }
                             }
                         } catch {
                             statusText = error.localizedDescription
@@ -287,8 +296,16 @@ struct MentorView: View {
                             }
                         } label: {
                             VStack(spacing: 3) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 16, weight: active ? .semibold : .regular))
+                                ZStack(alignment: .topTrailing) {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 16, weight: active ? .semibold : .regular))
+                                    if tab.id == 0 && store.mentorThreads.contains(where: \.unread) {
+                                        Circle()
+                                            .fill(Color.crimzon)
+                                            .frame(width: 7, height: 7)
+                                            .offset(x: 4, y: -2)
+                                    }
+                                }
                                 Text(tab.title)
                                     .font(.system(size: 10, weight: active ? .semibold : .medium))
                             }
@@ -625,9 +642,16 @@ private struct MentorMenteesTab: View {
                                     .overlay(Text(String(thread.peer.name.prefix(1))).bold().foregroundStyle(Color.crimzon))
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack {
-                                        Text(thread.peer.name).font(.headline)
+                                        HStack(spacing: 6) {
+                                            Text(thread.peer.name).font(.headline)
+                                            if thread.unread {
+                                                Circle()
+                                                    .fill(Color.crimzon)
+                                                    .frame(width: 8, height: 8)
+                                            }
+                                        }
                                         Spacer()
-                                        Text(thread.messages.last?.timestamp ?? "Now")
+                                        Text(thread.messages.last?.timestamp ?? "")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
@@ -741,6 +765,30 @@ private struct MentorMenteesTab: View {
 private struct MentorEarningsTab: View {
     @EnvironmentObject var store: BTDTStore
     @State private var showSessionsBreakdown = false
+    @State private var settingsError: String? = nil
+    @State private var isSavingSettings = false
+
+    private func toggleService(_ keyPath: ReferenceWritableKeyPath<BTDTStore, Bool>) {
+        guard !isSavingSettings else { return }
+        let previous = store[keyPath: keyPath]
+        let next = !previous
+        settingsError = nil
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+            store[keyPath: keyPath] = next
+        }
+        isSavingSettings = true
+        Task {
+            defer { isSavingSettings = false }
+            do {
+                try await store.syncMentorSettingsToSupabase()
+            } catch {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                    store[keyPath: keyPath] = previous
+                }
+                settingsError = error.localizedDescription
+            }
+        }
+    }
 
     private var completedPayouts: [(String, String, String, String)] {
         store.mentorRequests
@@ -819,13 +867,22 @@ private struct MentorEarningsTab: View {
                     .padding(.horizontal, 4)
                     .padding(.top, 4)
 
+                    if let settingsError {
+                        Text(settingsError)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 4)
+                    }
+
                     // Chic Minimal Service Cards
                     ServiceToggleCard(
                         icon: "bubble.left.and.text.bubble.right.fill",
                         title: "Async Q&A",
                         subtitle: "Voice & text replies within 24h",
                         price: "€15",
-                        isOn: $store.acceptAsync
+                        isOn: store.acceptAsync,
+                        isDisabled: isSavingSettings,
+                        onToggle: { toggleService(\.acceptAsync) }
                     )
 
                     ServiceToggleCard(
@@ -833,7 +890,9 @@ private struct MentorEarningsTab: View {
                         title: "1-on-1 Video Call",
                         subtitle: "30-min live screen-share session",
                         price: "€25",
-                        isOn: $store.acceptCalls
+                        isOn: store.acceptCalls,
+                        isDisabled: isSavingSettings,
+                        onToggle: { toggleService(\.acceptCalls) }
                     )
 
                     ServiceToggleCard(
@@ -841,16 +900,15 @@ private struct MentorEarningsTab: View {
                         title: "Airport Concierge",
                         subtitle: "Meet at arrivals & transit setup",
                         price: "€80",
-                        isOn: $store.acceptPickup
+                        isOn: store.acceptPickup,
+                        isDisabled: isSavingSettings,
+                        onToggle: { toggleService(\.acceptPickup) }
                     )
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .onChange(of: store.acceptAsync) { _, _ in Task { try? await store.syncMentorSettingsToSupabase() } }
-            .onChange(of: store.acceptCalls) { _, _ in Task { try? await store.syncMentorSettingsToSupabase() } }
-            .onChange(of: store.acceptPickup) { _, _ in Task { try? await store.syncMentorSettingsToSupabase() } }
             .refreshable {
                 await store.loadFromSupabase()
             }
@@ -930,14 +988,12 @@ private struct ServiceToggleCard: View {
     let title: String
     let subtitle: String
     let price: String
-    @Binding var isOn: Bool
+    let isOn: Bool
+    var isDisabled: Bool = false
+    let onToggle: () -> Void
 
     var body: some View {
-        Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                isOn.toggle()
-            }
-        } label: {
+        Button(action: onToggle) {
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isOn ? Color.crimzon.opacity(0.2) : Color.white.opacity(0.06))
@@ -977,6 +1033,7 @@ private struct ServiceToggleCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
     }
 }
 
@@ -991,6 +1048,13 @@ private struct MentorProfileTab: View {
     @State private var showAuraReviews = false
     @State private var languageInput = ""
     @State private var profileSaveError: String? = nil
+    @State private var availabilityError: String? = nil
+    @State private var isSavingAvailability = false
+
+    private func minutesSinceMidnight(_ date: Date) -> Int {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+    }
 
     private let weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -1092,12 +1156,21 @@ private struct MentorProfileTab: View {
                         .onChange(of: selectedPhotoItem) { _, newItem in
                             guard let newItem else { return }
                             Task {
-                                if let raw = try? await newItem.loadTransferable(type: Data.self) {
-                                    let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
-                                    store.saveMentorPhoto(compressed)
-                                    if let uploadedUrl = try? await SupabaseService.shared.uploadAvatar(imageData: compressed) {
-                                        store.avatarUrl = uploadedUrl
+                                defer { selectedPhotoItem = nil }
+                                do {
+                                    if let raw = try await newItem.loadTransferable(type: Data.self) {
+                                        let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
+                                        if let uploadedUrl = try await SupabaseService.shared.uploadAvatar(imageData: compressed) {
+                                            store.avatarUrl = uploadedUrl
+                                        } else if SupabaseConfig.isConfigured {
+                                            profileSaveError = "Could not upload profile photo. Please try again."
+                                            return
+                                        }
+                                        store.saveMentorPhoto(compressed)
+                                        profileSaveError = nil
                                     }
+                                } catch {
+                                    profileSaveError = "Photo upload failed: \(error.localizedDescription)"
                                 }
                             }
                         }
@@ -1467,33 +1540,62 @@ private struct MentorProfileTab: View {
                         }
 
                         Section("Status & Calendar") {
-                            Toggle("Show as Online", isOn: $store.isMentorOnline)
-                                .tint(.green)
-                                .onChange(of: store.isMentorOnline) { _, isOnline in
-                                    if !isOnline { store.lastOnlineDate = Date() }
-                                    Task { try? await store.syncMentorSettingsToSupabase() }
+                            Toggle("Show as Online", isOn: Binding(
+                                get: { store.isMentorOnline },
+                                set: { next in
+                                    let prev = store.isMentorOnline
+                                    store.isMentorOnline = next
+                                    if !next { store.lastOnlineDate = Date() }
+                                    Task {
+                                        do {
+                                            try await SupabaseService.shared.saveProfileDetails(isOnline: next)
+                                        } catch {
+                                            store.isMentorOnline = prev
+                                            availabilityError = error.localizedDescription
+                                        }
+                                    }
                                 }
+                            ))
+                            .tint(.green)
                             Toggle("Sync Apple Calendar", isOn: $store.calendarConnected)
                                 .tint(.crimzon)
                         }
+
+                        if let availabilityError {
+                            Section {
+                                Text(availabilityError)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                            }
+                        }
                     }
+                    .onAppear { availabilityError = nil }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
                     .navigationTitle("Availability")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") {
-                                showAvailabilitySheet = false
+                            Button(isSavingAvailability ? "Saving..." : "Done") {
+                                guard !isSavingAvailability else { return }
+                                if minutesSinceMidnight(store.mentorEndTime) <= minutesSinceMidnight(store.mentorStartTime) {
+                                    availabilityError = "End time must be later than start time."
+                                    return
+                                }
+                                availabilityError = nil
+                                isSavingAvailability = true
                                 Task {
+                                    defer { isSavingAvailability = false }
                                     do {
                                         try await store.syncMentorSettingsToSupabase()
+                                        showAvailabilitySheet = false
                                     } catch {
-                                        profileSaveError = error.localizedDescription
+                                        availabilityError = error.localizedDescription
                                     }
                                 }
                             }
                             .foregroundStyle(Color.crimzon)
+                            .disabled(isSavingAvailability)
                         }
                     }
                 }

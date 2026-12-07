@@ -294,7 +294,7 @@ struct AdminView: View {
                                         newGroupName = ""
                                         createGroupError = nil
                                         showCreateGroup = false
-                                        await loadData()
+                                        await loadData(clearStatus: false)
                                         await store.loadFromSupabase()
                                     } catch {
                                         createGroupError = error.localizedDescription
@@ -354,9 +354,9 @@ struct AdminView: View {
         }
     }
 
-    private func loadData() async {
+    private func loadData(clearStatus: Bool = true) async {
         isLoading = true
-        statusMessage = nil
+        if clearStatus { statusMessage = nil }
         defer { isLoading = false }
         do {
             pendingProfiles = try await supabase.fetchPendingProfiles().filter { $0.role != "admin" }
@@ -381,7 +381,7 @@ struct AdminView: View {
             )
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Approved \(profile.email)"
-            await loadData()
+            await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
@@ -394,7 +394,7 @@ struct AdminView: View {
         do {
             try await supabase.updateProfile(id: profile.id, role: "student", status: "approved", eduVerified: false)
             statusMessage = "Switched \(profile.email) to student"
-            await loadData()
+            await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
@@ -408,7 +408,7 @@ struct AdminView: View {
             try await supabase.updateProfile(id: profile.id, status: "rejected")
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Rejected \(profile.email)"
-            await loadData()
+            await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
@@ -422,7 +422,7 @@ struct AdminView: View {
             try await supabase.updateGroupMembership(id: id, status: status)
             pendingGroups.removeAll { $0.id == id }
             statusMessage = "Group request \(status)"
-            await loadData()
+            await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
