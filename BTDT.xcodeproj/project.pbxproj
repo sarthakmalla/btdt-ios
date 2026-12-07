@@ -36,6 +36,8 @@
 				A1B2C3D4E5F6478901234502 /* SupabaseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseService.swift; sourceTree = "<group>"; };
 				A1B2C3D4E5F6478901234504 /* AdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminView.swift; sourceTree = "<group>"; };
 				4C8984480A2043A38EBEC4A7 /* MentorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MentorView.swift; sourceTree = "<group>"; };
+				A1B2C3D4E5F6478901234505 /* BTDT.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BTDT.entitlements; sourceTree = "<group>"; };
+				A1B2C3D4E5F6478901234506 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 		/* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +75,8 @@
 				A1B2C3D4E5F6478901234502 /* SupabaseService.swift */,
 				A1B2C3D4E5F6478901234504 /* AdminView.swift */,
 				0D601EB7FE384DD6BF7F5BCC /* Assets.xcassets */,
+				A1B2C3D4E5F6478901234505 /* BTDT.entitlements */,
+				A1B2C3D4E5F6478901234506 /* Info.plist */,
 			);
 			path = BTDT;
 			sourceTree = "<group>";
@@ -192,10 +196,14 @@
 		E6A6E219B8BD41D0B6BBC418 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BTDT/BTDT.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BTDT/Info.plist;
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Select your Student ID, chat photo, or profile avatar to upload.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_BUNDLE_IDENTIFIER = com.btdt.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -207,10 +215,14 @@
 		6DC98C91871F45F8BA0E47A7 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BTDT/BTDT.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BTDT/Info.plist;
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Select your Student ID, chat photo, or profile avatar to upload.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_BUNDLE_IDENTIFIER = com.btdt.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
