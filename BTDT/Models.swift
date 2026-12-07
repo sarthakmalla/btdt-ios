@@ -349,6 +349,7 @@ final class BTDTStore: ObservableObject {
         if let remoteTasks = try? await SupabaseService.shared.fetchKitTasks(), !remoteTasks.isEmpty {
             self.kitTasks = remoteTasks.map { t in
                 KitTask(
+                    id: UUID(uuidString: t.id) ?? UUID(),
                     phase: KitPhase(rawValue: t.phase) ?? .preArrival,
                     title: t.title,
                     subtitle: t.subtitle ?? "",

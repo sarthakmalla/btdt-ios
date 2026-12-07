@@ -482,6 +482,22 @@ final class SupabaseService: ObservableObject {
         return (try? JSONDecoder().decode([RemoteKitTask].self, from: data)) ?? []
     }
 
+    func upsertKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String, isDone: Bool) async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "id": id,
+            "user_id": uid,
+            "phase": phase,
+            "title": title,
+            "subtitle": subtitle,
+            "mentor_note": mentorNote,
+            "is_done": isDone
+        ])
+        guard var req = makeRequest(path: "/rest/v1/kit_tasks", method: "POST", body: body) else { return }
+        req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
+        _ = try await URLSession.shared.data(for: req)
+    }
+
     func toggleKitTask(id: String, isDone: Bool) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["is_done": isDone])
