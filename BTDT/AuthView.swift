@@ -44,22 +44,24 @@ struct AuthView: View {
 
     private func submitSignIn() {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedEmail == "1" && password == "1" {
-            errorMessage = nil
-            store.completeAuth(name: "Admin", email: "admin@btdt.app", admin: true)
-            return
-        }
-        let menteeAccounts: [String: (String, String)] = [
-            "2": ("Priya Deshmukh", "priya@btdt.app"),
-            "3": ("Karthik Nair", "karthik@btdt.app"),
-            "4": ("Riya Verma", "riya@btdt.app")
-        ]
-        if let mentee = menteeAccounts[trimmedEmail], password == trimmedEmail {
-            errorMessage = nil
-            store.userRole = "student"
-            store.studentOnboarded = true
-            store.completeAuth(name: mentee.0, email: mentee.1)
-            return
+        if !SupabaseConfig.isConfigured {
+            if trimmedEmail == "1" && password == "1" {
+                errorMessage = nil
+                store.completeAuth(name: "Admin", email: "admin@btdt.app", admin: true)
+                return
+            }
+            let menteeAccounts: [String: (String, String)] = [
+                "2": ("Priya Deshmukh", "priya@btdt.app"),
+                "3": ("Karthik Nair", "karthik@btdt.app"),
+                "4": ("Riya Verma", "riya@btdt.app")
+            ]
+            if let mentee = menteeAccounts[trimmedEmail], password == trimmedEmail {
+                errorMessage = nil
+                store.userRole = "student"
+                store.studentOnboarded = true
+                store.completeAuth(name: mentee.0, email: mentee.1)
+                return
+            }
         }
         if !isValidEmail(trimmedEmail) {
             errorMessage = "Enter a valid email address."
@@ -104,6 +106,10 @@ struct AuthView: View {
         }
         if password != confirmPassword {
             errorMessage = "Passwords do not match."
+            return
+        }
+        if !acceptedTerms {
+            errorMessage = "Please accept the Terms & Privacy Policy."
             return
         }
         errorMessage = nil
@@ -671,7 +677,7 @@ struct MentorVerifyView: View {
     @State private var errorMsg: String? = nil
 
     private let homeCountries = ["India", "Brazil", "Turkey", "Nigeria", "China", "Vietnam", "Mexico", "South Korea", "Pakistan", "Egypt"]
-    private let universities = ["TU Munich", "ETH Zürich", "University of Oxford", "University of Toronto", "McGill University", "University of Bologna", "RWTH Aachen", "TU Delft", "Trinity College Dublin"]
+    private var universities: [String] { UniversityCatalog.all.map(\.name) }
     private let allLanguages = ["English", "German", "Hindi", "Mandarin", "Spanish", "French", "Portuguese", "Turkish", "Italian", "Arabic", "Korean", "Japanese", "Polish"]
 
     private var languageSuggestions: [String] {
@@ -689,7 +695,11 @@ struct MentorVerifyView: View {
 
     private func isAcademicEmail(_ email: String) -> Bool {
         let lower = email.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        return lower.contains("@") && (lower.hasSuffix(".edu") || lower.contains(".ac.") || lower.hasSuffix(".de") || lower.hasSuffix(".uk"))
+        guard lower.contains("@") else { return false }
+        let academicMarkers = [".edu", ".ac."]
+        let catalogCountrySuffixes = [".de", ".uk", ".ca", ".au", ".ch", ".nl", ".it", ".ie", ".pl", ".be"]
+        return academicMarkers.contains(where: { lower.hasSuffix($0) || lower.contains($0 + ".") })
+            || catalogCountrySuffixes.contains(where: { lower.hasSuffix($0) })
     }
 
     var body: some View {
@@ -734,6 +744,11 @@ struct MentorVerifyView: View {
                                 ForEach(universities, id: \.self) { Text($0).tag($0) }
                             }
                             .tint(.crimzon)
+                            .onChange(of: store.mentorUniversity) { _, newUni in
+                                if let match = UniversityCatalog.all.first(where: { $0.name == newUni }) {
+                                    store.mentorHostCountry = match.country
+                                }
+                            }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -888,6 +903,11 @@ struct MentorVerifyView: View {
             .padding()
         }
         .background(AltiqBackground())
+        .onAppear {
+            if let match = UniversityCatalog.all.first(where: { $0.name == store.mentorUniversity }) {
+                store.mentorHostCountry = match.country
+            }
+        }
     }
 }
 
