@@ -97,6 +97,9 @@ struct KitZoneDetailView: View {
                 ForEach($store.kitTasks.filter { $0.wrappedValue.phase == phase }) { $task in
                     Button {
                         task.isDone.toggle()
+                        let taskId = task.id.uuidString.lowercased()
+                        let done = task.isDone
+                        Task { try? await SupabaseService.shared.toggleKitTask(id: taskId, isDone: done) }
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
@@ -127,15 +130,23 @@ struct KitZoneDetailView: View {
                     Button("Add") {
                         let trimmed = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
-                        store.kitTasks.append(
-                            KitTask(
-                                phase: phase,
-                                title: trimmed,
-                                subtitle: "Custom checklist item",
-                                updatedByMentor: "Added by you · Just now",
-                                mentorNote: "Shared with your matched mentor for review."
-                            )
+                        let newTask = KitTask(
+                            phase: phase,
+                            title: trimmed,
+                            subtitle: "Custom checklist item",
+                            updatedByMentor: "Added by you · Just now",
+                            mentorNote: "Shared with your matched mentor for review."
                         )
+                        store.kitTasks.append(newTask)
+                        Task {
+                            try? await SupabaseService.shared.createKitTask(
+                                id: newTask.id.uuidString.lowercased(),
+                                phase: phase.rawValue,
+                                title: trimmed,
+                                subtitle: newTask.subtitle,
+                                mentorNote: newTask.mentorNote
+                            )
+                        }
                         newTaskTitle = ""
                     }
                     .buttonStyle(.borderedProminent)
