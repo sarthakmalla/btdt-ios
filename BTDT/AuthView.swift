@@ -14,9 +14,11 @@ struct AuthView: View {
     @State private var showPassword = false
     @State private var acceptedTerms = true
     @State private var errorMessage: String? = nil
-    @State private var oauthProvider: String? = nil
-    @State private var oauthName = ""
-    @State private var oauthEmail = ""
+    @State private var infoMessage: String? = nil
+    @State private var isSubmitting = false
+    @State private var showForgotPassword = false
+    @State private var resetEmail = ""
+    @State private var resetMessage: String? = nil
     @AppStorage("btdt_registered_emails") private var registeredEmailsRaw = ""
 
     private var registeredEmails: Set<String> {
@@ -67,12 +69,15 @@ struct AuthView: View {
             errorMessage = "Enter a valid email address."
             return
         }
-        if password.count < 8 || password.rangeOfCharacter(from: .uppercaseLetters) == nil || password.rangeOfCharacter(from: .decimalDigits) == nil {
-            errorMessage = "Password needs 8+ chars, 1 uppercase letter, and 1 number."
+        if password.isEmpty {
+            errorMessage = "Enter your password."
             return
         }
         errorMessage = nil
+        infoMessage = nil
+        isSubmitting = true
         Task {
+            defer { isSubmitting = false }
             do {
                 if let profile = try await SupabaseService.shared.signIn(email: trimmedEmail, password: password) {
                     store.applyRemoteProfile(profile)
@@ -113,18 +118,26 @@ struct AuthView: View {
             return
         }
         errorMessage = nil
-        let isNew = !registeredEmails.contains(trimmedEmail.lowercased())
-        if isNew {
-            store.studentOnboarded = false
-            store.userRole = ""
-        }
-        markRegistered(trimmedEmail)
+        infoMessage = nil
+        isSubmitting = true
         let fullName = "\(fName) \(lName)"
+        let chosenHome = store.homeCountry
         Task {
+            defer { isSubmitting = false }
             do {
-                try await SupabaseService.shared.signUp(email: trimmedEmail, password: password, fullName: fullName)
+                try await SupabaseService.shared.signUp(email: trimmedEmail, password: password, fullName: fullName, homeCountry: chosenHome)
+                let isNew = !registeredEmails.contains(trimmedEmail.lowercased())
+                if isNew {
+                    store.studentOnboarded = false
+                    store.userRole = ""
+                }
+                markRegistered(trimmedEmail)
                 if SupabaseConfig.isConfigured && SupabaseService.shared.accessToken == nil {
-                    errorMessage = "Verification link sent to \(trimmedEmail). Confirm your email, then log in."
+                    infoMessage = "Verification link sent to \(trimmedEmail). Confirm your email, then log in."
+                    password = ""
+                    confirmPassword = ""
+                    firstName = ""
+                    lastName = ""
                     mode = .signIn
                 } else {
                     store.completeAuth(name: fullName, email: trimmedEmail)
@@ -153,6 +166,8 @@ struct AuthView: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 errorMessage = nil
+                                infoMessage = nil
+                                password = ""
                                 mode = .signIn
                             }
                         } label: {
@@ -226,9 +241,11 @@ struct AuthView: View {
                                     SecureField("Password", text: $password)
                                 }
                             }
-                            .textContentType(.oneTimeCode)
+                            .textContentType(.password)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit { submitSignIn() }
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye" : "eye.slash")
                                     .foregroundStyle(.white.opacity(0.5))
@@ -239,6 +256,18 @@ struct AuthView: View {
                         .background(Color.cardSurface.opacity(0.9))
                         .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
                         .clipShape(Capsule())
+
+                        HStack {
+                            Spacer()
+                            Button("Forgot password?") {
+                                resetEmail = email
+                                resetMessage = nil
+                                showForgotPassword = true
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.crimzon)
+                        }
+                        .padding(.horizontal, 6)
                     }
                 } else {
                     VStack(spacing: 6) {
@@ -318,7 +347,7 @@ struct AuthView: View {
                                     SecureField("Set password", text: $password)
                                 }
                             }
-                            .textContentType(.oneTimeCode)
+                            .textContentType(.newPassword)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             Button { showPassword.toggle() } label: {
@@ -349,9 +378,11 @@ struct AuthView: View {
                             Image(systemName: "lock.rotation")
                                 .foregroundStyle(.white.opacity(0.55))
                             SecureField("Confirm password", text: $confirmPassword)
-                                .textContentType(.oneTimeCode)
+                                .textContentType(.newPassword)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit { submitSignUp() }
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
@@ -374,6 +405,15 @@ struct AuthView: View {
                     }
                 }
 
+                if let info = infoMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: "envelope.badge.fill")
+                        Text(info)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                }
+
                 if let err = errorMessage {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -391,19 +431,24 @@ struct AuthView: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Text(mode == .signIn ? "Log in" : "Create account")
-                            .font(.headline)
-                        Image(systemName: "arrow.right")
-                            .font(.subheadline.weight(.bold))
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(mode == .signIn ? "Log in" : "Create account")
+                                .font(.headline)
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.bold))
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    .background(Color.crimzon)
+                    .background(Color.crimzon.opacity(isSubmitting ? 0.6 : 1.0))
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
                     .shadow(color: Color.crimzon.opacity(0.32), radius: 12, y: 5)
                 }
                 .buttonStyle(.plain)
+                .disabled(isSubmitting)
 
                 HStack(spacing: 10) {
                     Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.8)
@@ -415,7 +460,11 @@ struct AuthView: View {
 
                 HStack(spacing: 10) {
                     Button {
+                        guard !isSubmitting else { return }
+                        isSubmitting = true
+                        errorMessage = nil
                         Task {
+                            defer { isSubmitting = false }
                             do {
                                 if let profile = try await SupabaseService.shared.signInWithGoogle() {
                                     store.applyRemoteProfile(profile)
@@ -439,6 +488,7 @@ struct AuthView: View {
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .disabled(isSubmitting)
 
                     SignInWithAppleButton(.continue) { request in
                         request.requestedScopes = [.fullName, .email]
@@ -486,6 +536,9 @@ struct AuthView: View {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         errorMessage = nil
+                        infoMessage = nil
+                        password = ""
+                        confirmPassword = ""
                         mode = (mode == .signIn) ? .signUp : .signIn
                     }
                 } label: {
@@ -505,46 +558,44 @@ struct AuthView: View {
             .padding(.horizontal, 22)
             .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(AltiqBackground())
-        .sheet(isPresented: Binding(
-            get: { oauthProvider != nil },
-            set: { if !$0 { oauthProvider = nil } }
-        )) {
+        .sheet(isPresented: $showForgotPassword) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Sign up with \(oauthProvider ?? "Account")")
+                    Text("Reset password")
                         .font(.title3.bold())
-                    Text("Confirm your account details to continue.")
+                    Text("Enter your account email and we will send you a password reset link.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-
-                    TextField("Full Name", text: $oauthName)
-                        .padding(13)
-                        .background(Color.cardSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                    TextField(oauthProvider == "Apple" ? "name@icloud.com" : "name@gmail.com", text: $oauthEmail)
+                    TextField("Email address", text: $resetEmail)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .padding(13)
+                        .padding(14)
                         .background(Color.cardSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
+                    if let resetMessage {
+                        Text(resetMessage)
+                            .font(.caption)
+                            .foregroundStyle(resetMessage.contains("sent") ? .green : .red)
+                    }
                     Button {
-                        let cleanEmail = oauthEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let cleanName = oauthName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard isValidEmail(cleanEmail) else { return }
-                        let isNew = !registeredEmails.contains(cleanEmail.lowercased())
-                        if isNew {
-                            store.studentOnboarded = false
-                            store.userRole = ""
+                        let target = resetEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard isValidEmail(target) else {
+                            resetMessage = "Enter a valid email address."
+                            return
                         }
-                        markRegistered(cleanEmail)
-                        oauthProvider = nil
-                        store.completeAuth(name: cleanName.isEmpty ? "Student" : cleanName, email: cleanEmail)
+                        Task {
+                            do {
+                                try await SupabaseService.shared.resetPassword(email: target)
+                                resetMessage = "Reset link sent to \(target)."
+                            } catch {
+                                resetMessage = error.localizedDescription
+                            }
+                        }
                     } label: {
-                        Text("Continue →")
+                        Text("Send Reset Link")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -553,26 +604,41 @@ struct AuthView: View {
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!isValidEmail(oauthEmail.trimmingCharacters(in: .whitespacesAndNewlines)))
-
                     Spacer()
                 }
                 .padding(20)
                 .background(AltiqBackground())
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Cancel") { oauthProvider = nil }
+                        Button("Done") { showForgotPassword = false }
                             .foregroundStyle(Color.crimzon)
                     }
                 }
             }
             .presentationDetents([.medium])
+            .preferredColorScheme(.dark)
         }
     }
 }
 
 struct RoleGateView: View {
     @EnvironmentObject var store: BTDTStore
+    @State private var isSavingRole = false
+    @State private var roleError: String? = nil
+
+    private func pickRole(_ role: String) {
+        guard !isSavingRole else { return }
+        isSavingRole = true
+        roleError = nil
+        Task {
+            defer { isSavingRole = false }
+            do {
+                try await store.selectRole(role)
+            } catch {
+                roleError = error.localizedDescription
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -591,8 +657,14 @@ struct RoleGateView: View {
                 Text("Are you an incoming international student, or a BTDT mentor?")
                     .font(.title2.bold())
 
+                if let roleError {
+                    Text(roleError)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                }
+
                 Button {
-                    store.selectRole("student")
+                    pickRole("student")
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -626,7 +698,7 @@ struct RoleGateView: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    store.selectRole("mentor")
+                    pickRole("mentor")
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -673,12 +745,19 @@ struct MentorVerifyView: View {
     @State private var idUploaded = false
     @State private var selectedIDPhoto: PhotosPickerItem? = nil
     @State private var isUploadingID = false
+    @State private var isSubmitting = false
     @State private var acceptedPolicy = false
     @State private var errorMsg: String? = nil
 
-    private let homeCountries = ["India", "Brazil", "Turkey", "Nigeria", "China", "Vietnam", "Mexico", "South Korea", "Pakistan", "Egypt"]
+    private let homeCountries: [String] = {
+        let locale = Locale(identifier: "en_US")
+        return Locale.Region.isoRegions
+            .filter { $0.subRegions.isEmpty && $0.identifier.count == 2 }
+            .compactMap { locale.localizedString(forRegionCode: $0.identifier) }
+            .sorted()
+    }()
     private var universities: [String] { UniversityCatalog.all.map(\.name) }
-    private let allLanguages = ["English", "German", "Hindi", "Mandarin", "Spanish", "French", "Portuguese", "Turkish", "Italian", "Arabic", "Korean", "Japanese", "Polish"]
+    private let allLanguages = ["English", "German", "Hindi", "Mandarin", "Spanish", "French", "Portuguese", "Turkish", "Italian", "Arabic", "Korean", "Japanese", "Polish", "Dutch", "Vietnamese"]
 
     private var languageSuggestions: [String] {
         let q = languageInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -693,13 +772,24 @@ struct MentorVerifyView: View {
         languageInput = ""
     }
 
-    private func isAcademicEmail(_ email: String) -> Bool {
+    static func isAcademicEmail(_ email: String) -> Bool {
         let lower = email.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard lower.contains("@") else { return false }
+        let parts = lower.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return false }
+        let local = parts[0]
+        let domain = String(parts[1])
+        guard !local.isEmpty,
+              !domain.isEmpty,
+              domain.contains("."),
+              !domain.hasPrefix("."),
+              !domain.hasSuffix("."),
+              !domain.contains("..") else {
+            return false
+        }
         let academicMarkers = [".edu", ".ac."]
         let catalogCountrySuffixes = [".de", ".uk", ".ca", ".au", ".ch", ".nl", ".it", ".ie", ".pl", ".be"]
-        return academicMarkers.contains(where: { lower.hasSuffix($0) || lower.contains($0 + ".") })
-            || catalogCountrySuffixes.contains(where: { lower.hasSuffix($0) })
+        return academicMarkers.contains(where: { domain.hasSuffix($0) || domain.contains($0 + ".") })
+            || catalogCountrySuffixes.contains(where: { domain.hasSuffix($0) })
     }
 
     var body: some View {
@@ -712,6 +802,10 @@ struct MentorVerifyView: View {
                     Text("MENTOR VERIFICATION")
                         .font(.caption2.monospaced().weight(.bold))
                         .foregroundStyle(Color.crimzon)
+                    Spacer()
+                    Button("Sign Out") { store.signOut() }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.top, 12)
 
@@ -812,6 +906,23 @@ struct MentorVerifyView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("DEGREE / PROGRAM & ABOUT YOU")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                    VStack(spacing: 10) {
+                        TextField("e.g. M.Sc. Computer Science · Class of 2026", text: $store.mentorDegree)
+                            .padding(14)
+                            .background(Color.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        TextField("Short bio (how you can help incoming students...)", text: $store.mentorBio, axis: .vertical)
+                            .lineLimit(2...4)
+                            .padding(14)
+                            .background(Color.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
                     Text("UNIVERSITY EMAIL (.EDU / .DE / .AC)")
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
@@ -876,8 +987,20 @@ struct MentorVerifyView: View {
                 }
 
                 Button {
-                    if !isAcademicEmail(eduEmail) {
+                    if store.mentorDegree.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        errorMsg = "Enter your degree or study program."
+                        return
+                    }
+                    if store.mentorLanguages.isEmpty {
+                        errorMsg = "Add at least one language you speak."
+                        return
+                    }
+                    if !Self.isAcademicEmail(eduEmail) {
                         errorMsg = "Please enter a valid university email (.edu, .de, .ac, etc.)."
+                        return
+                    }
+                    if isUploadingID {
+                        errorMsg = "Please wait for Student ID upload to finish."
                         return
                     }
                     if !idUploaded {
@@ -889,21 +1012,37 @@ struct MentorVerifyView: View {
                         return
                     }
                     errorMsg = nil
+                    isSubmitting = true
                     store.mentorEduEmail = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                    store.mentorOnboarded = true
-                    store.syncMentorOnboardingToSupabase()
+                    Task {
+                        defer { isSubmitting = false }
+                        do {
+                            try await store.syncMentorOnboardingToSupabase()
+                            store.mentorOnboarded = true
+                        } catch {
+                            errorMsg = error.localizedDescription
+                        }
+                    }
                 } label: {
-                    Text("Enter Mentor Studio →")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
+                    HStack {
+                        if isSubmitting { ProgressView().tint(.white) }
+                        Text(isSubmitting ? "Saving Mentor Profile..." : "Enter Mentor Studio →")
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(isUploadingID || isSubmitting)
             }
             .padding()
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(AltiqBackground())
         .onAppear {
+            if eduEmail.isEmpty, !store.mentorEduEmail.isEmpty {
+                eduEmail = store.mentorEduEmail
+            }
             if let match = UniversityCatalog.all.first(where: { $0.name == store.mentorUniversity }) {
                 store.mentorHostCountry = match.country
             }
@@ -916,6 +1055,14 @@ struct StudentOnboardingView: View {
     @Environment(\.dismiss) private var dismiss
     var isEditingProfile: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var draftHome = "India"
+    @State private var draftCountry = "Germany"
+    @State private var draftUni = "TU Munich"
+    @State private var draftUndecided = false
+    @State private var draftStage = "Applying"
+    @State private var draftBio = ""
+    @State private var isSaving = false
+    @State private var saveError: String? = nil
 
     private let homeCountries: [String] = {
         let locale = Locale(identifier: "en_US")
@@ -931,7 +1078,7 @@ struct StudentOnboardingView: View {
     ]
 
     private var unisInCountry: [UniversityOption] {
-        UniversityCatalog.universities(in: store.targetCountry)
+        UniversityCatalog.universities(in: draftCountry)
     }
 
     var body: some View {
@@ -974,6 +1121,16 @@ struct StudentOnboardingView: View {
                                         .scaledToFill()
                                         .frame(width: 56, height: 56)
                                         .clipShape(Circle())
+                                } else if let urlStr = store.avatarUrl, let url = URL(string: urlStr) {
+                                    AsyncImage(url: url) { phase in
+                                        if let img = phase.image {
+                                            img.resizable().scaledToFill()
+                                        } else {
+                                            Circle().fill(Color.crimzon.opacity(0.22))
+                                        }
+                                    }
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(Circle())
                                 } else {
                                     Circle()
                                         .fill(Color.crimzon.opacity(0.22))
@@ -995,10 +1152,13 @@ struct StudentOnboardingView: View {
                         }
                         .buttonStyle(.plain)
                         .onChange(of: selectedPhotoItem) { _, newItem in
+                            guard let newItem else { return }
                             Task {
-                                if let data = try? await newItem?.loadTransferable(type: Data.self) {
-                                    await MainActor.run {
-                                        store.saveStudentPhoto(data)
+                                if let raw = try? await newItem.loadTransferable(type: Data.self) {
+                                    let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
+                                    store.saveStudentPhoto(compressed)
+                                    if let uploadedUrl = try? await SupabaseService.shared.uploadAvatar(imageData: compressed) {
+                                        store.avatarUrl = uploadedUrl
                                     }
                                 }
                             }
@@ -1008,7 +1168,7 @@ struct StudentOnboardingView: View {
                             Text(store.userName.isEmpty ? "Student" : store.userName)
                                 .font(.headline)
                                 .foregroundStyle(.white)
-                            Text(store.studentStage)
+                            Text(draftStage)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
                         }
@@ -1017,7 +1177,7 @@ struct StudentOnboardingView: View {
 
                     Divider().overlay(Color.white.opacity(0.08))
 
-                    TextField("About you (e.g. M.Sc. CS, Fall 2026 — looking for dorm & visa tips...)", text: $store.studentBio, axis: .vertical)
+                    TextField("About you (e.g. M.Sc. CS, Fall 2026 — looking for dorm & visa tips...)", text: $draftBio, axis: .vertical)
                         .font(.subheadline)
                         .lineLimit(2...4)
                 }
@@ -1035,11 +1195,11 @@ struct StudentOnboardingView: View {
                                 .foregroundStyle(.white.opacity(0.5))
                             Menu {
                                 ForEach(homeCountries, id: \.self) { country in
-                                    Button(country) { store.homeCountry = country }
+                                    Button(country) { draftHome = country }
                                 }
                             } label: {
                                 HStack {
-                                    Text(store.homeCountry)
+                                    Text(draftHome)
                                         .font(.subheadline)
                                         .foregroundStyle(.white)
                                         .lineLimit(1)
@@ -1068,15 +1228,15 @@ struct StudentOnboardingView: View {
                             Menu {
                                 ForEach(UniversityCatalog.countries, id: \.self) { country in
                                     Button(country) {
-                                        store.targetCountry = country
+                                        draftCountry = country
                                         if let first = UniversityCatalog.universities(in: country).first {
-                                            store.targetUniversity = first.name
+                                            draftUni = first.name
                                         }
                                     }
                                 }
                             } label: {
                                 HStack {
-                                    Text(store.targetCountry)
+                                    Text(draftCountry)
                                         .font(.subheadline)
                                         .foregroundStyle(.white)
                                         .lineLimit(1)
@@ -1101,8 +1261,8 @@ struct StudentOnboardingView: View {
                             Text("UNIVERSITY")
                                 .font(.caption2.monospaced().weight(.semibold))
                                 .foregroundStyle(.white.opacity(0.5))
-                            if store.universityUndecided {
-                                Text("Undecided · Exploring \(store.targetCountry)")
+                            if draftUndecided {
+                                Text("Undecided · Exploring \(draftCountry)")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.white.opacity(0.8))
                                     .lineLimit(1)
@@ -1110,11 +1270,11 @@ struct StudentOnboardingView: View {
                             } else {
                                 Menu {
                                     ForEach(unisInCountry) { uni in
-                                        Button(uni.name) { store.targetUniversity = uni.name }
+                                        Button(uni.name) { draftUni = uni.name }
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Text(store.targetUniversity)
+                                        Text(draftUni)
                                             .font(.subheadline.weight(.medium))
                                             .foregroundStyle(Color.crimzon)
                                             .lineLimit(1)
@@ -1129,15 +1289,18 @@ struct StudentOnboardingView: View {
                         Spacer()
                         Button {
                             withAnimation(.spring(response: 0.25)) {
-                                store.universityUndecided.toggle()
+                                draftUndecided.toggle()
+                                if !draftUndecided && (draftUni.isEmpty || draftUni.hasPrefix("Undecided")) {
+                                    draftUni = unisInCountry.first?.name ?? ""
+                                }
                             }
                         } label: {
-                            Text(store.universityUndecided ? "Pick Uni" : "Undecided")
+                            Text(draftUndecided ? "Pick Uni" : "Undecided")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(store.universityUndecided ? Color.crimzon.opacity(0.22) : Color.white.opacity(0.08))
-                                .foregroundStyle(store.universityUndecided ? Color.crimzon : .white.opacity(0.75))
+                                .background(draftUndecided ? Color.crimzon.opacity(0.22) : Color.white.opacity(0.08))
+                                .foregroundStyle(draftUndecided ? Color.crimzon : .white.opacity(0.75))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -1155,10 +1318,10 @@ struct StudentOnboardingView: View {
                         .foregroundStyle(.white.opacity(0.5))
                     HStack(spacing: 8) {
                         ForEach(stages, id: \.0) { value, label, icon in
-                            let selected = store.studentStage == value
+                            let selected = draftStage == value
                             Button {
                                 withAnimation(.spring(response: 0.25)) {
-                                    store.studentStage = value
+                                    draftStage = value
                                 }
                             } label: {
                                 HStack(spacing: 5) {
@@ -1181,31 +1344,55 @@ struct StudentOnboardingView: View {
                     }
                 }
 
+                if let saveError {
+                    Text(saveError)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                }
+
                 // Sleek Capsule CTA
                 Button {
-                    if store.universityUndecided {
-                        store.targetUniversity = "Undecided (\(store.targetCountry))"
-                    }
-                    store.studentOnboarded = true
-                    store.syncStudentOnboardingToSupabase()
-                    if isEditingProfile {
-                        dismiss()
+                    guard !isSaving else { return }
+                    saveError = nil
+                    isSaving = true
+                    store.homeCountry = draftHome
+                    store.targetCountry = draftCountry
+                    store.universityUndecided = draftUndecided
+                    store.targetUniversity = draftUndecided ? "Undecided (\(draftCountry))" : draftUni
+                    store.studentStage = draftStage
+                    store.studentBio = draftBio
+                    Task {
+                        defer { isSaving = false }
+                        do {
+                            try await store.syncStudentOnboardingToSupabase()
+                            store.studentOnboarded = true
+                            if isEditingProfile {
+                                dismiss()
+                            }
+                        } catch {
+                            saveError = error.localizedDescription
+                        }
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Text(isEditingProfile ? "Save Profile" : "Continue")
-                            .font(.headline)
-                        Image(systemName: "arrow.right")
-                            .font(.subheadline.weight(.bold))
+                        if isSaving {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(isEditingProfile ? "Save Profile" : "Continue")
+                                .font(.headline)
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.bold))
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    .background(Color.crimzon)
+                    .background(Color.crimzon.opacity(isSaving ? 0.6 : 1.0))
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
                     .shadow(color: Color.crimzon.opacity(0.35), radius: 14, y: 6)
                 }
                 .buttonStyle(.plain)
+                .disabled(isSaving)
                 .padding(.top, 4)
 
                 if isEditingProfile {
@@ -1222,6 +1409,18 @@ struct StudentOnboardingView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(AltiqBackground())
+        .onAppear {
+            draftHome = store.homeCountry
+            draftCountry = store.targetCountry
+            draftUndecided = store.universityUndecided
+            draftUni = store.targetUniversity
+            if !draftUndecided && (draftUni.isEmpty || draftUni.hasPrefix("Undecided")) {
+                draftUni = UniversityCatalog.universities(in: draftCountry).first?.name ?? ""
+            }
+            draftStage = store.studentStage
+            draftBio = store.studentBio
+        }
     }
 }

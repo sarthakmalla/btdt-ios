@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct BTDTApp: App {
     @StateObject private var store = BTDTStore()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
 
     var body: some Scene {
@@ -15,6 +16,16 @@ struct BTDTApp: App {
                         ContentView()
                     } else if store.accountStatus == "rejected" {
                         AccountRestrictedView()
+                    } else if !store.isProfileLoaded {
+                        VStack(spacing: 12) {
+                            ProgressView()
+                                .tint(Color.crimzon)
+                            Text("Loading your workspace...")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(AltiqBackground())
                     } else if store.userRole.isEmpty {
                         RoleGateView()
                     } else if store.userRole == "mentor" && !store.mentorOnboarded {
@@ -50,6 +61,11 @@ struct BTDTApp: App {
                             showSplash = false
                         }
                     }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active && store.isSignedIn {
+                    Task { await store.loadFromSupabase() }
                 }
             }
         }
@@ -176,7 +192,7 @@ struct SplashView: View {
                     BTDTLogoMark(size: 36)
                 }
 
-                Text("30+ GLOBAL CAMPUSES · 840+ VERIFIED PEERS")
+                Text("30+ GLOBAL CAMPUSES · VERIFIED SENIOR MENTORS")
                     .font(.caption2.monospaced().weight(.bold))
                     .tracking(1.4)
                     .foregroundStyle(Color.crimzon)
