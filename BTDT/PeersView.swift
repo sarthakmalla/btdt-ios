@@ -5,13 +5,28 @@ enum PeerFilter: String, CaseIterable {
     case topAura = "Top Aura"
 }
 
+private enum ActivePeerSheet: Identifiable {
+    case detail(Peer)
+    case book(Peer)
+
+    var id: String {
+        switch self {
+        case .detail(let p): return "detail-\(p.id.uuidString)"
+        case .book(let p): return "book-\(p.id.uuidString)"
+        }
+    }
+}
+
 struct PeersView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var filter: PeerFilter = .all
     @State private var searchText = ""
-    @State private var selectedMentor: Peer? = nil
-    @State private var bookingMentor: Peer? = nil
+    @State private var activeSheet: ActivePeerSheet? = nil
+    @State private var selectedGroup: RemotePeerGroup? = nil
+    @State private var actionError: String? = nil
     @State private var groupError: String? = nil
+    @State private var openingChatPeerId: String? = nil
+    @State private var joiningGroupId: String? = nil
 
     private func routeMatchScore(for peer: Peer) -> Int {
         var score = 0
@@ -49,6 +64,9 @@ struct PeersView: View {
                 || peer.name.localizedCaseInsensitiveContains(searchText)
                 || peer.degree.localizedCaseInsensitiveContains(searchText)
                 || (peer.targetUniversity ?? "").localizedCaseInsensitiveContains(searchText)
+                || (peer.homeCountry ?? "").localizedCaseInsensitiveContains(searchText)
+                || (peer.targetCountry ?? "").localizedCaseInsensitiveContains(searchText)
+                || peer.languages.contains(where: { $0.localizedCaseInsensitiveContains(searchText) })
         }
         switch filter {
         case .all: return base
@@ -57,21 +75,33 @@ struct PeersView: View {
     }
 
     private func openChat(with peer: Peer) {
-        if !store.threads.contains(where: { $0.peer.name == peer.name }) {
-            store.threads.insert(
-                ChatThread(peer: peer, messages: [], unread: false),
-                at: 0
-            )
+        let key = peer.remoteId ?? peer.id.uuidString
+        guard openingChatPeerId != key else { return }
+        actionError = nil
+        if store.threads.contains(where: { ($0.peer.remoteId != nil && $0.peer.remoteId == peer.remoteId) || $0.peer.id == peer.id }) {
+            store.selectedTab = 2
+            return
         }
-        if let mentorId = peer.remoteId {
-            Task {
-                if let remote = try? await SupabaseService.shared.createOrGetThread(mentorId: mentorId),
-                   let idx = store.threads.firstIndex(where: { $0.peer.name == peer.name }) {
-                    store.threads[idx].remoteId = remote.id
+        guard let mentorId = peer.remoteId else {
+            store.threads.insert(ChatThread(peer: peer, messages: [], unread: false), at: 0)
+            store.selectedTab = 2
+            return
+        }
+        openingChatPeerId = key
+        Task {
+            defer { openingChatPeerId = nil }
+            do {
+                if let remote = try await SupabaseService.shared.createOrGetThread(mentorId: mentorId) {
+                    let threadId = UUID(uuidString: remote.id) ?? BTDTStore.deterministicUUID(seed: "thread:\(remote.id)")
+                    if !store.threads.contains(where: { $0.remoteId == remote.id }) {
+                        store.threads.insert(ChatThread(id: threadId, remoteId: remote.id, peer: peer, messages: [], unread: false), at: 0)
+                    }
+                    store.selectedTab = 2
                 }
+            } catch {
+                actionError = "Could not start chat: \(error.localizedDescription)"
             }
         }
-        store.selectedTab = 2
     }
 
     var body: some View {
@@ -93,6 +123,13 @@ struct PeersView: View {
                     Text("\(filteredPeers.count) mentors")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                }
+
+                if let actionError {
+                    Text(actionError)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 VStack(spacing: 10) {
@@ -117,18 +154,30 @@ struct PeersView: View {
                         ForEach(filteredPeers) { peer in
                         VStack(alignment: .leading, spacing: 8) {
                             Button {
-                                selectedMentor = peer
+                                activeSheet = .detail(peer)
                             } label: {
                                 HStack(spacing: 10) {
                                     ZStack(alignment: .bottomTrailing) {
-                                        Circle()
-                                            .fill(Color.crimzon.opacity(0.22))
+                                        if let urlStr = peer.avatarUrl, let url = URL(string: urlStr) {
+                                            AsyncImage(url: url) { phase in
+                                                if let img = phase.image {
+                                                    img.resizable().scaledToFill()
+                                                } else {
+                                                    Circle().fill(Color.crimzon.opacity(0.22))
+                                                }
+                                            }
                                             .frame(width: 40, height: 40)
-                                            .overlay(
-                                                Text(String(peer.name.prefix(1)))
-                                                    .font(.subheadline.bold())
-                                                    .foregroundStyle(Color.crimzon)
-                                            )
+                                            .clipShape(Circle())
+                                        } else {
+                                            Circle()
+                                                .fill(Color.crimzon.opacity(0.22))
+                                                .frame(width: 40, height: 40)
+                                                .overlay(
+                                                    Text(String(peer.name.prefix(1)))
+                                                        .font(.subheadline.bold())
+                                                        .foregroundStyle(Color.crimzon)
+                                                )
+                                        }
                                         if peer.isOnline {
                                             Circle()
                                                 .fill(Color.green)
@@ -179,13 +228,14 @@ struct PeersView: View {
                                 Button("Message") { openChat(with: peer) }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.mini)
-                                Button("Book Session") { bookingMentor = peer }
+                                Button("Book Session") { activeSheet = .book(peer) }
                                     .buttonStyle(.bordered)
                                     .controlSize(.mini)
                                 Spacer()
                                 Text(peer.languages.joined(separator: " · "))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
                         }
                         .padding(12)
@@ -213,15 +263,51 @@ struct PeersView: View {
                                 }
                                 Spacer()
                                 if let m = membership {
-                                    Text(m.status.capitalized)
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background((m.status == "approved" ? Color.green : (m.status == "rejected" ? Color.red : Color.orange)).opacity(0.2), in: Capsule())
-                                        .foregroundStyle(m.status == "approved" ? .green : (m.status == "rejected" ? .red : .orange))
+                                    if m.status == "rejected" {
+                                        Button("Re-request") {
+                                            guard joiningGroupId == nil else { return }
+                                            joiningGroupId = group.id
+                                            Task {
+                                                defer { joiningGroupId = nil }
+                                                do {
+                                                    try await SupabaseService.shared.requestGroupJoin(groupId: group.id)
+                                                    store.myGroupMemberships = try await SupabaseService.shared.fetchMyGroupMemberships()
+                                                    groupError = nil
+                                                } catch {
+                                                    groupError = error.localizedDescription
+                                                }
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .tint(.orange)
+                                        .controlSize(.mini)
+                                        .disabled(joiningGroupId == group.id)
+                                    } else if m.status == "approved" {
+                                        Button {
+                                            selectedGroup = group
+                                        } label: {
+                                            Text("Open Group")
+                                                .font(.caption2.bold())
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 5)
+                                                .background(Color.green.opacity(0.2), in: Capsule())
+                                                .foregroundStyle(.green)
+                                        }
+                                        .buttonStyle(.plain)
+                                    } else {
+                                        Text(m.status.capitalized)
+                                            .font(.caption2.bold())
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.orange.opacity(0.2), in: Capsule())
+                                            .foregroundStyle(.orange)
+                                    }
                                 } else {
                                     Button("Request Join") {
+                                        guard joiningGroupId == nil else { return }
+                                        joiningGroupId = group.id
                                         Task {
+                                            defer { joiningGroupId = nil }
                                             do {
                                                 try await SupabaseService.shared.requestGroupJoin(groupId: group.id)
                                                 store.myGroupMemberships = try await SupabaseService.shared.fetchMyGroupMemberships()
@@ -234,6 +320,7 @@ struct PeersView: View {
                                     .buttonStyle(.borderedProminent)
                                     .tint(Color.crimzon)
                                     .controlSize(.mini)
+                                    .disabled(joiningGroupId == group.id)
                                 }
                             }
                             .padding(12)
@@ -253,7 +340,7 @@ struct PeersView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 84)
+            .padding(.bottom, 16)
             }
             .refreshable {
                 await store.loadFromSupabase()
@@ -261,7 +348,7 @@ struct PeersView: View {
             .background(AltiqBackground())
             .navigationTitle("Mentors")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Search mentors or degrees")
+            .searchable(text: $searchText, prompt: "Search mentors, uni, country or language")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
@@ -275,39 +362,96 @@ struct PeersView: View {
                     }
                 }
             }
-            .sheet(item: $selectedMentor) { mentor in
-                MentorDetailSheet(mentor: mentor, onMessage: {
-                    selectedMentor = nil
-                    openChat(with: mentor)
-                }, onBook: {
-                    selectedMentor = nil
-                    bookingMentor = mentor
-                })
-            }
-            .sheet(item: $bookingMentor) { mentor in
-                BookSessionSheet(mentor: mentor) { tier, slot in
-                    let newSession = SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Pending")
-                    store.sessions.insert(newSession, at: 0)
-                    if let mentorId = mentor.remoteId {
-                        let cleanTier: String
-                        let price: Int
-                        if tier.contains("Async") {
-                            cleanTier = "Async Q&A"; price = 15
-                        } else if tier.contains("Airport") {
-                            cleanTier = "Airport Concierge"; price = 80
-                        } else {
-                            cleanTier = "1-on-1 Video Call"; price = 25
-                        }
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .detail(let mentor):
+                    MentorDetailSheet(mentor: mentor, onMessage: {
+                        activeSheet = nil
+                        openChat(with: mentor)
+                    }, onBook: {
+                        activeSheet = nil
                         Task {
-                            if let created = try? await SupabaseService.shared.createBooking(mentorId: mentorId, tier: cleanTier, priceEur: price, notes: slot),
-                               let idx = store.sessions.firstIndex(where: { $0.id == newSession.id }) {
-                                store.sessions[idx].remoteId = created.id
+                            try? await Task.sleep(for: .milliseconds(250))
+                            activeSheet = .book(mentor)
+                        }
+                    })
+                case .book(let mentor):
+                    BookSessionSheet(mentor: mentor) { tier, slot in
+                        if let mentorId = mentor.remoteId {
+                            let duplicate = store.sessions.contains {
+                                $0.mentorId == mentorId && $0.status.lowercased() == "pending" && $0.dateLabel == slot
                             }
+                            if duplicate {
+                                throw NSError(domain: "BTDTBooking", code: 409, userInfo: [NSLocalizedDescriptionKey: "You already have a pending booking with \(mentor.name) for \(slot)."])
+                            }
+                            let cleanTier: String
+                            let price: Int
+                            if tier.contains("Async") {
+                                cleanTier = "Async Q&A"; price = 15
+                            } else if tier.contains("Airport") {
+                                cleanTier = "Airport Concierge"; price = 80
+                            } else {
+                                cleanTier = "1-on-1 Video Call"; price = 25
+                            }
+                            guard let created = try await SupabaseService.shared.createBooking(mentorId: mentorId, tier: cleanTier, priceEur: price, notes: slot) else {
+                                throw NSError(domain: "BTDTBooking", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to create booking. Please check your connection."])
+                            }
+                            let newSession = SessionBooking(
+                                id: UUID(uuidString: created.id) ?? BTDTStore.deterministicUUID(seed: "session:\(created.id)"),
+                                remoteId: created.id,
+                                mentorId: mentorId,
+                                peerName: mentor.name,
+                                type: "\(cleanTier) (€\(price))",
+                                dateLabel: slot,
+                                status: "Pending"
+                            )
+                            store.sessions.insert(newSession, at: 0)
+                        } else {
+                            let newSession = SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Pending")
+                            store.sessions.insert(newSession, at: 0)
+                        }
+                        activeSheet = nil
+                        store.selectedTab = 4
+                    }
+                }
+            }
+            .sheet(item: $selectedGroup) { group in
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(group.name)
+                            .font(.title3.bold())
+                        Text("\(group.home_country) → \(group.university)")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.crimzon)
+                        Text("Your membership is approved. Message verified mentors matching \(group.university) in the Mentors tab to coordinate arrivals and housing.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            searchText = group.university
+                            selectedGroup = nil
+                        } label: {
+                            Text("Filter Mentors at \(group.university)")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Color.crimzon)
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                    }
+                    .padding(20)
+                    .background(AltiqBackground())
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { selectedGroup = nil }
+                                .foregroundStyle(Color.crimzon)
                         }
                     }
-                    bookingMentor = nil
-                    store.selectedTab = 4
                 }
+                .presentationDetents([.medium])
+                .preferredColorScheme(.dark)
             }
         }
     }
@@ -360,6 +504,11 @@ private struct MentorDetailSheet: View {
                             .foregroundStyle(.secondary)
                         Text(mentor.languages.joined(separator: " · "))
                             .font(.subheadline.weight(.semibold))
+                        if let days = mentor.availableDaysLabel, let start = mentor.availableStart, let end = mentor.availableEnd {
+                            Text("Available \(days) · \(start)–\(end)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Text(mentor.isOnline ? "Online now · Typically replies in ~\(mentor.replyMinutes) min" : "Typically replies in ~\(mentor.replyMinutes) min")
                             .font(.caption)
                             .foregroundStyle(mentor.isOnline ? .green : .secondary)
@@ -413,12 +562,20 @@ private struct BookSessionSheet: View {
     @EnvironmentObject var store: BTDTStore
     @Environment(\.dismiss) private var dismiss
     let mentor: Peer
-    let onConfirm: (String, String) -> Void
+    let onConfirm: (String, String) async throws -> Void
 
-    @State private var selectedTier = "1-on-1 Video Call (€25)"
+    @State private var selectedTier = ""
     @State private var selectedSlot = ""
+    @State private var isBooking = false
+    @State private var bookingError: String? = nil
 
-    private let tiers = ["Async Q&A (€15)", "1-on-1 Video Call (€25)", "Airport Concierge (€80)"]
+    private var tiers: [String] {
+        var out: [String] = []
+        if mentor.acceptAsync { out.append("Async Q&A (€15)") }
+        if mentor.acceptCalls { out.append("1-on-1 Video Call (€25)") }
+        if mentor.acceptPickup { out.append("Airport Concierge (€80)") }
+        return out.isEmpty ? ["Async Q&A (€15)", "1-on-1 Video Call (€25)", "Airport Concierge (€80)"] : out
+    }
     private var slots: [String] {
         let fmt = DateFormatter()
         fmt.dateFormat = "EEE"
@@ -478,8 +635,11 @@ private struct BookSessionSheet: View {
                             Button { selectedSlot = slot } label: {
                                 Text(slot)
                                     .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
+                                    .padding(.horizontal, 6)
                                     .background(selected ? Color.crimzon : Color.cardSurface)
                                     .foregroundStyle(.white)
                                     .clipShape(Capsule())
@@ -489,20 +649,42 @@ private struct BookSessionSheet: View {
                     }
                 }
 
+                if let bookingError {
+                    Text(bookingError)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                }
+
                 Spacer()
 
                 Button {
-                    onConfirm(selectedTier, selectedSlot.isEmpty ? (slots.first ?? "Tomorrow") : selectedSlot)
+                    guard !isBooking else { return }
+                    let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "1-on-1 Video Call (€25)") : selectedTier
+                    let chosenSlot = selectedSlot.isEmpty ? (slots.first ?? "Next Available") : selectedSlot
+                    bookingError = nil
+                    isBooking = true
+                    Task {
+                        defer { isBooking = false }
+                        do {
+                            try await onConfirm(chosenTier, chosenSlot)
+                        } catch {
+                            bookingError = error.localizedDescription
+                        }
+                    }
                 } label: {
-                    Text("Confirm Booking")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color.crimzon)
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
+                    HStack {
+                        if isBooking { ProgressView().tint(.white) }
+                        Text(isBooking ? "Booking..." : "Confirm Booking")
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color.crimzon.opacity(isBooking ? 0.6 : 1.0))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(isBooking)
             }
             .padding(20)
             .background(AltiqBackground())
@@ -513,7 +695,16 @@ private struct BookSessionSheet: View {
                     Button("Cancel") { dismiss() }.foregroundStyle(Color.crimzon)
                 }
             }
+            .onAppear {
+                if selectedTier.isEmpty || !tiers.contains(selectedTier) {
+                    selectedTier = tiers.contains("1-on-1 Video Call (€25)") ? "1-on-1 Video Call (€25)" : (tiers.first ?? "")
+                }
+                if selectedSlot.isEmpty {
+                    selectedSlot = slots.first ?? "Next Available"
+                }
+            }
         }
         .presentationDetents([.large])
+        .preferredColorScheme(.dark)
     }
 }

@@ -10,8 +10,11 @@ struct HomeView: View {
 
     private var nextMilestoneTitle: String {
         switch store.studentStage {
-        case "Offer Letter Received": return "Lock in housing, blocked account & visa slot"
-        case "Applying": return "Finalize VPD, transcripts & statement of purpose"
+        case "Offer Letter Received": return "Lock in housing, health cover & visa slot"
+        case "Applying":
+            return store.targetCountry == "Germany"
+                ? "Finalize VPD, Uni-Assist & statement of purpose"
+                : "Finalize transcripts, test scores & statement of purpose"
         default: return "Shortlist 3 target universities & compare living costs"
         }
     }
@@ -32,6 +35,10 @@ struct HomeView: View {
         case "Australia": return ("A$1,700/mo", "Feb / Jul", "8w prior", "dollarsign.circle.fill")
         case "Poland": return ("2,800 PLN/mo", "Oct / Feb", "6w prior", "banknote.fill")
         case "Switzerland": return ("CHF 1,850/mo", "Sep / Feb", "10w prior", "francsign.circle.fill")
+        case "Netherlands": return ("€1,150/mo", "Sep / Feb", "12w prior", "eurosign.circle.fill")
+        case "Italy": return ("€850/mo", "Sep / Feb", "8w prior", "eurosign.circle.fill")
+        case "Ireland": return ("€1,350/mo", "Sep / Jan", "10w prior", "eurosign.circle.fill")
+        case "Belgium": return ("€1,000/mo", "Sep / Feb", "8w prior", "eurosign.circle.fill")
         default: return ("€950/mo", "Oct / Apr", "8w prior", "eurosign.circle.fill")
         }
     }
@@ -39,7 +46,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 13) {
                     // Compact Branded Top Bar with Profile Photo, Name & Route
                     HStack(spacing: 10) {
                         HStack(spacing: 8) {
@@ -56,9 +63,12 @@ struct HomeView: View {
                                     Text(store.userName.isEmpty ? "Student" : store.userName)
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.white)
+                                        .lineLimit(1)
                                     Text("\(store.homeCountry) → \(destinationLabel)")
                                         .font(.system(size: 10, weight: .medium))
                                         .foregroundStyle(Color.crimzon)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
                                 }
                                 if let data = store.studentPhotoData, let uiImg = UIImage(data: data) {
                                     Image(uiImage: uiImg)
@@ -67,6 +77,17 @@ struct HomeView: View {
                                         .frame(width: 34, height: 34)
                                         .clipShape(Circle())
                                         .overlay(Circle().stroke(Color.crimzon.opacity(0.5), lineWidth: 1))
+                                } else if let urlStr = store.avatarUrl, let url = URL(string: urlStr) {
+                                    AsyncImage(url: url) { phase in
+                                        if let img = phase.image {
+                                            img.resizable().scaledToFill()
+                                        } else {
+                                            Circle().fill(Color.crimzon.opacity(0.22))
+                                        }
+                                    }
+                                    .frame(width: 34, height: 34)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(Color.crimzon.opacity(0.5), lineWidth: 1))
                                 } else {
                                     Circle()
                                         .fill(Color.crimzon.opacity(0.22))
@@ -131,7 +152,7 @@ struct HomeView: View {
                                 Text("DESTINATION")
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.white.opacity(0.5))
-                                Text(destinationLabel)
+                                Text(store.universityUndecided ? "Undecided" : store.targetUniversity)
                                     .font(.subheadline.bold())
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
@@ -242,8 +263,8 @@ struct HomeView: View {
                                 .background(Color.cardSurface)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         } else {
-                            ForEach(store.threads.prefix(2)) { thread in
-                            Button { store.selectedTab = 2 } label: {
+                            ForEach($store.threads.prefix(2)) { $thread in
+                            NavigationLink(destination: ChatThreadView(thread: $thread)) {
                                 HStack(spacing: 12) {
                                     Circle()
                                         .fill(Color.crimzon.opacity(0.2))
@@ -255,7 +276,7 @@ struct HomeView: View {
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(.white)
                                             Spacer()
-                                            Text(thread.messages.last?.timestamp ?? "Now")
+                                            Text(thread.messages.last?.timestamp ?? "")
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
                                         }
@@ -304,7 +325,7 @@ struct HomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 96)
+                .padding(.bottom, 16)
             }
             .refreshable {
                 await store.loadFromSupabase()

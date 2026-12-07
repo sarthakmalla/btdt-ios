@@ -23,9 +23,16 @@ struct ChatView: View {
                                 .overlay(Text(String(thread.peer.name.prefix(1))).bold().foregroundStyle(Color.crimzon))
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
-                                    Text(thread.peer.name).font(.headline)
+                                    HStack(spacing: 6) {
+                                        Text(thread.peer.name).font(.headline)
+                                        if thread.unread {
+                                            Circle()
+                                                .fill(Color.crimzon)
+                                                .frame(width: 8, height: 8)
+                                        }
+                                    }
                                     Spacer()
-                                    Text(thread.messages.last?.timestamp ?? "9:41 AM")
+                                    Text(thread.messages.last?.timestamp ?? "")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -64,6 +71,21 @@ private struct RemoteChatImage: View {
     let urlString: String
     let onTap: (Data) -> Void
     @State private var imageData: Data?
+    @State private var loadFailed = false
+
+    private func loadImage() async {
+        loadFailed = false
+        do {
+            let data = try await SupabaseService.shared.fetchAuthenticatedData(from: urlString)
+            if UIImage(data: data) != nil {
+                self.imageData = data
+            } else {
+                self.loadFailed = true
+            }
+        } catch {
+            self.loadFailed = true
+        }
+    }
 
     var body: some View {
         Group {
@@ -74,6 +96,22 @@ private struct RemoteChatImage: View {
                     .frame(maxWidth: 220, maxHeight: 180)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .onTapGesture { onTap(data) }
+            } else if loadFailed {
+                Button {
+                    Task { await loadImage() }
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise.circle")
+                            .font(.title3)
+                        Text("Tap to reload photo")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(width: 180, height: 110)
+                    .background(Color.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
             } else {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color.cardSurface)
@@ -81,15 +119,9 @@ private struct RemoteChatImage: View {
                     .overlay(ProgressView().tint(Color.crimzon))
             }
         }
-        .task {
-            guard imageData == nil, let url = URL(string: urlString) else { return }
-            var req = URLRequest(url: url)
-            req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
-            req.setValue("Bearer \(SupabaseService.shared.accessToken ?? SupabaseConfig.anonKey)", forHTTPHeaderField: "Authorization")
-            if let (data, res) = try? await URLSession.shared.data(for: req),
-               let http = res as? HTTPURLResponse, http.statusCode < 400 {
-                self.imageData = data
-            }
+        .task(id: urlString) {
+            guard imageData == nil else { return }
+            await loadImage()
         }
     }
 }
@@ -110,37 +142,57 @@ struct ChatThreadView: View {
     @State private var selectedPhoto: PhotosPickerItem? = nil
     @State private var previewImage: PreviewImageItem? = nil
     @State private var blockedWarning: String? = nil
+    @State private var isPolling = false
     @FocusState private var inputFocused: Bool
-    private let livePollTimer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
-    private func ensureRemoteThreadId() async -> String {
+    private func ensureRemoteThreadId() async throws -> String? {
         if let rid = thread.remoteId { return rid }
-        if let mentorId = thread.peer.remoteId,
-           let created = try? await SupabaseService.shared.createOrGetThread(mentorId: mentorId) {
+        guard SupabaseConfig.isConfigured else { return thread.id.uuidString.lowercased() }
+        guard let mentorId = thread.peer.remoteId else {
+            throw NSError(domain: "BTDTChat", code: 400, userInfo: [NSLocalizedDescriptionKey: "Cannot message mentor without a server profile."])
+        }
+        if let created = try await SupabaseService.shared.createOrGetThread(mentorId: mentorId) {
             thread.remoteId = created.id
             return created.id
         }
-        return thread.id.uuidString.lowercased()
+        throw NSError(domain: "BTDTChat", code: -1, userInfo: [NSLocalizedDescriptionKey: "Could not initialize conversation."])
     }
 
     private func refreshMessages() async {
-        guard SupabaseConfig.isConfigured, let rid = thread.remoteId else { return }
-        guard let remote = try? await SupabaseService.shared.fetchMessages(threadId: rid), !remote.isEmpty else { return }
-        guard remote.count != thread.messages.count else { return }
+        guard SupabaseConfig.isConfigured, !isPolling, let rid = thread.remoteId else { return }
+        isPolling = true
+        defer { isPolling = false }
+        guard let remote = try? await SupabaseService.shared.fetchMessages(threadId: rid) else { return }
         let uid = SupabaseService.shared.currentUserId
-        thread.messages = remote.map { m in
-            let existingLocal = thread.messages.first(where: { $0.remoteId == m.id })
+        let existingRemoteIds = Set(thread.messages.compactMap(\.remoteId))
+        let remoteIds = Set(remote.map(\.id))
+        let hasNewOrChanged = (remoteIds != existingRemoteIds) || (remote.count != thread.messages.filter { $0.remoteId != nil }.count)
+        guard hasNewOrChanged else { return }
+
+        let oldByRemote = Dictionary(thread.messages.compactMap { msg -> (String, ChatMessage)? in
+            guard let mid = msg.remoteId else { return nil }
+            return (mid, msg)
+        }, uniquingKeysWith: { first, _ in first })
+
+        var merged = remote.map { m in
+            let old = oldByRemote[m.id]
             return ChatMessage(
+                id: UUID(uuidString: m.id) ?? BTDTStore.deterministicUUID(seed: "msg:\(m.id)"),
                 remoteId: m.id,
                 text: m.text,
                 isFromMe: m.sender_id == uid,
-                timestamp: "Live",
-                imageData: existingLocal?.imageData,
+                timestamp: BTDTStore.formatMessageTimestamp(m.created_at),
+                imageData: old?.imageData,
                 imageUrl: m.image_url,
                 pdfName: m.pdf_name,
                 pdfUrl: m.pdf_url
             )
         }
+        let remoteTexts = Set(merged.map { "\($0.text)|\($0.pdfName ?? "")" })
+        let pendingLocal = thread.messages.filter { $0.remoteId == nil && !remoteTexts.contains("\($0.text)|\($0.pdfName ?? "")") }
+        merged.append(contentsOf: pendingLocal)
+        thread.messages = merged
+        store.markThreadRead(threadId: rid, messageCount: remote.count)
     }
 
     private func containsPersonalContact(_ text: String) -> Bool {
@@ -148,14 +200,24 @@ struct ChatThreadView: View {
         let blockedKeywords = ["whatsapp", "telegram", "instagram", "snapchat", "signal", "gmail", "yahoo", "outlook", "http://", "https://", "wa.me/", "t.me/"]
         if blockedKeywords.contains(where: { lower.contains($0) }) { return true }
         if text.contains("@") { return true }
-        // Block 7+ consecutive digits or phone-like patterns
-        let digitsOnly = text.filter(\.isNumber)
-        if digitsOnly.count >= 7 { return true }
+        // Match contiguous phone-like sequences (7+ digits inside a phone token), not unrelated numbers across a sentence
+        let phoneRegex = #"(?:(?:\+|00)\d{1,3}[\s\-().]*)?(?:\(?\d{2,4}\)?[\s\-.]?){2,}\d{2,4}"#
+        if let regex = try? NSRegularExpression(pattern: phoneRegex) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            let matches = regex.matches(in: text, range: range)
+            for match in matches {
+                if let swiftRange = Range(match.range, in: text) {
+                    let digitCount = text[swiftRange].filter(\.isNumber).count
+                    if digitCount >= 7 { return true }
+                }
+            }
+        }
         return false
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(thread.messages) { msg in
@@ -184,7 +246,7 @@ struct ChatThreadView: View {
                                             Text(pdf)
                                                 .font(.caption.weight(.semibold))
                                                 .lineLimit(1)
-                                            Text("PDF Document")
+                                            Text(msg.pdfUrl == nil ? "Uploading PDF..." : "PDF Document")
                                                 .font(.caption2)
                                                 .foregroundStyle(.white.opacity(0.7))
                                         }
@@ -193,11 +255,18 @@ struct ChatThreadView: View {
                                     .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .onTapGesture {
-                                        if let urlStr = msg.pdfUrl {
-                                            Task {
-                                                if let signed = await SupabaseService.shared.signedChatAttachmentURL(from: urlStr) {
-                                                    await UIApplication.shared.open(signed)
+                                        guard let urlStr = msg.pdfUrl else {
+                                            blockedWarning = "PDF attachment URL is still syncing or unavailable."
+                                            return
+                                        }
+                                        Task {
+                                            if let signed = await SupabaseService.shared.signedChatAttachmentURL(from: urlStr) {
+                                                let opened = await UIApplication.shared.open(signed)
+                                                if !opened {
+                                                    blockedWarning = "Could not open PDF viewer."
                                                 }
+                                            } else {
+                                                blockedWarning = "Could not authorize PDF download link."
                                             }
                                         }
                                     }
@@ -213,8 +282,19 @@ struct ChatThreadView: View {
                             if !msg.isFromMe { Spacer() }
                         }
                     }
+                    Color.clear.frame(height: 1).id("chat_bottom_anchor")
                 }
                 .padding()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: thread.messages.count) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                }
+            }
+            .onAppear {
+                proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+            }
             }
 
             if let warning = blockedWarning {
@@ -271,12 +351,19 @@ struct ChatThreadView: View {
                         return
                     }
                     blockedWarning = nil
-                    thread.messages.append(ChatMessage(text: trimmed, isFromMe: true, timestamp: "Now"))
-                    Task {
-                        let tid = await ensureRemoteThreadId()
-                        try? await SupabaseService.shared.sendChatMessage(threadId: tid, text: trimmed)
-                    }
+                    let localMsg = ChatMessage(text: trimmed, isFromMe: true, timestamp: "Now")
+                    thread.messages.append(localMsg)
                     draft = ""
+                    Task {
+                        do {
+                            guard let tid = try await ensureRemoteThreadId() else { return }
+                            try await SupabaseService.shared.sendChatMessage(threadId: tid, text: trimmed)
+                            await refreshMessages()
+                        } catch {
+                            thread.messages.removeAll { $0.id == localMsg.id }
+                            blockedWarning = "Failed to send message: \(error.localizedDescription)"
+                        }
+                    }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.title2)
@@ -305,17 +392,21 @@ struct ChatThreadView: View {
         }
         .onAppear {
             store.isInChatThread = true
+            store.markThreadRead(threadId: thread.remoteId, messageCount: thread.messages.count)
             if !store.safeProtocolAccepted {
                 showSafetyPopup = true
             }
-            Task {
-                _ = await ensureRemoteThreadId()
-                await refreshMessages()
-            }
         }
-        .onReceive(livePollTimer) { _ in
-            guard store.isInChatThread else { return }
-            Task { await refreshMessages() }
+        .task(id: thread.remoteId ?? thread.id.uuidString) {
+            _ = try? await ensureRemoteThreadId()
+            await refreshMessages()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { break }
+                if store.isInChatThread {
+                    await refreshMessages()
+                }
+            }
         }
         .onDisappear {
             store.isInChatThread = false
@@ -324,29 +415,54 @@ struct ChatThreadView: View {
         .onChange(of: selectedPhoto) { _, newItem in
             guard let item = newItem else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    thread.messages.append(ChatMessage(text: "", isFromMe: true, timestamp: "Now", imageData: data))
-                    let tid = await ensureRemoteThreadId()
-                    let imgUrl = try? await SupabaseService.shared.uploadChatAttachment(data: data, filename: "photo.jpg", contentType: "image/jpeg")
-                    try? await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", imageUrl: imgUrl)
+                defer { selectedPhoto = nil }
+                do {
+                    if let raw = try await item.loadTransferable(type: Data.self) {
+                        let compressed = SupabaseService.shared.normalizedJPEGData(from: raw)
+                        let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", imageData: compressed)
+                        thread.messages.append(localMsg)
+                        guard let tid = try await ensureRemoteThreadId() else { return }
+                        guard let imgUrl = try await SupabaseService.shared.uploadChatAttachment(data: compressed, filename: "photo.jpg", contentType: "image/jpeg") else {
+                            thread.messages.removeAll { $0.id == localMsg.id }
+                            blockedWarning = "Photo upload failed."
+                            return
+                        }
+                        if let idx = thread.messages.firstIndex(where: { $0.id == localMsg.id }) {
+                            thread.messages[idx].imageUrl = imgUrl
+                        }
+                        try await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", imageUrl: imgUrl)
+                        await refreshMessages()
+                    }
+                } catch {
+                    blockedWarning = "Photo failed: \(error.localizedDescription)"
                 }
-                selectedPhoto = nil
             }
         }
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
             if case .success(let url) = result {
                 let name = url.lastPathComponent
-                thread.messages.append(ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: name))
+                let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: name)
+                thread.messages.append(localMsg)
                 Task {
-                    let tid = await ensureRemoteThreadId()
-                    var pdfUrl: String? = nil
-                    if url.startAccessingSecurityScopedResource() {
-                        defer { url.stopAccessingSecurityScopedResource() }
-                        if let pdfData = try? Data(contentsOf: url) {
-                            pdfUrl = try? await SupabaseService.shared.uploadChatAttachment(data: pdfData, filename: name, contentType: "application/pdf")
+                    do {
+                        guard let tid = try await ensureRemoteThreadId() else { return }
+                        let accessed = url.startAccessingSecurityScopedResource()
+                        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                        let pdfData = try Data(contentsOf: url)
+                        guard let pdfUrl = try await SupabaseService.shared.uploadChatAttachment(data: pdfData, filename: name, contentType: "application/pdf") else {
+                            thread.messages.removeAll { $0.id == localMsg.id }
+                            blockedWarning = "PDF upload failed."
+                            return
                         }
+                        if let idx = thread.messages.firstIndex(where: { $0.id == localMsg.id }) {
+                            thread.messages[idx].pdfUrl = pdfUrl
+                        }
+                        try await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", pdfName: name, pdfUrl: pdfUrl)
+                        await refreshMessages()
+                    } catch {
+                        thread.messages.removeAll { $0.id == localMsg.id }
+                        blockedWarning = "PDF failed: \(error.localizedDescription)"
                     }
-                    try? await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", pdfName: name, pdfUrl: pdfUrl)
                 }
             }
         }
