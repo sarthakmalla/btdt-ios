@@ -169,6 +169,7 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_user_name") var userName = ""
     @AppStorage("btdt_user_email") var userEmail = ""
     @AppStorage("btdt_user_role") var userRole = ""
+    @AppStorage("btdt_account_status") var accountStatus = "pending"
     @AppStorage("btdt_mentor_onboarded") var mentorOnboarded = false
     @AppStorage("btdt_mentor_verified") var mentorVerified = false
     @AppStorage("btdt_mentor_aura") var mentorAura = 0
@@ -331,6 +332,7 @@ final class BTDTStore: ObservableObject {
             if !me.full_name.isEmpty { self.userName = me.full_name }
             if !me.email.isEmpty { self.userEmail = me.email }
             self.userRole = me.role
+            self.accountStatus = me.status
             self.isAdmin = (me.role == "admin")
             if let home = me.home_country, !home.isEmpty {
                 self.homeCountry = home
@@ -341,6 +343,7 @@ final class BTDTStore: ObservableObject {
                 self.mentorHostCountry = tc
             }
             if let uni = me.target_university, !uni.isEmpty {
+                self.universityUndecided = uni.hasPrefix("Undecided")
                 self.targetUniversity = uni
                 self.mentorUniversity = uni
                 self.studentOnboarded = true
@@ -475,6 +478,7 @@ final class BTDTStore: ObservableObject {
         isSignedIn = false
         isAdmin = false
         userRole = ""
+        accountStatus = "pending"
         mentorOnboarded = false
         mentorVerified = false
         peers = []

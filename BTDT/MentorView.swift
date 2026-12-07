@@ -293,6 +293,18 @@ private struct MentorRequestsTab: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if store.accountStatus == "pending" {
+                        HStack(spacing: 8) {
+                            Image(systemName: "clock.badge.exclamationmark")
+                                .foregroundStyle(.orange)
+                            Text("Pending Admin Review — your mentor profile becomes visible to students once approved.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                    }
                     MentorVerificationCard()
                     // Minimal Altiq Filter Bar
                     HStack(spacing: 8) {
