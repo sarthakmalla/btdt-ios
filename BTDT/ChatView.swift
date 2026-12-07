@@ -29,7 +29,7 @@ struct ChatView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Text(thread.messages.last?.text ?? "")
+                                Text(thread.lastPreviewText)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -38,6 +38,9 @@ struct ChatView: View {
                         .padding(.vertical, 2)
                     }
                 }
+            }
+            .refreshable {
+                await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
@@ -123,13 +126,16 @@ struct ChatThreadView: View {
     private func refreshMessages() async {
         guard SupabaseConfig.isConfigured, let rid = thread.remoteId else { return }
         guard let remote = try? await SupabaseService.shared.fetchMessages(threadId: rid), !remote.isEmpty else { return }
+        guard remote.count != thread.messages.count else { return }
         let uid = SupabaseService.shared.currentUserId
         thread.messages = remote.map { m in
-            ChatMessage(
+            let existingLocal = thread.messages.first(where: { $0.remoteId == m.id })
+            return ChatMessage(
                 remoteId: m.id,
                 text: m.text,
                 isFromMe: m.sender_id == uid,
                 timestamp: "Live",
+                imageData: existingLocal?.imageData,
                 imageUrl: m.image_url,
                 pdfName: m.pdf_name,
                 pdfUrl: m.pdf_url
@@ -187,8 +193,12 @@ struct ChatThreadView: View {
                                     .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .onTapGesture {
-                                        if let urlStr = msg.pdfUrl, let url = URL(string: urlStr) {
-                                            UIApplication.shared.open(url)
+                                        if let urlStr = msg.pdfUrl {
+                                            Task {
+                                                if let signed = await SupabaseService.shared.signedChatAttachmentURL(from: urlStr) {
+                                                    await UIApplication.shared.open(signed)
+                                                }
+                                            }
                                         }
                                     }
                                 } else {

@@ -259,7 +259,7 @@ struct HomeView: View {
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
                                         }
-                                        Text(thread.messages.last?.text ?? "")
+                                        Text(thread.lastPreviewText)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)

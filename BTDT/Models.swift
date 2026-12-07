@@ -32,6 +32,14 @@ struct ChatThread: Identifiable, Hashable {
     let peer: Peer
     var messages: [ChatMessage]
     var unread: Bool
+
+    var lastPreviewText: String {
+        guard let last = messages.last else { return "No messages yet" }
+        if !last.text.isEmpty { return last.text }
+        if let pdf = last.pdfName { return "📄 \(pdf)" }
+        if last.imageData != nil || last.imageUrl != nil { return "📷 Photo" }
+        return ""
+    }
 }
 
 struct KitTask: Identifiable, Codable {
