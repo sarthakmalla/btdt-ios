@@ -497,7 +497,8 @@ final class SupabaseService: ObservableObject {
 
     func uploadChatAttachment(data: Data, filename: String, contentType: String) async throws -> String? {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
-        let safeName = "\(uid)/\(UUID().uuidString.lowercased())_\(filename)"
+        let sanitized = filename.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "file"
+        let safeName = "\(uid)/\(UUID().uuidString.lowercased())_\(sanitized)"
         let path = "/storage/v1/object/chat-attachments/\(safeName)"
         guard let url = URL(string: "\(SupabaseConfig.url)\(path)") else { return nil }
         var req = URLRequest(url: url)
@@ -510,6 +511,22 @@ final class SupabaseService: ObservableObject {
         let (_, res) = try await URLSession.shared.data(for: req)
         if let http = res as? HTTPURLResponse, http.statusCode >= 400 { return nil }
         return "\(SupabaseConfig.url)/storage/v1/object/authenticated/chat-attachments/\(safeName)"
+    }
+
+    func signedChatAttachmentURL(from authenticatedUrl: String) async -> URL? {
+        let marker = "/storage/v1/object/authenticated/"
+        guard let range = authenticatedUrl.range(of: marker) else {
+            return URL(string: authenticatedUrl)
+        }
+        let objectPath = String(authenticatedUrl[range.upperBound...])
+        guard let body = try? JSONSerialization.data(withJSONObject: ["expiresIn": 3600]),
+              let req = makeRequest(path: "/storage/v1/object/sign/\(objectPath)", method: "POST", body: body),
+              let data = try? await perform(req),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let signedPath = json["signedURL"] as? String else {
+            return nil
+        }
+        return URL(string: "\(SupabaseConfig.url)/storage/v1\(signedPath)")
     }
 
     func sendChatMessage(threadId: String, text: String, imageUrl: String? = nil, pdfName: String? = nil, pdfUrl: String? = nil) async throws {
