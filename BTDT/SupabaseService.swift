@@ -342,7 +342,8 @@ final class SupabaseService: ObservableObject {
         year: String? = nil,
         bio: String? = nil,
         languages: [String]? = nil,
-        isOnline: Bool? = nil
+        isOnline: Bool? = nil,
+        eduEmail: String? = nil
     ) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         var payload: [String: Any] = [:]
@@ -355,6 +356,7 @@ final class SupabaseService: ObservableObject {
         if let bio { payload["bio"] = bio }
         if let languages { payload["languages"] = languages }
         if let isOnline { payload["is_online"] = isOnline }
+        if let eduEmail { payload["edu_email"] = eduEmail }
         guard !payload.isEmpty else { return }
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) else { return }

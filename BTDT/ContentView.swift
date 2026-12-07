@@ -13,7 +13,7 @@ struct ContentView: View {
             (3, "Kit", "briefcase.fill"),
             (4, "Sessions", "calendar")
         ]
-        if supabase.currentRole == "admin" {
+        if store.isAdmin || store.userRole == "admin" || supabase.currentRole == "admin" {
             base.append((5, "Admin", "shield.lefthalf.filled"))
         }
         return base
