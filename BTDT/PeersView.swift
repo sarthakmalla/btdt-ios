@@ -13,13 +13,42 @@ struct PeersView: View {
     @State private var bookingMentor: Peer? = nil
     @State private var groupError: String? = nil
 
+    private func routeMatchScore(for peer: Peer) -> Int {
+        var score = 0
+        if !store.universityUndecided,
+           !store.targetUniversity.isEmpty,
+           let mentorUni = peer.targetUniversity,
+           mentorUni.caseInsensitiveCompare(store.targetUniversity) == .orderedSame {
+            score += 2
+        }
+        if !store.targetCountry.isEmpty,
+           let mentorCountry = peer.targetCountry,
+           mentorCountry.caseInsensitiveCompare(store.targetCountry) == .orderedSame {
+            score += 1
+        }
+        if !store.homeCountry.isEmpty,
+           let mentorHome = peer.homeCountry,
+           mentorHome.caseInsensitiveCompare(store.homeCountry) == .orderedSame {
+            score += 1
+        }
+        return score
+    }
+
     private var routePeers: [Peer] {
-        store.peers
+        store.peers.sorted {
+            let s0 = routeMatchScore(for: $0)
+            let s1 = routeMatchScore(for: $1)
+            if s0 != s1 { return s0 > s1 }
+            return $0.aura > $1.aura
+        }
     }
 
     var filteredPeers: [Peer] {
         let base = routePeers.filter { peer in
-            (searchText.isEmpty || peer.name.localizedCaseInsensitiveContains(searchText) || peer.degree.localizedCaseInsensitiveContains(searchText))
+            searchText.isEmpty
+                || peer.name.localizedCaseInsensitiveContains(searchText)
+                || peer.degree.localizedCaseInsensitiveContains(searchText)
+                || (peer.targetUniversity ?? "").localizedCaseInsensitiveContains(searchText)
         }
         switch filter {
         case .all: return base
@@ -109,9 +138,20 @@ struct PeersView: View {
                                     }
 
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(peer.name)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.white)
+                                        HStack(spacing: 6) {
+                                            Text(peer.name)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.white)
+                                            if routeMatchScore(for: peer) > 0 {
+                                                Text("Route Match")
+                                                    .font(.system(size: 10, weight: .bold))
+                                                    .foregroundStyle(Color.crimzon)
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.crimzon.opacity(0.16))
+                                                    .clipShape(Capsule())
+                                            }
+                                        }
                                         Text("\(peer.degree)\(peer.year.isEmpty ? "" : " · \(peer.year)")")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
@@ -122,7 +162,7 @@ struct PeersView: View {
                                         Text("\(peer.aura) Aura")
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Color.crimzon)
-                                        Text(peer.isOnline ? "~\(peer.replyMinutes)m" : "Offline · 2h ago")
+                                        Text(peer.isOnline ? "~\(peer.replyMinutes)m" : "Offline")
                                             .font(.caption2)
                                             .foregroundStyle(peer.isOnline ? .green : .secondary)
                                     }
@@ -130,7 +170,7 @@ struct PeersView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Text(peer.bio)
+                            Text(peer.bio.isEmpty ? "Verified campus mentor\(peer.targetUniversity.map { " at \($0)" } ?? " on BTDT")." : peer.bio)
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.78))
                                 .lineLimit(1)
@@ -305,7 +345,7 @@ private struct MentorDetailSheet: View {
                         Text("ABOUT")
                             .font(.caption2.monospaced().weight(.bold))
                             .foregroundStyle(.secondary)
-                        Text(mentor.bio)
+                        Text(mentor.bio.isEmpty ? "Verified campus mentor on BTDT." : mentor.bio)
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.88))
                     }
@@ -320,9 +360,9 @@ private struct MentorDetailSheet: View {
                             .foregroundStyle(.secondary)
                         Text(mentor.languages.joined(separator: " · "))
                             .font(.subheadline.weight(.semibold))
-                        Text("Available \(store.formattedAvailabilityForMentee(homeCountry: store.homeCountry))")
+                        Text(mentor.isOnline ? "Online now · Typically replies in ~\(mentor.replyMinutes) min" : "Typically replies in ~\(mentor.replyMinutes) min")
                             .font(.caption)
-                            .foregroundStyle(.green)
+                            .foregroundStyle(mentor.isOnline ? .green : .secondary)
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -381,13 +421,11 @@ private struct BookSessionSheet: View {
     private let tiers = ["Async Q&A (€15)", "1-on-1 Video Call (€25)", "Airport Concierge (€80)"]
     private var slots: [String] {
         let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        let start = fmt.string(from: store.mentorStartTime)
-        let mid = fmt.string(from: store.mentorStartTime.addingTimeInterval(3600 * 2))
-        let days = Array(store.availableDays).sorted()
-        let d1 = days.first ?? "Mon"
-        let d2 = days.dropFirst().first ?? "Wed"
-        return ["\(d1) · \(start)", "\(d2) · \(mid)", "Next Available"]
+        fmt.dateFormat = "EEE"
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        let dayAfter = cal.date(byAdding: .day, value: 2, to: Date()) ?? Date()
+        return ["\(fmt.string(from: tomorrow)) · Morning", "\(fmt.string(from: dayAfter)) · Evening", "Next Available"]
     }
 
     var body: some View {
@@ -400,7 +438,9 @@ private struct BookSessionSheet: View {
                         .overlay(Text(String(mentor.name.prefix(1))).font(.headline.bold()).foregroundStyle(Color.crimzon))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(mentor.name).font(.headline)
-                        Text(mentor.year).font(.caption).foregroundStyle(.secondary)
+                        Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
