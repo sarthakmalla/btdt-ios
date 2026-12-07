@@ -5,6 +5,7 @@ struct AdminView: View {
     @StateObject private var supabase = SupabaseService.shared
     @State private var pendingProfiles: [RemoteProfile] = []
     @State private var allProfiles: [RemoteProfile] = []
+    @State private var peerGroups: [RemotePeerGroup] = []
     @State private var pendingGroups: [RemoteGroupMembership] = []
     @State private var isLoading = false
     @State private var statusMessage: String?
@@ -107,10 +108,12 @@ struct AdminView: View {
                     } else {
                         ForEach(pendingGroups) { req in
                             HStack {
+                                let userName = allProfiles.first(where: { $0.id == req.user_id }).map { $0.full_name.isEmpty ? $0.email : $0.full_name } ?? String(req.user_id.prefix(8))
+                                let groupName = peerGroups.first(where: { $0.id == req.group_id })?.name ?? String(req.group_id.prefix(8))
                                 VStack(alignment: .leading) {
-                                    Text("User: \(req.user_id.prefix(8))...")
+                                    Text(userName)
                                         .font(.subheadline.bold())
-                                    Text("Group: \(req.group_id.prefix(8))...")
+                                    Text(groupName)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -158,6 +161,11 @@ struct AdminView: View {
                     }
                 }
             }
+            .refreshable {
+                await loadData()
+            }
+            .scrollContentBackground(.hidden)
+            .background(AltiqBackground())
             .navigationTitle("Admin Console")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -187,6 +195,7 @@ struct AdminView: View {
         do {
             pendingProfiles = try await supabase.fetchPendingProfiles().filter { $0.role != "admin" }
             allProfiles = try await supabase.fetchAllProfiles()
+            peerGroups = try await supabase.fetchPeerGroups()
             pendingGroups = try await supabase.fetchPendingGroupMemberships()
         } catch {
             statusMessage = "Failed to load: \(error.localizedDescription)"
@@ -203,6 +212,8 @@ struct AdminView: View {
             )
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Approved \(profile.email)"
+            await loadData()
+            await store.loadFromSupabase()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
         }
@@ -213,6 +224,7 @@ struct AdminView: View {
             try await supabase.updateProfile(id: profile.id, status: "rejected")
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Rejected \(profile.email)"
+            await loadData()
         } catch {
             statusMessage = "Error: \(error.localizedDescription)"
         }
