@@ -3,7 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var store: BTDTStore
     @StateObject private var supabase = SupabaseService.shared
-    @Namespace private var dockNamespace
 
     private var tabs: [(id: Int, title: String, icon: String)] {
         var base: [(id: Int, title: String, icon: String)] = [
@@ -39,6 +38,7 @@ struct ContentView: View {
                     ForEach(tabs, id: \.id) { tab in
                         let active = store.selectedTab == tab.id
                         Button {
+                            store.isInChatThread = false
                             store.selectedTab = tab.id
                         } label: {
                             VStack(spacing: 3) {
@@ -76,6 +76,7 @@ struct ContentView: View {
             }
         }
         .tint(.crimzon)
+        .preferredColorScheme(.dark)
     }
 }
 
