@@ -55,12 +55,14 @@ struct BTDTApp: App {
             .onAppear {
                 if store.isSignedIn {
                     showSplash = false
-                } else {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                        withAnimation(.easeOut(duration: 0.4)) {
-                            showSplash = false
-                        }
-                    }
+                }
+            }
+            .task {
+                guard !store.isSignedIn, showSplash else { return }
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.4)) {
+                    showSplash = false
                 }
             }
             .onChange(of: scenePhase) { _, phase in

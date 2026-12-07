@@ -1,6 +1,7 @@
 import Foundation
 import AuthenticationServices
 import CryptoKit
+import Security
 import UIKit
 
 enum SupabaseConfig {
@@ -106,19 +107,64 @@ final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationCon
     }
 }
 
+private enum TokenKeychain {
+    private static let service = Bundle.main.bundleIdentifier ?? "com.btdt.app"
+
+    static func read(key: String) -> String? {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: key,
+            kSecReturnData: true,
+            kSecMatchLimit: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let str = String(data: data, encoding: .utf8),
+              !str.isEmpty else {
+            return nil
+        }
+        return str
+    }
+
+    static func save(_ value: String?, key: String) {
+        let baseQuery: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: key
+        ]
+        guard let value, !value.isEmpty, let data = value.data(using: .utf8) else {
+            SecItemDelete(baseQuery as CFDictionary)
+            return
+        }
+        let attrs: [CFString: Any] = [
+            kSecValueData: data,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        if SecItemUpdate(baseQuery as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData] = data
+            addQuery[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(addQuery as CFDictionary, nil)
+        }
+    }
+}
+
 @MainActor
 final class SupabaseService: ObservableObject {
     static let shared = SupabaseService()
     static let sessionInvalidatedNotification = Notification.Name("BTDTSessionInvalidated")
+    private var refreshTask: Task<Bool, Never>?
 
     var hasActiveSession: Bool {
         !(accessToken ?? "").isEmpty && !(currentUserId ?? "").isEmpty
     }
     @Published var accessToken: String? {
-        didSet { UserDefaults.standard.set(accessToken, forKey: "btdt_sb_access_token") }
+        didSet { TokenKeychain.save(accessToken, key: "btdt_sb_access_token") }
     }
     @Published var refreshToken: String? {
-        didSet { UserDefaults.standard.set(refreshToken, forKey: "btdt_sb_refresh_token") }
+        didSet { TokenKeychain.save(refreshToken, key: "btdt_sb_refresh_token") }
     }
     @Published var currentUserId: String? {
         didSet { UserDefaults.standard.set(currentUserId, forKey: "btdt_sb_user_id") }
@@ -128,44 +174,66 @@ final class SupabaseService: ObservableObject {
     }
 
     private init() {
-        self.accessToken = UserDefaults.standard.string(forKey: "btdt_sb_access_token")
-        self.refreshToken = UserDefaults.standard.string(forKey: "btdt_sb_refresh_token")
+        // Migrate legacy plaintext tokens into iOS Keychain if present, then scrub UserDefaults
+        if let legacyAccess = UserDefaults.standard.string(forKey: "btdt_sb_access_token") {
+            if TokenKeychain.read(key: "btdt_sb_access_token") == nil {
+                TokenKeychain.save(legacyAccess, key: "btdt_sb_access_token")
+            }
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_access_token")
+        }
+        if let legacyRefresh = UserDefaults.standard.string(forKey: "btdt_sb_refresh_token") {
+            if TokenKeychain.read(key: "btdt_sb_refresh_token") == nil {
+                TokenKeychain.save(legacyRefresh, key: "btdt_sb_refresh_token")
+            }
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_refresh_token")
+        }
+        self.accessToken = TokenKeychain.read(key: "btdt_sb_access_token")
+        self.refreshToken = TokenKeychain.read(key: "btdt_sb_refresh_token")
         self.currentUserId = UserDefaults.standard.string(forKey: "btdt_sb_user_id")
         self.currentRole = UserDefaults.standard.string(forKey: "btdt_sb_role") ?? "student"
     }
 
     @discardableResult
     func refreshSessionIfNeeded() async -> Bool {
-        guard SupabaseConfig.isConfigured, let rt = refreshToken, !rt.isEmpty else { return false }
-        guard let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]),
-              let req = makeRequest(path: "/auth/v1/token?grant_type=refresh_token", method: "POST", body: body, useAuthHeader: false) else {
-            return false
+        if let existing = refreshTask {
+            return await existing.value
         }
-        guard let (data, res) = try? await URLSession.shared.data(for: req),
-              let http = res as? HTTPURLResponse else {
-            return false
-        }
-        if http.statusCode == 400 || http.statusCode == 401 {
-            signOut()
-            NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil)
-            return false
-        }
-        guard http.statusCode < 400,
-              let auth = try? JSONDecoder().decode(AuthResponse.self, from: data),
-              let token = auth.access_token, !token.isEmpty else {
-            return false
-        }
-        self.accessToken = token
-        if let newRt = auth.refresh_token { self.refreshToken = newRt }
-        if let uid = auth.user?.id {
-            self.currentUserId = uid
-            if let pReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1"),
-               let pData = try? await perform(pReq, retryOnUnauthorized: false),
-               let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
-                self.currentRole = profile.role
+        let task = Task { @MainActor [weak self] () -> Bool in
+            guard let self else { return false }
+            defer { self.refreshTask = nil }
+            guard SupabaseConfig.isConfigured, let rt = self.refreshToken, !rt.isEmpty else { return false }
+            guard let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]),
+                  let req = self.makeRequest(path: "/auth/v1/token?grant_type=refresh_token", method: "POST", body: body, useAuthHeader: false) else {
+                return false
             }
+            guard let (data, res) = try? await URLSession.shared.data(for: req),
+                  let http = res as? HTTPURLResponse else {
+                return false
+            }
+            if http.statusCode == 400 || http.statusCode == 401 {
+                self.signOut()
+                NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil)
+                return false
+            }
+            guard http.statusCode < 400,
+                  let auth = try? JSONDecoder().decode(AuthResponse.self, from: data),
+                  let token = auth.access_token, !token.isEmpty else {
+                return false
+            }
+            self.accessToken = token
+            if let newRt = auth.refresh_token { self.refreshToken = newRt }
+            if let uid = auth.user?.id {
+                self.currentUserId = uid
+                if let pReq = self.makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1"),
+                   let pData = try? await self.perform(pReq, retryOnUnauthorized: false),
+                   let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
+                    self.currentRole = profile.role
+                }
+            }
+            return true
         }
-        return true
+        refreshTask = task
+        return await task.value
     }
 
     func makeRequest(path: String, method: String = "GET", body: Data? = nil, contentType: String = "application/json", useAuthHeader: Bool = true) -> URLRequest? {
@@ -241,7 +309,8 @@ final class SupabaseService: ObservableObject {
                 return existing
             }
             let metaName = auth.user?.user_metadata?.full_name ?? auth.user?.user_metadata?.name
-            let fallbackName = (metaName?.isEmpty == false ? metaName! : (email.split(separator: "@").first.map(String.init) ?? "Student"))
+            let emailFallback = email.split(separator: "@").first.map(String.init) ?? "Student"
+            let fallbackName = (metaName?.isEmpty == false ? metaName : nil) ?? emailFallback
             let insertPayload: [String: Any] = [
                 "id": uid,
                 "email": email,
@@ -905,7 +974,11 @@ final class SupabaseService: ObservableObject {
 
     func updateGroupMembership(id: String, status: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
-        let body = try JSONSerialization.data(withJSONObject: ["status": status])
+        var payload: [String: Any] = ["status": status]
+        if let uid = currentUserId, !uid.isEmpty {
+            payload["reviewed_by"] = uid
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/group_memberships?id=eq.\(id)", method: "PATCH", body: body) else { return }
         try await perform(req)
     }

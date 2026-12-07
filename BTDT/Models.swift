@@ -319,8 +319,12 @@ final class BTDTStore: ObservableObject {
         }
     }
 
+    private var documentsDirectory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+    }
+
     private var photoFileURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("mentor_avatar.jpg")
+        documentsDirectory.appendingPathComponent("mentor_avatar.jpg")
     }
 
     func saveMentorPhoto(_ data: Data) {
@@ -329,7 +333,7 @@ final class BTDTStore: ObservableObject {
     }
 
     private var studentPhotoFileURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("student_avatar.jpg")
+        documentsDirectory.appendingPathComponent("student_avatar.jpg")
     }
 
     func saveStudentPhoto(_ data: Data) {
@@ -503,9 +507,7 @@ final class BTDTStore: ObservableObject {
         self.avatarUrl = me.avatar_url
         let hasStudentOnboarding = !(me.target_university ?? "").isEmpty
         let hasMentorDetails = !(me.degree ?? "").isEmpty
-            || !(me.bio ?? "").isEmpty
-            || !(me.edu_email ?? "").isEmpty
-            || !(me.student_id_url ?? "").isEmpty
+            && (!(me.edu_email ?? "").isEmpty || !(me.student_id_url ?? "").isEmpty)
         if me.role == "admin" {
             self.userRole = "admin"
         } else if me.role == "mentor" {
@@ -697,8 +699,8 @@ final class BTDTStore: ObservableObject {
             let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
                 id: UUID(uuidString: peerId) ?? Self.deterministicUUID(seed: "peer:\(peerId)"),
                 remoteId: peerId,
-                name: remotePeer?.full_name.isEmpty == false ? remotePeer!.full_name : (remotePeer?.email ?? "Campus Peer"),
-                degree: remotePeer?.degree?.isEmpty == false ? remotePeer!.degree! : "Student",
+                name: (remotePeer?.full_name.isEmpty == false ? remotePeer?.full_name : nil) ?? remotePeer?.email ?? "Campus Peer",
+                degree: (remotePeer?.degree?.isEmpty == false ? remotePeer?.degree : nil) ?? "Student",
                 year: remotePeer?.year ?? "",
                 languages: remotePeer?.languages ?? ["English"],
                 replyMinutes: remotePeer?.reply_minutes ?? 15,
@@ -754,7 +756,7 @@ final class BTDTStore: ObservableObject {
                     mentorId: b.mentor_id,
                     peerName: peerName,
                     type: "\(b.tier) (€\(b.price_eur))",
-                    dateLabel: b.notes?.isEmpty == false ? b.notes! : "Scheduled",
+                    dateLabel: (b.notes?.isEmpty == false ? b.notes : nil) ?? "Scheduled",
                     status: b.status.capitalized
                 )
             }
@@ -762,9 +764,9 @@ final class BTDTStore: ObservableObject {
             .filter { $0.mentor_id == uid }
             .map { b in
                 let student = profileMap[b.student_id]
-                let sName = student?.full_name.isEmpty == false ? student!.full_name : (student?.email ?? "Student")
-                let sOrigin = student?.home_country?.isEmpty == false ? student!.home_country! : "Origin not set"
-                let sUni = student?.target_university?.isEmpty == false ? student!.target_university! : "Undecided"
+                let sName = (student?.full_name.isEmpty == false ? student?.full_name : nil) ?? student?.email ?? "Student"
+                let sOrigin = (student?.home_country?.isEmpty == false ? student?.home_country : nil) ?? "Origin not set"
+                let sUni = (student?.target_university?.isEmpty == false ? student?.target_university : nil) ?? "Undecided"
                 return MentorRequest(
                     id: UUID(uuidString: b.id) ?? Self.deterministicUUID(seed: "req:\(b.id)"),
                     remoteId: b.id,
@@ -840,6 +842,10 @@ final class BTDTStore: ObservableObject {
         studentPhotoData = nil
         try? FileManager.default.removeItem(at: photoFileURL)
         try? FileManager.default.removeItem(at: studentPhotoFileURL)
+        if let uid = SupabaseService.shared.currentUserId {
+            UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_\(uid)")
+        }
+        UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_local")
         UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks")
         UserDefaults.standard.removeObject(forKey: "btdt_registered_emails")
         UserDefaults.standard.removeObject(forKey: "btdt_thread_seen_counts")
