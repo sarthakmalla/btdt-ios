@@ -95,10 +95,10 @@ struct MentorTopBar: ViewModifier {
 }
 
 struct MentorVerificationCard: View {
+    @EnvironmentObject var store: BTDTStore
     @State private var eduEmail = ""
     @State private var otpCode = ""
     @State private var otpSent = false
-    @State private var isVerified = false
     @State private var idUploaded = false
     @State private var selectedIDItem: PhotosPickerItem?
     @State private var statusText: String?
@@ -106,11 +106,11 @@ struct MentorVerificationCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(isVerified ? "Verified Mentor" : "Get Verified", systemImage: isVerified ? "checkmark.seal.fill" : "shield.checkerboard")
+                Label(store.mentorVerified ? "Verified Mentor" : "Get Verified", systemImage: store.mentorVerified ? "checkmark.seal.fill" : "shield.checkerboard")
                     .font(.headline)
-                    .foregroundStyle(isVerified ? .green : Color.crimzon)
+                    .foregroundStyle(store.mentorVerified ? .green : Color.crimzon)
                 Spacer()
-                if isVerified {
+                if store.mentorVerified {
                     Text("ACTIVE")
                         .font(.caption2.bold())
                         .padding(.horizontal, 8)
@@ -120,7 +120,7 @@ struct MentorVerificationCard: View {
                 }
             }
 
-            if !isVerified {
+            if !store.mentorVerified {
                 Text("Verify your .edu email via OTP to unlock your Verified Mentor badge.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -158,8 +158,9 @@ struct MentorVerificationCard: View {
                         Button("Verify") {
                             Task {
                                 do {
-                                    try await SupabaseService.shared.verifyEduOTP(eduEmail: eduEmail.trimmingCharacters(in: .whitespaces), code: otpCode.trimmingCharacters(in: .whitespaces))
-                                    isVerified = true
+                                    let cleanEdu = eduEmail.trimmingCharacters(in: .whitespaces)
+                                    try await SupabaseService.shared.verifyEduOTP(eduEmail: cleanEdu, code: otpCode.trimmingCharacters(in: .whitespaces))
+                                    store.completeMentorVerification(eduEmail: cleanEdu)
                                     statusText = "Mentor .edu email verified!"
                                 } catch {
                                     statusText = error.localizedDescription
