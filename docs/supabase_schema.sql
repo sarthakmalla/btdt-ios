@@ -112,9 +112,24 @@ returns boolean as $$
 $$ language sql security definer;
 
 -- Profiles policies
+drop policy if exists "Public can view approved profiles" on public.profiles;
 create policy "Public can view approved profiles"
   on public.profiles for select
-  using (status = 'approved' or id = auth.uid() or public.is_admin());
+  using (
+    status = 'approved'
+    or id = auth.uid()
+    or public.is_admin()
+    or exists (
+      select 1 from public.bookings b
+      where (b.student_id = profiles.id and b.mentor_id = auth.uid())
+         or (b.mentor_id = profiles.id and b.student_id = auth.uid())
+    )
+    or exists (
+      select 1 from public.chat_threads t
+      where (t.student_id = profiles.id and t.mentor_id = auth.uid())
+         or (t.mentor_id = profiles.id and t.student_id = auth.uid())
+    )
+  );
 
 create policy "Users can insert own profile"
   on public.profiles for insert
@@ -124,13 +139,22 @@ create policy "Users can update own profile, admins can update any"
   on public.profiles for update
   using (id = auth.uid() or public.is_admin());
 
--- Prevent non-admins from changing their own role or status
+-- Prevent non-admins from escalating to admin or approving themselves,
+-- while allowing users to switch their own onboarding role between student and mentor.
 create or replace function public.prevent_role_status_escalation()
 returns trigger as $$
 begin
-  if (new.role is distinct from old.role or new.status is distinct from old.status) then
-    if not public.is_admin() and current_user not in ('postgres', 'service_role') then
-      raise exception 'Only admins can change role or status';
+  if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+    if new.status is distinct from old.status then
+      raise exception 'Only admins can change status';
+    end if;
+    if new.role is distinct from old.role then
+      if new.role not in ('student', 'mentor') then
+        raise exception 'Only admins can assign admin role';
+      end if;
+      if new.role = 'mentor' then
+        new.status := 'pending';
+      end if;
     end if;
   end if;
   return new;
@@ -173,9 +197,16 @@ create policy "Thread participants can view messages"
     ) or public.is_admin()
   );
 
+drop policy if exists "Thread participants can send messages" on public.chat_messages;
 create policy "Thread participants can send messages"
   on public.chat_messages for insert
-  with check (sender_id = auth.uid());
+  with check (
+    sender_id = auth.uid()
+    and exists (
+      select 1 from public.chat_threads t
+      where t.id = thread_id and (t.student_id = auth.uid() or t.mentor_id = auth.uid())
+    )
+  );
 
 -- Group memberships policies
 create policy "Users see own memberships, admins see all"
