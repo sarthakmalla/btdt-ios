@@ -1,8 +1,9 @@
 import Foundation
+import CryptoKit
 import SwiftUI
 
 struct Peer: Identifiable, Hashable {
-    let id = UUID()
+    var id = UUID()
     var remoteId: String? = nil
     let name: String
     let degree: String
@@ -15,10 +16,18 @@ struct Peer: Identifiable, Hashable {
     var homeCountry: String? = nil
     var targetCountry: String? = nil
     var targetUniversity: String? = nil
+    var avatarUrl: String? = nil
+    var acceptAsync: Bool = true
+    var acceptCalls: Bool = true
+    var acceptPickup: Bool = true
+    var availableDaysLabel: String? = nil
+    var availableStart: String? = nil
+    var availableEnd: String? = nil
+    var calendarConnected: Bool = true
 }
 
 struct ChatMessage: Identifiable, Hashable {
-    let id = UUID()
+    var id = UUID()
     var remoteId: String? = nil
     let text: String
     let isFromMe: Bool
@@ -30,11 +39,12 @@ struct ChatMessage: Identifiable, Hashable {
 }
 
 struct ChatThread: Identifiable, Hashable {
-    let id = UUID()
+    var id = UUID()
     var remoteId: String? = nil
     let peer: Peer
     var messages: [ChatMessage]
     var unread: Bool
+    var isMentorThread: Bool = false
 
     var lastPreviewText: String {
         guard let last = messages.last else { return "No messages yet" }
@@ -55,6 +65,53 @@ struct KitTask: Identifiable, Codable {
     var isDone: Bool = false
     var decision: String = "pending" // "pending", "accepted", "declined"
     var recipientEmail: String = ""
+    var mentorId: String? = nil
+    var isCustom: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, phase, title, subtitle, updatedByMentor, mentorNote, isDone, decision, recipientEmail, mentorId, isCustom
+    }
+
+    init(
+        id: UUID = UUID(),
+        phase: KitPhase,
+        title: String,
+        subtitle: String,
+        updatedByMentor: String,
+        mentorNote: String,
+        isDone: Bool = false,
+        decision: String = "pending",
+        recipientEmail: String = "",
+        mentorId: String? = nil,
+        isCustom: Bool = false
+    ) {
+        self.id = id
+        self.phase = phase
+        self.title = title
+        self.subtitle = subtitle
+        self.updatedByMentor = updatedByMentor
+        self.mentorNote = mentorNote
+        self.isDone = isDone
+        self.decision = decision
+        self.recipientEmail = recipientEmail
+        self.mentorId = mentorId
+        self.isCustom = isCustom
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        phase = try c.decode(KitPhase.self, forKey: .phase)
+        title = try c.decode(String.self, forKey: .title)
+        subtitle = try c.decode(String.self, forKey: .subtitle)
+        updatedByMentor = try c.decode(String.self, forKey: .updatedByMentor)
+        mentorNote = try c.decode(String.self, forKey: .mentorNote)
+        isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
+        decision = try c.decodeIfPresent(String.self, forKey: .decision) ?? "pending"
+        recipientEmail = try c.decodeIfPresent(String.self, forKey: .recipientEmail) ?? ""
+        mentorId = try c.decodeIfPresent(String.self, forKey: .mentorId)
+        isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
+    }
 }
 
 enum KitPhase: String, CaseIterable, Codable {
@@ -155,8 +212,9 @@ enum UniversityCatalog {
 }
 
 struct SessionBooking: Identifiable {
-    let id = UUID()
+    var id = UUID()
     var remoteId: String? = nil
+    var mentorId: String? = nil
     let peerName: String
     let type: String
     let dateLabel: String
@@ -164,7 +222,7 @@ struct SessionBooking: Identifiable {
 }
 
 struct MentorRequest: Identifiable {
-    let id = UUID()
+    var id = UUID()
     var remoteId: String? = nil
     var studentId: String? = nil
     let studentName: String
@@ -174,6 +232,7 @@ struct MentorRequest: Identifiable {
     var status: String = "pending"
 }
 
+@MainActor
 final class BTDTStore: ObservableObject {
     @AppStorage("btdt_signed_in") var isSignedIn = false
     @AppStorage("btdt_is_admin") var isAdmin = false
@@ -200,6 +259,8 @@ final class BTDTStore: ObservableObject {
         }
     }
     @Published var mentorPhotoData: Data? = nil
+    @Published var avatarUrl: String? = nil
+    @Published var isProfileLoaded: Bool = false
     @AppStorage("btdt_student_home") var homeCountry = "India"
     @AppStorage("btdt_student_target_country") var targetCountry = "Germany"
     @AppStorage("btdt_student_uni") var targetUniversity = "TU Munich"
@@ -285,7 +346,22 @@ final class BTDTStore: ObservableObject {
         case "Turkey": "Europe/Istanbul"
         case "Nigeria": "Africa/Lagos"
         case "China": "Asia/Shanghai"
-        default: "UTC"
+        case "Pakistan": "Asia/Karachi"
+        case "Bangladesh": "Asia/Dhaka"
+        case "Sri Lanka": "Asia/Colombo"
+        case "Nepal": "Asia/Kathmandu"
+        case "Mexico": "America/Mexico_City"
+        case "South Korea": "Asia/Seoul"
+        case "Japan": "Asia/Tokyo"
+        case "Egypt": "Africa/Cairo"
+        case "Colombia": "America/Bogota"
+        case "Indonesia": "Asia/Jakarta"
+        case "Kenya": "Africa/Nairobi"
+        case "Germany", "Poland", "Netherlands", "Switzerland", "Italy", "Belgium", "France", "Spain": "Europe/Berlin"
+        case "United Kingdom", "Ireland": "Europe/London"
+        case "United States", "Canada": "America/New_York"
+        case "Australia": "Australia/Sydney"
+        default: TimeZone.current.identifier
         }
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
@@ -293,62 +369,124 @@ final class BTDTStore: ObservableObject {
         return "\(fmt.string(from: mentorStartTime))–\(fmt.string(from: mentorEndTime)) (\(fmt.timeZone.abbreviation() ?? tzId))"
     }
 
+    private static let hhmmFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private static let isoFracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoBasicFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let displayTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeStyle = .short
+        f.dateStyle = .none
+        return f
+    }()
+
+    static func formatMessageTimestamp(_ iso: String?) -> String {
+        guard let iso, !iso.isEmpty else { return "Now" }
+        if let d = isoFracFormatter.date(from: iso) ?? isoBasicFormatter.date(from: iso) {
+            return displayTimeFormatter.string(from: d)
+        }
+        return "Live"
+    }
+
+    static func deterministicUUID(seed: String) -> UUID {
+        let hash = Array(SHA256.hash(data: Data(seed.utf8)))
+        var b = Array(hash.prefix(16))
+        b[6] = (b[6] & 0x0F) | 0x50
+        b[8] = (b[8] & 0x3F) | 0x80
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
     func completeAuth(name: String, email: String, admin: Bool = false) {
         userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         userEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         isAdmin = admin
         if admin { mentorVerified = true }
+        if !SupabaseConfig.isConfigured {
+            isProfileLoaded = true
+        }
         isSignedIn = true
         Task { await loadFromSupabase() }
     }
 
-    func selectRole(_ role: String) {
+    func selectRole(_ role: String) async throws {
         userRole = role
         let roleParam: String? = isAdmin ? nil : role
-        Task {
-            try? await SupabaseService.shared.saveProfileDetails(role: roleParam)
-        }
+        try await SupabaseService.shared.saveProfileDetails(role: roleParam)
     }
 
-    func syncStudentOnboardingToSupabase() {
-        let customized = kitTasks.filter { $0.isDone || $0.updatedByMentor != "Not updated by mentor yet" }
-        kitTasks = Self.mergeKitTasks(existing: customized, origin: homeCountry, destination: targetCountry)
+    func syncStudentOnboardingToSupabase() async throws {
+        let customized = kitTasks.filter { $0.isDone || $0.isCustom || $0.updatedByMentor != "Not updated by mentor yet" }
+        kitTasks = Self.mergeKitTasks(existing: customized, origin: homeCountry, destination: targetCountry, userId: SupabaseService.shared.currentUserId ?? "local")
         let roleParam: String? = isAdmin ? nil : "student"
-        Task {
-            try? await SupabaseService.shared.saveProfileDetails(
-                role: roleParam,
-                homeCountry: homeCountry,
-                targetCountry: targetCountry,
-                targetUniversity: universityUndecided ? "Undecided" : targetUniversity,
-                bio: studentBio
-            )
-        }
+        let uniPayload = universityUndecided ? "Undecided (\(targetCountry))" : targetUniversity
+        try await SupabaseService.shared.saveProfileDetails(
+            role: roleParam,
+            homeCountry: homeCountry,
+            targetCountry: targetCountry,
+            targetUniversity: uniPayload,
+            bio: studentBio,
+            studentStage: studentStage
+        )
     }
 
-    func syncMentorOnboardingToSupabase() {
+    func syncMentorOnboardingToSupabase() async throws {
         let roleParam: String? = isAdmin ? nil : "mentor"
-        Task {
-            try? await SupabaseService.shared.saveProfileDetails(
-                role: roleParam,
-                homeCountry: mentorHomeCountry,
-                targetCountry: mentorHostCountry,
-                targetUniversity: mentorUniversity,
-                degree: mentorDegree,
-                bio: mentorBio,
-                languages: Array(mentorLanguages),
-                eduEmail: mentorEduEmail.isEmpty ? nil : mentorEduEmail
-            )
-        }
+        try await SupabaseService.shared.saveProfileDetails(
+            role: roleParam,
+            homeCountry: mentorHomeCountry,
+            targetCountry: mentorHostCountry,
+            targetUniversity: mentorUniversity,
+            degree: mentorDegree,
+            bio: mentorBio,
+            languages: Array(mentorLanguages),
+            eduEmail: mentorEduEmail.isEmpty ? nil : mentorEduEmail
+        )
     }
 
-    @MainActor
+    func syncMentorSettingsToSupabase() async throws {
+        try await SupabaseService.shared.saveProfileDetails(
+            isOnline: isMentorOnline,
+            acceptAsync: acceptAsync,
+            acceptCalls: acceptCalls,
+            acceptPickup: acceptPickup,
+            availableDays: Array(availableDays).sorted(),
+            availableStart: Self.hhmmFormatter.string(from: mentorStartTime),
+            availableEnd: Self.hhmmFormatter.string(from: mentorEndTime),
+            calendarConnected: calendarConnected
+        )
+    }
+
     func applyRemoteProfile(_ me: RemoteProfile) {
         if !me.full_name.isEmpty { self.userName = me.full_name }
         if !me.email.isEmpty { self.userEmail = me.email }
         self.accountStatus = me.status
         self.isAdmin = (me.role == "admin")
-        let hasCompletedOnboarding = !(me.target_university ?? "").isEmpty
-        if me.role == "admin" || me.role == "mentor" || hasCompletedOnboarding {
+        self.avatarUrl = me.avatar_url
+        let hasStudentOnboarding = !(me.target_university ?? "").isEmpty
+        let hasMentorDetails = !(me.degree ?? "").isEmpty
+            || !(me.bio ?? "").isEmpty
+            || !(me.edu_email ?? "").isEmpty
+            || !(me.student_id_url ?? "").isEmpty
+        if me.role == "admin" {
+            self.userRole = "admin"
+        } else if me.role == "mentor" {
+            self.userRole = "mentor"
+            self.mentorOnboarded = hasMentorDetails && hasStudentOnboarding
+        } else if hasStudentOnboarding {
             self.userRole = me.role
         } else {
             self.userRole = ""
@@ -362,12 +500,13 @@ final class BTDTStore: ObservableObject {
             self.mentorHostCountry = tc
         }
         if let uni = me.target_university, !uni.isEmpty {
-            self.universityUndecided = uni.hasPrefix("Undecided")
-            self.targetUniversity = uni
-            self.mentorUniversity = uni
+            let undecided = (uni == "Undecided" || uni.hasPrefix("Undecided"))
+            self.universityUndecided = undecided
+            self.targetUniversity = undecided ? "Undecided (\(self.targetCountry))" : uni
+            if !undecided { self.mentorUniversity = uni }
             self.studentOnboarded = true
-            if me.role == "mentor" { self.mentorOnboarded = true }
         }
+        if let stage = me.student_stage, !stage.isEmpty { self.studentStage = stage }
         if let deg = me.degree, !deg.isEmpty { self.mentorDegree = deg }
         if let bio = me.bio, !bio.isEmpty {
             self.mentorBio = bio
@@ -380,12 +519,39 @@ final class BTDTStore: ObservableObject {
         if let aura = me.aura { self.mentorAura = aura }
         if let eduV = me.edu_verified, eduV { self.mentorVerified = true }
         if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
+        if let aAsync = me.accept_async { self.acceptAsync = aAsync }
+        if let aCalls = me.accept_calls { self.acceptCalls = aCalls }
+        if let aPickup = me.accept_pickup { self.acceptPickup = aPickup }
+        if let days = me.available_days, !days.isEmpty { self.availableDays = Set(days) }
+        if let sStr = me.available_start, let d = Self.hhmmFormatter.date(from: sStr) { self.mentorStartTime = d }
+        if let eStr = me.available_end, let d = Self.hhmmFormatter.date(from: eStr) { self.mentorEndTime = d }
+        if let cal = me.calendar_connected { self.calendarConnected = cal }
     }
 
-    @MainActor
+    private func seenCountsMap() -> [String: Int] {
+        UserDefaults.standard.dictionary(forKey: "btdt_thread_seen_counts") as? [String: Int] ?? [:]
+    }
+
+    func markThreadRead(threadId: String?, messageCount: Int) {
+        if let idx = threads.firstIndex(where: { $0.remoteId == threadId }) {
+            threads[idx].unread = false
+        }
+        if let idx = mentorThreads.firstIndex(where: { $0.remoteId == threadId }) {
+            mentorThreads[idx].unread = false
+        }
+        guard let threadId else { return }
+        var map = seenCountsMap()
+        map[threadId] = messageCount
+        UserDefaults.standard.set(map, forKey: "btdt_thread_seen_counts")
+    }
+
     func loadFromSupabase() async {
-        guard SupabaseConfig.isConfigured else { return }
-        await SupabaseService.shared.refreshSessionIfNeeded()
+        guard SupabaseConfig.isConfigured else {
+            self.isProfileLoaded = true
+            return
+        }
+        defer { self.isProfileLoaded = true }
+        _ = await SupabaseService.shared.refreshSessionIfNeeded()
         if let me = try? await SupabaseService.shared.fetchMyProfile() {
             applyRemoteProfile(me)
         } else if SupabaseService.shared.currentRole == "admin" {
@@ -393,7 +559,9 @@ final class BTDTStore: ObservableObject {
         }
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
             self.peers = mentors.map { m in
-                Peer(
+                let days = (m.available_days ?? ["Mon", "Tue", "Wed", "Thu", "Fri"]).joined(separator: ", ")
+                return Peer(
+                    id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "peer:\(m.id)"),
                     remoteId: m.id,
                     name: m.full_name.isEmpty ? m.email : m.full_name,
                     degree: m.degree ?? "Mentor",
@@ -405,87 +573,120 @@ final class BTDTStore: ObservableObject {
                     bio: m.bio ?? "",
                     homeCountry: m.home_country,
                     targetCountry: m.target_country,
-                    targetUniversity: m.target_university
+                    targetUniversity: m.target_university,
+                    avatarUrl: m.avatar_url,
+                    acceptAsync: m.accept_async ?? true,
+                    acceptCalls: m.accept_calls ?? true,
+                    acceptPickup: m.accept_pickup ?? true,
+                    availableDaysLabel: days.isEmpty ? nil : days,
+                    availableStart: m.available_start,
+                    availableEnd: m.available_end,
+                    calendarConnected: m.calendar_connected ?? true
                 )
             }
         }
+        let uid = SupabaseService.shared.currentUserId
         let fetchedTasks = try? await SupabaseService.shared.fetchKitTasks()
         let mappedRemote = (fetchedTasks ?? []).map { t in
             KitTask(
-                id: UUID(uuidString: t.id) ?? UUID(),
+                id: UUID(uuidString: t.id) ?? Self.deterministicUUID(seed: "kit:\(t.id)"),
                 phase: KitPhase(rawValue: t.phase) ?? .preArrival,
                 title: t.title,
                 subtitle: t.subtitle ?? "",
-                updatedByMentor: "Synced from Supabase",
+                updatedByMentor: (t.mentor_id?.isEmpty == false) ? "Mentor task" : "Added by you",
                 mentorNote: t.mentor_note ?? "",
                 isDone: t.is_done,
-                decision: t.decision
+                decision: t.decision,
+                mentorId: t.mentor_id,
+                isCustom: true
             )
         }
         if fetchedTasks != nil || !self.homeCountry.isEmpty {
-            let localCustom = Self.loadCustomKitTasks()
-            self.kitTasks = Self.mergeKitTasks(existing: mappedRemote + localCustom, origin: homeCountry, destination: targetCountry)
+            let localCustom = Self.loadCustomKitTasks(for: uid)
+            self.kitTasks = Self.mergeKitTasks(existing: mappedRemote + localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
         }
         let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
         let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
-        let uid = SupabaseService.shared.currentUserId
         let neededIds = remoteThreads.flatMap { [$0.student_id, $0.mentor_id] }
             + remoteBookings.flatMap { [$0.student_id, $0.mentor_id] }
         let profileMap = (try? await SupabaseService.shared.fetchProfilesByIds(neededIds)) ?? [:]
+        let seenMap = seenCountsMap()
 
         var loaded: [ChatThread] = []
         for rt in remoteThreads {
             let peerId = rt.student_id == uid ? rt.mentor_id : rt.student_id
             let remotePeer = profileMap[peerId]
             let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
+                id: UUID(uuidString: peerId) ?? Self.deterministicUUID(seed: "peer:\(peerId)"),
                 remoteId: peerId,
                 name: remotePeer?.full_name.isEmpty == false ? remotePeer!.full_name : (remotePeer?.email ?? "Campus Peer"),
-                degree: remotePeer?.degree ?? "Student",
+                degree: remotePeer?.degree?.isEmpty == false ? remotePeer!.degree! : "Student",
                 year: remotePeer?.year ?? "",
                 languages: remotePeer?.languages ?? ["English"],
                 replyMinutes: remotePeer?.reply_minutes ?? 15,
                 aura: remotePeer?.aura ?? 90,
                 isOnline: remotePeer?.is_online ?? false,
-                bio: remotePeer?.bio ?? ""
+                bio: remotePeer?.bio ?? "",
+                homeCountry: remotePeer?.home_country,
+                targetCountry: remotePeer?.target_country,
+                targetUniversity: remotePeer?.target_university,
+                avatarUrl: remotePeer?.avatar_url
             )
+            let existingMsgs = self.threads.first(where: { $0.remoteId == rt.id })?.messages ?? []
             let msgs = (try? await SupabaseService.shared.fetchMessages(threadId: rt.id)) ?? []
             let mappedMsgs = msgs.map { m in
-                ChatMessage(
+                let existingLocal = existingMsgs.first(where: { $0.remoteId == m.id })
+                return ChatMessage(
+                    id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "msg:\(m.id)"),
                     remoteId: m.id,
                     text: m.text,
                     isFromMe: m.sender_id == uid,
-                    timestamp: "Live",
+                    timestamp: Self.formatMessageTimestamp(m.created_at),
+                    imageData: existingLocal?.imageData,
                     imageUrl: m.image_url,
                     pdfName: m.pdf_name,
                     pdfUrl: m.pdf_url
                 )
             }
-            loaded.append(ChatThread(remoteId: rt.id, peer: matchedPeer, messages: mappedMsgs, unread: false))
+            let lastSeen = seenMap[rt.id] ?? mappedMsgs.count
+            let isUnread = mappedMsgs.count > lastSeen && (mappedMsgs.last?.isFromMe == false)
+            loaded.append(ChatThread(
+                id: UUID(uuidString: rt.id) ?? Self.deterministicUUID(seed: "thread:\(rt.id)"),
+                remoteId: rt.id,
+                peer: matchedPeer,
+                messages: mappedMsgs,
+                unread: isUnread,
+                isMentorThread: (rt.mentor_id == uid)
+            ))
         }
         self.threads = loaded
-        self.mentorThreads = loaded
+        self.mentorThreads = loaded.filter { $0.isMentorThread }
 
-        self.sessions = remoteBookings.map { b in
-            let otherId = b.student_id == uid ? b.mentor_id : b.student_id
-            let otherProfile = profileMap[otherId]
-            let peerName = self.peers.first(where: { $0.remoteId == otherId })?.name
-                ?? (otherProfile?.full_name.isEmpty == false ? otherProfile!.full_name : (otherProfile?.email ?? "Peer"))
-            return SessionBooking(
-                remoteId: b.id,
-                peerName: peerName,
-                type: b.tier,
-                dateLabel: b.notes?.isEmpty == false ? b.notes! : "Scheduled",
-                status: b.status.capitalized
-            )
-        }
+        self.sessions = remoteBookings
+            .filter { $0.student_id == uid }
+            .map { b in
+                let otherProfile = profileMap[b.mentor_id]
+                let peerName = self.peers.first(where: { $0.remoteId == b.mentor_id })?.name
+                    ?? (otherProfile?.full_name.isEmpty == false ? otherProfile!.full_name : (otherProfile?.email ?? "Peer"))
+                return SessionBooking(
+                    id: UUID(uuidString: b.id) ?? Self.deterministicUUID(seed: "session:\(b.id)"),
+                    remoteId: b.id,
+                    mentorId: b.mentor_id,
+                    peerName: peerName,
+                    type: "\(b.tier) (€\(b.price_eur))",
+                    dateLabel: b.notes?.isEmpty == false ? b.notes! : "Scheduled",
+                    status: b.status.capitalized
+                )
+            }
         self.mentorRequests = remoteBookings
             .filter { $0.mentor_id == uid }
             .map { b in
                 let student = profileMap[b.student_id]
                 let sName = student?.full_name.isEmpty == false ? student!.full_name : (student?.email ?? "Student")
-                let sOrigin = student?.home_country?.isEmpty == false ? student!.home_country! : homeCountry
-                let sUni = student?.target_university?.isEmpty == false ? student!.target_university! : targetUniversity
+                let sOrigin = student?.home_country?.isEmpty == false ? student!.home_country! : "Origin not set"
+                let sUni = student?.target_university?.isEmpty == false ? student!.target_university! : "Undecided"
                 return MentorRequest(
+                    id: UUID(uuidString: b.id) ?? Self.deterministicUUID(seed: "req:\(b.id)"),
                     remoteId: b.id,
                     studentId: b.student_id,
                     studentName: sName,
@@ -511,17 +712,37 @@ final class BTDTStore: ObservableObject {
     func signOut() {
         isSignedIn = false
         isAdmin = false
+        isProfileLoaded = false
+        isInChatThread = false
+        safeProtocolAccepted = false
+        userName = ""
+        userEmail = ""
         userRole = ""
         accountStatus = "pending"
+        avatarUrl = nil
         studentOnboarded = false
         mentorOnboarded = false
         mentorVerified = false
         studentBio = ""
+        studentStage = "Applying"
+        homeCountry = "India"
+        targetCountry = "Germany"
+        targetUniversity = "TU Munich"
+        universityUndecided = false
+        mentorHomeCountry = "India"
+        mentorHostCountry = "Germany"
+        mentorUniversity = "TU Munich"
         mentorBio = ""
         mentorDegree = ""
         mentorEduEmail = ""
+        mentorLanguagesRaw = "English"
         mentorAura = 0
-        universityUndecided = false
+        acceptAsync = true
+        acceptCalls = true
+        acceptPickup = true
+        isMentorOnline = true
+        calendarConnected = true
+        availableDaysRaw = "Mon,Tue,Wed,Thu,Fri"
         selectedTab = 0
         mentorTab = 0
         peers = []
@@ -529,10 +750,17 @@ final class BTDTStore: ObservableObject {
         mentorThreads = []
         sessions = []
         mentorRequests = []
+        peerGroups = []
         myGroupMemberships = []
-        Task { @MainActor in
-            SupabaseService.shared.signOut()
-        }
+        mentorPhotoData = nil
+        studentPhotoData = nil
+        try? FileManager.default.removeItem(at: photoFileURL)
+        try? FileManager.default.removeItem(at: studentPhotoFileURL)
+        UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks")
+        UserDefaults.standard.removeObject(forKey: "btdt_registered_emails")
+        UserDefaults.standard.removeObject(forKey: "btdt_thread_seen_counts")
+        kitTasks = Self.defaultKitTasks(from: "India", to: "Germany", userId: "local")
+        SupabaseService.shared.signOut()
     }
 
     @Published var peerGroups: [RemotePeerGroup] = []
@@ -550,7 +778,11 @@ final class BTDTStore: ObservableObject {
     init() {
         mentorPhotoData = try? Data(contentsOf: photoFileURL)
         studentPhotoData = try? Data(contentsOf: studentPhotoFileURL)
-        kitTasks = Self.defaultKitTasks(from: UserDefaults.standard.string(forKey: "btdt_student_home") ?? "India", to: UserDefaults.standard.string(forKey: "btdt_student_target_country") ?? "Germany")
+        let uid = SupabaseService.shared.currentUserId ?? "local"
+        let origin = UserDefaults.standard.string(forKey: "btdt_student_home") ?? "India"
+        let destination = UserDefaults.standard.string(forKey: "btdt_student_target_country") ?? "Germany"
+        let custom = Self.loadCustomKitTasks(for: uid)
+        kitTasks = Self.mergeKitTasks(existing: custom, origin: origin, destination: destination, userId: uid)
         if isSignedIn {
             Task { await loadFromSupabase() }
         }
@@ -558,7 +790,38 @@ final class BTDTStore: ObservableObject {
 
     var completedKitCount: Int { kitTasks.filter(\.isDone).count }
 
-    func addMentorChecklistTask(phase: KitPhase, title: String, subtitle: String, note: String, recipientEmail: String = "") {
+    func saveCustomKitTasks(_ tasks: [KitTask], for uid: String? = nil) {
+        let customs = tasks.filter(\.isCustom)
+        let key = "btdt_custom_kit_tasks_\(uid ?? SupabaseService.shared.currentUserId ?? "local")"
+        if let data = try? JSONEncoder().encode(customs) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    func addStudentCustomTask(phase: KitPhase, title: String) async throws {
+        let uid = SupabaseService.shared.currentUserId
+        let newTask = KitTask(
+            phase: phase,
+            title: title,
+            subtitle: "Custom checklist item",
+            updatedByMentor: "Added by you · Just now",
+            mentorNote: "Shared with your matched mentor for review.",
+            isCustom: true
+        )
+        kitTasks.append(newTask)
+        saveCustomKitTasks(kitTasks, for: uid)
+        try await SupabaseService.shared.createKitTask(
+            id: newTask.id.uuidString.lowercased(),
+            phase: phase.rawValue,
+            title: title,
+            subtitle: newTask.subtitle,
+            mentorNote: newTask.mentorNote
+        )
+    }
+
+    func addMentorChecklistTask(phase: KitPhase, title: String, subtitle: String, note: String, recipientEmail: String = "") async throws {
+        let uid = SupabaseService.shared.currentUserId
+        let targetUid = UUID(uuidString: recipientEmail) != nil ? recipientEmail : nil
         let task = KitTask(
             phase: phase,
             title: title,
@@ -567,40 +830,38 @@ final class BTDTStore: ObservableObject {
             mentorNote: note,
             isDone: false,
             decision: "pending",
-            recipientEmail: recipientEmail
+            recipientEmail: recipientEmail,
+            mentorId: uid,
+            isCustom: true
         )
-        var saved = Self.loadCustomKitTasks()
-        saved.insert(task, at: 0)
-        if let data = try? JSONEncoder().encode(saved) {
-            UserDefaults.standard.set(data, forKey: "btdt_custom_kit_tasks")
+        // Only cache into local UserDefaults/store when the task belongs to the logged-in user
+        if targetUid == nil || targetUid == uid {
+            kitTasks.insert(task, at: 0)
+            saveCustomKitTasks(kitTasks, for: uid)
         }
-        let preserved = kitTasks.filter { $0.isDone || $0.updatedByMentor != "Not updated by mentor yet" }
-        kitTasks = Self.mergeKitTasks(existing: saved + preserved, origin: homeCountry, destination: targetCountry)
-        let targetUid = UUID(uuidString: recipientEmail) != nil ? recipientEmail : nil
-        Task {
-            try? await SupabaseService.shared.upsertKitTask(
-                id: task.id.uuidString.lowercased(),
-                phase: phase.rawValue,
-                title: title,
-                subtitle: subtitle,
-                mentorNote: note,
-                isDone: false,
-                targetUserId: targetUid,
-                mentorId: SupabaseService.shared.currentUserId
-            )
-        }
+        try await SupabaseService.shared.upsertKitTask(
+            id: task.id.uuidString.lowercased(),
+            phase: phase.rawValue,
+            title: title,
+            subtitle: subtitle,
+            mentorNote: note,
+            isDone: false,
+            targetUserId: targetUid,
+            mentorId: uid
+        )
     }
 
-    static func loadCustomKitTasks() -> [KitTask] {
-        guard let data = UserDefaults.standard.data(forKey: "btdt_custom_kit_tasks"),
-              let decoded = try? JSONDecoder().decode([KitTask].self, from: data) else {
+    static func loadCustomKitTasks(for uid: String? = nil) -> [KitTask] {
+        let scopedKey = "btdt_custom_kit_tasks_\(uid ?? "local")"
+        let data = UserDefaults.standard.data(forKey: scopedKey) ?? UserDefaults.standard.data(forKey: "btdt_custom_kit_tasks")
+        guard let data, let decoded = try? JSONDecoder().decode([KitTask].self, from: data) else {
             return []
         }
         return decoded
     }
 
-    static func mergeKitTasks(existing: [KitTask], origin: String, destination: String) -> [KitTask] {
-        let defaults = defaultKitTasks(from: origin, to: destination)
+    static func mergeKitTasks(existing: [KitTask], origin: String, destination: String, userId: String = "local") -> [KitTask] {
+        let defaults = defaultKitTasks(from: origin, to: destination, userId: userId)
         let defaultTitles = Set(defaults.map { $0.title.lowercased() })
         var byTitle: [String: KitTask] = [:]
         var extraTasks: [KitTask] = []
@@ -622,11 +883,15 @@ final class BTDTStore: ObservableObject {
         return extraTasks + mergedDefaults
     }
 
-    static func defaultKitTasks(from origin: String, to destination: String) -> [KitTask] {
+    static func defaultKitTasks(from origin: String, to destination: String, userId: String = "local") -> [KitTask] {
         let localBank: String
         let registration: String
         let insurance: String
         switch destination {
+        case "Germany":
+            localBank = "Blocked Account (Sperrkonto) & Girokonto"
+            registration = "Anmeldung City Address Registration"
+            insurance = "TK / AOK Public Student Health Insurance"
         case "Poland":
             localBank = "PKO BP / Millennium Bank Account"
             registration = "PESEL & City Address Registration (Meldunek)"
@@ -643,20 +908,36 @@ final class BTDTStore: ObservableObject {
             localBank = "ING / Bunq / ABN AMRO Account"
             registration = "BSN & Municipality Registration"
             insurance = "Dutch Student Health Insurance"
+        case "Switzerland":
+            localBank = "UBS / ZKB Student Bank Account"
+            registration = "Canton Residence Permit (Ausländerausweis)"
+            insurance = "Swisscare / KVG Insurance Exemption"
+        case "Canada":
+            localBank = "RBC / TD / Scotiabank Student Account"
+            registration = "Study Permit & SIN Registration"
+            insurance = "UHIP / Provincial Health Coverage"
+        case "Australia":
+            localBank = "Commonwealth / ANZ Student Account"
+            registration = "Tax File Number (TFN) & Campus Check-In"
+            insurance = "OSHC Overseas Student Health Cover"
         default:
             localBank = "Local Student Bank Account"
             registration = "City Hall / Residence Registration"
             insurance = "Public Student Health Insurance"
         }
 
+        func stable(_ key: String) -> UUID {
+            deterministicUUID(seed: "btdt-default:\(userId):\(destination):\(key)")
+        }
+
         return [
-            KitTask(phase: .preArrival, title: "Documents to Bring from \(origin)", subtitle: "Passport, offer letter, apostilled transcripts & visa docs", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will confirm exact originals & copies needed for \(destination).", isDone: false),
-            KitTask(phase: .essentials, title: "Essentials & Packing Shopping List", subtitle: "Universal adapter, weather-ready coat, basic meds, unlocked phone", updatedByMentor: "Not updated by mentor yet", mentorNote: "Tailored to \(destination) weather & your budget after your mentor talk.", isDone: false),
-            KitTask(phase: .dayOne, title: "eSIM & Local SIM Network", subtitle: "Best local carrier & student data plan in \(destination)", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will recommend the best SIM & plan for \(destination) after your talk.", isDone: false),
-            KitTask(phase: .dayOne, title: "Airport to Campus Transit", subtitle: "Best train/bus pass from airport to campus", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will share the cheapest transit pass for \(destination).", isDone: false),
-            KitTask(phase: .postArrival, title: insurance, subtitle: "Mandatory student coverage in \(destination)", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will guide you through \(destination) enrollment.", isDone: false),
-            KitTask(phase: .postArrival, title: registration, subtitle: "Local address & student permit setup", updatedByMentor: "Not updated by mentor yet", mentorNote: "Required within your first 14 days in \(destination).", isDone: false),
-            KitTask(phase: .postArrival, title: localBank, subtitle: "Opening your local student bank account", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will share which bank has zero student fees in \(destination).", isDone: false)
+            KitTask(id: stable("docs"), phase: .preArrival, title: "Documents to Bring from \(origin)", subtitle: "Passport, offer letter, apostilled transcripts & visa docs", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will confirm exact originals & copies needed for \(destination).", isDone: false),
+            KitTask(id: stable("essentials"), phase: .essentials, title: "Essentials & Packing Shopping List", subtitle: "Universal adapter, weather-ready coat, basic meds, unlocked phone", updatedByMentor: "Not updated by mentor yet", mentorNote: "Tailored to \(destination) weather & your budget after your mentor talk.", isDone: false),
+            KitTask(id: stable("sim"), phase: .dayOne, title: "eSIM & Local SIM Network", subtitle: "Best local carrier & student data plan in \(destination)", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will recommend the best SIM & plan for \(destination) after your talk.", isDone: false),
+            KitTask(id: stable("transit"), phase: .dayOne, title: "Airport to Campus Transit", subtitle: "Best train/bus pass from airport to campus", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will share the cheapest transit pass for \(destination).", isDone: false),
+            KitTask(id: stable("insurance"), phase: .postArrival, title: insurance, subtitle: "Mandatory student coverage in \(destination)", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will guide you through \(destination) enrollment.", isDone: false),
+            KitTask(id: stable("registration"), phase: .postArrival, title: registration, subtitle: "Local address & student permit setup", updatedByMentor: "Not updated by mentor yet", mentorNote: "Required within your first 14 days in \(destination).", isDone: false),
+            KitTask(id: stable("bank"), phase: .postArrival, title: localBank, subtitle: "Opening your local student bank account", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will share which bank has zero student fees in \(destination).", isDone: false)
         ]
     }
 }
