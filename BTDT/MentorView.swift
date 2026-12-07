@@ -19,6 +19,8 @@ struct MentorTopBar: ViewModifier {
                             store.isMentorOnline.toggle()
                             if !store.isMentorOnline { store.lastOnlineDate = Date() }
                         }
+                        let online = store.isMentorOnline
+                        Task { try? await SupabaseService.shared.saveProfileDetails(isOnline: online) }
                     } label: {
                         HStack(spacing: 5) {
                             Circle()
@@ -963,6 +965,7 @@ private struct MentorProfileTab: View {
                         Spacer()
                         Button(isEditingAbout ? "Save" : "Edit") {
                             withAnimation(.easeInOut(duration: 0.2)) {
+                                if isEditingAbout { store.syncMentorOnboardingToSupabase() }
                                 isEditingAbout.toggle()
                                 aboutFocused = isEditingAbout
                             }
@@ -1014,7 +1017,10 @@ private struct MentorProfileTab: View {
                         Text("Origin & Campus")
                         Spacer()
                         Button(isEditingOrigin ? "Save" : "Edit") {
-                            withAnimation(.easeInOut(duration: 0.2)) { isEditingOrigin.toggle() }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                if isEditingOrigin { store.syncMentorOnboardingToSupabase() }
+                                isEditingOrigin.toggle()
+                            }
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.crimzon)
@@ -1091,6 +1097,7 @@ private struct MentorProfileTab: View {
                                         addLanguage(languageSuggestions.first ?? languageInput)
                                     }
                                     isEditingLanguages = false
+                                    store.syncMentorOnboardingToSupabase()
                                 } else {
                                     isEditingLanguages = true
                                 }
@@ -1220,6 +1227,7 @@ private struct MentorProfileTab: View {
                                 .tint(.green)
                                 .onChange(of: store.isMentorOnline) { _, isOnline in
                                     if !isOnline { store.lastOnlineDate = Date() }
+                                    Task { try? await SupabaseService.shared.saveProfileDetails(isOnline: isOnline) }
                                 }
                             Toggle("Sync Apple Calendar", isOn: $store.calendarConnected)
                                 .tint(.crimzon)
