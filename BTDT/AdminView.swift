@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AdminView: View {
+    @EnvironmentObject var store: BTDTStore
     @StateObject private var supabase = SupabaseService.shared
     @State private var pendingProfiles: [RemoteProfile] = []
     @State private var allProfiles: [RemoteProfile] = []
@@ -159,6 +160,13 @@ struct AdminView: View {
             }
             .navigationTitle("Admin Console")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Sign Out", role: .destructive) {
+                        store.signOut()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await loadData() }

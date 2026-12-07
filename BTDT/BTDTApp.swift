@@ -13,6 +13,8 @@ struct BTDTApp: App {
                         AuthView()
                     } else if store.isAdmin || store.userRole == "admin" {
                         ContentView()
+                    } else if store.accountStatus == "rejected" {
+                        AccountRestrictedView()
                     } else if store.userRole.isEmpty {
                         RoleGateView()
                     } else if store.userRole == "mentor" && !store.mentorOnboarded {
@@ -51,6 +53,32 @@ struct BTDTApp: App {
                 }
             }
         }
+    }
+}
+
+struct AccountRestrictedView: View {
+    @EnvironmentObject var store: BTDTStore
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(.red)
+            Text("Account Not Approved")
+                .font(.title2.bold())
+            Text("Your BTDT account was not approved by an administrator. Contact support or sign in with another account.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
+            Button("Sign Out", role: .destructive) {
+                store.signOut()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.crimzon)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AltiqBackground())
     }
 }
 

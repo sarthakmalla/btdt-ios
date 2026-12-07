@@ -1173,6 +1173,7 @@ struct StudentOnboardingView: View {
 
                 if isEditingProfile {
                     Button("Sign Out", role: .destructive) {
+                        dismiss()
                         store.signOut()
                     }
                     .font(.subheadline.weight(.semibold))
