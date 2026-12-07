@@ -97,9 +97,17 @@ struct KitZoneDetailView: View {
                 ForEach($store.kitTasks.filter { $0.wrappedValue.phase == phase }) { $task in
                     Button {
                         task.isDone.toggle()
-                        let taskId = task.id.uuidString.lowercased()
-                        let done = task.isDone
-                        Task { try? await SupabaseService.shared.toggleKitTask(id: taskId, isDone: done) }
+                        let snapshot = task
+                        Task {
+                            try? await SupabaseService.shared.upsertKitTask(
+                                id: snapshot.id.uuidString.lowercased(),
+                                phase: snapshot.phase.rawValue,
+                                title: snapshot.title,
+                                subtitle: snapshot.subtitle,
+                                mentorNote: snapshot.mentorNote,
+                                isDone: snapshot.isDone
+                            )
+                        }
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
