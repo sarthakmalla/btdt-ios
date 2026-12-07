@@ -42,6 +42,24 @@ struct PeersView: View {
         }
     }
 
+    private func openChat(with peer: Peer) {
+        if !store.threads.contains(where: { $0.peer.name == peer.name }) {
+            store.threads.insert(
+                ChatThread(peer: peer, messages: [], unread: false),
+                at: 0
+            )
+        }
+        if let mentorId = peer.remoteId {
+            Task {
+                if let remote = try? await SupabaseService.shared.createOrGetThread(mentorId: mentorId),
+                   let idx = store.threads.firstIndex(where: { $0.peer.name == peer.name }) {
+                    store.threads[idx].remoteId = remote.id
+                }
+            }
+        }
+        store.selectedTab = 2
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
@@ -114,7 +132,7 @@ struct PeersView: View {
                                 .lineLimit(1)
 
                             HStack(spacing: 8) {
-                                Button("Message") { store.selectedTab = 2 }
+                                Button("Message") { openChat(with: peer) }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.mini)
                                 Button("Book Session") { bookingMentor = peer }
@@ -202,7 +220,7 @@ struct PeersView: View {
             .sheet(item: $selectedMentor) { mentor in
                 MentorDetailSheet(mentor: mentor, onMessage: {
                     selectedMentor = nil
-                    store.selectedTab = 2
+                    openChat(with: mentor)
                 }, onBook: {
                     selectedMentor = nil
                     bookingMentor = mentor
