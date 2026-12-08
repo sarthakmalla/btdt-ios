@@ -43,9 +43,8 @@ struct HomeView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 13) {
+        ScrollView {
+            VStack(spacing: 13) {
                     // Route & Move Hero Card (inspired by reference)
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -253,15 +252,12 @@ struct HomeView: View {
                     .background(Color.cardSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .padding(.horizontal)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
-            }
-            .refreshable {
-                await store.loadFromSupabase()
-            }
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+        }
+        .refreshable {
+            await store.loadFromSupabase()
         }
     }
 }

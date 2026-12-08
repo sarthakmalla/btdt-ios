@@ -109,9 +109,8 @@ struct PeersView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .font(.subheadline)
@@ -377,13 +376,11 @@ struct PeersView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 16)
-            }
-            .refreshable {
-                await store.loadFromSupabase()
-            }
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $activeSheet, onDismiss: {
+        }
+        .refreshable {
+            await store.loadFromSupabase()
+        }
+        .sheet(item: $activeSheet, onDismiss: {
                 if let next = pendingBookMentor {
                     pendingBookMentor = nil
                     activeSheet = .book(next)
@@ -476,9 +473,8 @@ struct PeersView: View {
                         .hideGlassBackground()
                     }
                 }
-                .presentationDetents([.medium])
-                .preferredColorScheme(.light)
-            }
+            .presentationDetents([.medium])
+            .preferredColorScheme(.light)
         }
     }
 }

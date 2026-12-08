@@ -9,9 +9,8 @@ struct SessionsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let cancelError {
+        List {
+            if let cancelError {
                     Section {
                         Text(cancelError)
                             .font(.caption.weight(.semibold))
@@ -71,13 +70,10 @@ struct SessionsView: View {
                             .foregroundStyle(Color.crimzon)
                     }
                 }
-            }
-            .refreshable {
-                await store.loadFromSupabase()
-            }
-            .scrollContentBackground(.hidden)
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
         }
+        .refreshable {
+            await store.loadFromSupabase()
+        }
+        .scrollContentBackground(.hidden)
     }
 }

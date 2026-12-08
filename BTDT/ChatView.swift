@@ -6,9 +6,8 @@ struct ChatView: View {
     @EnvironmentObject var store: BTDTStore
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
+        List {
+            Section {
                     if store.threads.isEmpty {
                         Text("No messages yet. Message a mentor from the Mentors tab.")
                             .font(.subheadline)
@@ -58,9 +57,6 @@ struct ChatView: View {
                 await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
-        }
     }
 }
 

@@ -17,9 +17,8 @@ struct KitView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
+        List {
+            Section {
                     HStack(spacing: 10) {
                         Image(systemName: "person.badge.shield.checkmark.fill")
                             .foregroundStyle(Color.crimzon)
@@ -71,14 +70,11 @@ struct KitView: View {
                         .padding(.vertical, 6)
                     }
                 }
-            }
-            .refreshable {
-                await store.loadFromSupabase()
-            }
-            .scrollContentBackground(.hidden)
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
         }
+        .refreshable {
+            await store.loadFromSupabase()
+        }
+        .scrollContentBackground(.hidden)
     }
 }
 

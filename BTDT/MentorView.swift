@@ -294,33 +294,40 @@ struct MentorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !store.isInChatThread {
-                VStack(spacing: 0) {
-                    MentorHeaderBar()
-                    TopTabStripView(
-                        items: tabs,
-                        selection: Binding(
-                            get: { store.mentorTab },
-                            set: { newVal in
-                                store.isInChatThread = false
-                                store.mentorTab = newVal
-                            }
-                        )
-                    )
-                }
-                .background(Color.cardSurface.ignoresSafeArea(edges: .top))
-            }
+        NavigationStack {
+            ZStack {
+                AltiqBackground()
 
-            Group {
-                switch store.mentorTab {
-                case 0: MentorMenteesTab()
-                case 1: MentorRequestsTab()
-                case 2: MentorEarningsTab()
-                default: MentorProfileTab()
+                Group {
+                    switch store.mentorTab {
+                    case 0: MentorMenteesTab()
+                    case 1: MentorRequestsTab()
+                    case 2: MentorEarningsTab()
+                    default: MentorProfileTab()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if !store.isInChatThread {
+                        VStack(spacing: 0) {
+                            MentorHeaderBar()
+                            TopTabStripView(
+                                items: tabs,
+                                selection: Binding(
+                                    get: { store.mentorTab },
+                                    set: { newVal in
+                                        store.isInChatThread = false
+                                        store.mentorTab = newVal
+                                    }
+                                )
+                            )
+                        }
+                        .padding(.bottom, 6)
+                        .modifier(BlendedTopHeaderBackdrop())
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .toolbar(.hidden, for: .navigationBar)
         }
         .tint(.crimzon)
         .preferredColorScheme(.light)
@@ -381,9 +388,8 @@ private struct MentorRequestsTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
                     if store.accountStatus == "pending" {
                         HStack(spacing: 8) {
                             Image(systemName: "clock.badge.exclamationmark")
@@ -575,15 +581,12 @@ private struct MentorRequestsTab: View {
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                 }
-                .padding(.horizontal)
-                .padding(.top, 6)
-                .padding(.bottom, 20)
-            }
-            .background(AltiqBackground())
-            .refreshable {
-                await store.loadFromSupabase()
-            }
-            .toolbar(.hidden, for: .navigationBar)
+            .padding(.horizontal)
+            .padding(.top, 6)
+            .padding(.bottom, 20)
+        }
+        .refreshable {
+            await store.loadFromSupabase()
         }
     }
 }
@@ -629,9 +632,8 @@ private struct MentorMenteesTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Mentee Checklist") {
+        List {
+            Section("Mentee Checklist") {
                     Button {
                         showChecklistSheet = true
                     } label: {
@@ -715,8 +717,6 @@ private struct MentorMenteesTab: View {
                 await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showChecklistSheet) {
                 NavigationStack {
                     Form {
@@ -802,7 +802,6 @@ private struct MentorMenteesTab: View {
                 }
                 .presentationDetents([.medium])
             }
-        }
     }
 }
 
@@ -853,9 +852,8 @@ private struct MentorEarningsTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
                     // Chic Minimal Payout Hero Card
                     Button {
                         showSessionsBreakdown = true
@@ -949,16 +947,14 @@ private struct MentorEarningsTab: View {
                         onToggle: { toggleService(\.acceptPickup) }
                     )
                 }
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .refreshable {
-                await store.loadFromSupabase()
-            }
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showSessionsBreakdown) {
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .refreshable {
+            await store.loadFromSupabase()
+        }
+        .sheet(isPresented: $showSessionsBreakdown) {
                 NavigationStack {
                     List {
                         Section("Confirmed Sessions (\(completedPayouts.count) Total)") {
@@ -997,7 +993,6 @@ private struct MentorEarningsTab: View {
                 }
                 .presentationDetents([.medium, .large])
             }
-        }
     }
 }
 
@@ -1115,9 +1110,8 @@ private struct MentorProfileTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if let profileSaveError {
+        Form {
+            if let profileSaveError {
                     Section {
                         Text(profileSaveError)
                             .font(.caption.weight(.semibold))
@@ -1478,8 +1472,6 @@ private struct MentorProfileTab: View {
                 await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAuraReviews) {
                 NavigationStack {
                     List {
@@ -1596,6 +1588,5 @@ private struct MentorProfileTab: View {
                 .presentationDetents([.large])
                 .preferredColorScheme(.light)
             }
-        }
     }
 }

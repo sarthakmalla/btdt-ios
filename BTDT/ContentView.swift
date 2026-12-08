@@ -41,18 +41,38 @@ struct TopTabStripView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 7)
                     .overlay(alignment: .bottom) {
-                        Rectangle()
+                        Capsule()
                             .fill(active ? Color.crimzon : Color.clear)
-                            .frame(height: 2.5)
+                            .frame(width: 24, height: 2.5)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .overlay(alignment: .bottom) {
-            Divider()
-        }
+        .padding(.bottom, 4)
+    }
+}
+
+struct BlendedTopHeaderBackdrop: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black.opacity(0.9), location: 0.72),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .ignoresSafeArea(edges: .top)
+            )
     }
 }
 
@@ -80,83 +100,90 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !store.isInChatThread {
-                VStack(spacing: 0) {
-                    // Row 1: Brand Logo + User Profile Pill
-                    HStack(spacing: 10) {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                store.selectedTab = 0
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                BTDTLogoMark(size: 20)
-                                Text("BTDT")
-                                    .font(.title3.bold())
-                                    .foregroundStyle(.primary)
-                            }
-                        }
-                        .buttonStyle(.plain)
+        NavigationStack {
+            ZStack {
+                AltiqBackground()
 
-                        Spacer()
-
-                        Button {
-                            showProfileSheet = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(store.userName.isEmpty ? "Student" : store.userName)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Text("\(store.homeCountry) → \(destinationLabel)")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(Color.crimzon)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.75)
-                                }
-                                PeerAvatarView(
-                                    name: store.userName.isEmpty ? "S" : store.userName,
-                                    avatarUrl: store.avatarUrl,
-                                    photoData: store.studentPhotoData,
-                                    size: 32
-                                )
-                                .overlay(Circle().stroke(Color.crimzon.opacity(0.4), lineWidth: 1))
-                            }
-                        }
-                        .buttonStyle(.plain)
+                Group {
+                    switch store.selectedTab {
+                    case 0: HomeView()
+                    case 1: PeersView()
+                    case 2: ChatView()
+                    case 3: KitView()
+                    case 5: AdminView()
+                    default: SessionsView()
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 6)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if !store.isInChatThread {
+                        VStack(spacing: 0) {
+                            // Row 1: Brand Logo + User Profile Pill
+                            HStack(spacing: 10) {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        store.selectedTab = 0
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        BTDTLogoMark(size: 20)
+                                        Text("BTDT")
+                                            .font(.title3.bold())
+                                            .foregroundStyle(.primary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
 
-                    // Row 2: Facebook-style Top Tab Bar directly below BTDT
-                    TopTabStripView(
-                        items: tabs,
-                        selection: Binding(
-                            get: { store.selectedTab },
-                            set: { newVal in
-                                store.isInChatThread = false
-                                store.selectedTab = newVal
+                                Spacer()
+
+                                Button {
+                                    showProfileSheet = true
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .trailing, spacing: 1) {
+                                            Text(store.userName.isEmpty ? "Student" : store.userName)
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text("\(store.homeCountry) → \(destinationLabel)")
+                                                .font(.system(size: 10, weight: .medium))
+                                                .foregroundStyle(Color.crimzon)
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.75)
+                                        }
+                                        PeerAvatarView(
+                                            name: store.userName.isEmpty ? "S" : store.userName,
+                                            avatarUrl: store.avatarUrl,
+                                            photoData: store.studentPhotoData,
+                                            size: 32
+                                        )
+                                        .overlay(Circle().stroke(Color.crimzon.opacity(0.4), lineWidth: 1))
+                                    }
+                                }
+                                .buttonStyle(.plain)
                             }
-                        )
-                    )
-                }
-                .background(Color.cardSurface.ignoresSafeArea(edges: .top))
-            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                            .padding(.bottom, 6)
 
-            Group {
-                switch store.selectedTab {
-                case 0: HomeView()
-                case 1: PeersView()
-                case 2: ChatView()
-                case 3: KitView()
-                case 5: AdminView()
-                default: SessionsView()
+                            // Row 2: Facebook-style Top Tab Bar directly below BTDT
+                            TopTabStripView(
+                                items: tabs,
+                                selection: Binding(
+                                    get: { store.selectedTab },
+                                    set: { newVal in
+                                        store.isInChatThread = false
+                                        store.selectedTab = newVal
+                                    }
+                                )
+                            )
+                        }
+                        .padding(.bottom, 6)
+                        .modifier(BlendedTopHeaderBackdrop())
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .toolbar(.hidden, for: .navigationBar)
         }
         .sheet(isPresented: $showProfileSheet) {
             NavigationStack {
