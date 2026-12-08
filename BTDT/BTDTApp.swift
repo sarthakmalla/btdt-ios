@@ -134,6 +134,16 @@ struct AltiqBackground: View {
                         .opacity(0.15)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.34),
+                            .init(color: .black, location: 0.62)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
             }
             .ignoresSafeArea()
 

@@ -82,8 +82,8 @@ struct ContentView: View {
 struct LiquidGlassCapsuleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(Color.cardSurface.opacity(0.96), in: Capsule())
+            .background(Color.cardSurface, in: Capsule())
             .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
-            .shadow(color: Color.black.opacity(0.10), radius: 14, y: 6)
+            .shadow(color: Color.black.opacity(0.12), radius: 14, y: 6)
     }
 }
