@@ -295,13 +295,8 @@ struct ChatThreadView: View {
                                     Text(msg.text)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
-                                        .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
                                         .foregroundStyle(msg.isFromMe ? .white : .primary)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                .stroke(msg.isFromMe ? Color.clear : Color.surfaceBorder, lineWidth: 0.8)
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .liquidGlassSurface(cornerRadius: 18, tint: msg.isFromMe ? Color.crimzon.opacity(0.92) : nil, interactive: false)
                                 }
                             }
                             if !msg.isFromMe { Spacer() }
@@ -402,9 +397,7 @@ struct ChatThreadView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Color.cardSurface)
-            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
-            .clipShape(Capsule())
+            .liquidGlassPill(interactive: true)
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
         }
