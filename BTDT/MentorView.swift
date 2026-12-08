@@ -376,18 +376,20 @@ private struct MentorRequestsTab: View {
                         .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                     }
                     MentorVerificationCard()
-                    // Liquid Glass Filter Bar
+                    // Crisp Filter Bar
                     HStack(spacing: 8) {
                         ForEach(filters, id: \.self) { item in
                             let active = filter == item
                             Button(item) {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { filter = item }
+                                withAnimation(.easeInOut(duration: 0.18)) { filter = item }
                             }
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
+                            .background(active ? Color.crimzon : Color.cardSurface)
                             .foregroundStyle(active ? .white : .secondary)
-                            .liquidGlassPill(tint: active ? Color.crimzon.opacity(0.9) : nil, interactive: true)
+                            .overlay(Capsule().stroke(active ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
+                            .clipShape(Capsule())
                         }
                         Spacer()
                     }

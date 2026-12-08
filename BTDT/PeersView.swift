@@ -112,8 +112,7 @@ struct PeersView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 if isSearchExpanded || !searchText.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -140,11 +139,16 @@ struct PeersView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .liquidGlassPill(interactive: true)
+                    .liquidGlassPill(interactive: false)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 6)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                Picker("Filter", selection: $filter) {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 12) {
+                        Picker("Filter", selection: $filter) {
                     ForEach(PeerFilter.allCases, id: \.self) { f in
                         Text(f.rawValue).tag(f)
                     }
@@ -382,6 +386,7 @@ struct PeersView: View {
             .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await store.loadFromSupabase()
+            }
             }
             .background(AltiqBackground())
             .navigationTitle("Mentors")
