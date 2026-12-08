@@ -63,6 +63,29 @@ struct AdminView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack {
+                        Text("Admin Console")
+                            .font(.headline)
+                        Spacer()
+                        Button {
+                            Task { await loadData() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.crimzon)
+                        }
+                        .buttonStyle(.borderless)
+                        Button("Sign Out", role: .destructive) {
+                            store.signOut()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .buttonStyle(.borderless)
+                        .padding(.leading, 8)
+                    }
+                }
+
                 if !SupabaseConfig.isConfigured {
                     Section {
                         Label("Supabase keys not configured yet. See docs/SERVER_SETUP.md.", systemImage: "exclamationmark.triangle.fill")
@@ -332,25 +355,7 @@ struct AdminView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Admin Console")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Sign Out", role: .destructive) {
-                        store.signOut()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
-                }
-                .hideGlassBackground()
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await loadData() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-                .hideGlassBackground()
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 await loadData()
             }

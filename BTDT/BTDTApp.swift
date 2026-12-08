@@ -136,57 +136,6 @@ extension ToolbarContent {
     }
 }
 
-struct LiquidGlassSurfaceModifier: ViewModifier {
-    var cornerRadius: CGFloat = 16
-    var tint: Color? = nil
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let strokeColor = tint != nil ? Color.crimzon.opacity(0.26) : Color.surfaceBorder
-        content
-            .background {
-                if tint != nil {
-                    LinearGradient(
-                        colors: [Color.crimzon.opacity(0.10), Color.crimzonDeep, Color.cardSurface],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                } else {
-                    Color.cardSurface
-                }
-            }
-            .overlay(shape.stroke(strokeColor, lineWidth: 0.75))
-            .clipShape(shape)
-    }
-}
-
-struct LiquidGlassPillModifier: ViewModifier {
-    var tint: Color? = nil
-    var interactive: Bool = true
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            let base = tint != nil ? Glass.regular.tint(tint) : Glass.regular.tint(Color.white.opacity(0.72))
-            content
-                .glassEffect(base.interactive(interactive), in: Capsule())
-        } else {
-            content
-                .background((tint ?? Color.cardSurface), in: Capsule())
-                .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
-        }
-    }
-}
-
-extension View {
-    func liquidGlassSurface(cornerRadius: CGFloat = 16, tint: Color? = nil, interactive: Bool = false) -> some View {
-        modifier(LiquidGlassSurfaceModifier(cornerRadius: cornerRadius, tint: tint))
-    }
-
-    func liquidGlassPill(tint: Color? = nil, interactive: Bool = true) -> some View {
-        modifier(LiquidGlassPillModifier(tint: tint, interactive: interactive))
-    }
-}
-
 struct AltiqBackground: View {
     var body: some View {
         ZStack {
@@ -222,7 +171,6 @@ struct AltiqBackground: View {
                         endPoint: .bottom
                     )
                 )
-                .drawingGroup()
             }
             .ignoresSafeArea()
 

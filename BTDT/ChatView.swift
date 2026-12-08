@@ -8,38 +8,49 @@ struct ChatView: View {
     var body: some View {
         NavigationStack {
             List {
-                if store.threads.isEmpty {
-                    Text("No messages yet. Message a mentor from the Mentors tab.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach($store.threads) { $thread in
-                    NavigationLink(destination: ChatThreadView(thread: $thread)) {
-                        HStack(spacing: 12) {
-                            PeerAvatarView(name: thread.peer.name, avatarUrl: thread.peer.avatarUrl, size: 44)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    HStack(spacing: 6) {
-                                        Text(thread.peer.name).font(.headline)
-                                        if thread.unread {
-                                            Circle()
-                                                .fill(Color.crimzon)
-                                                .frame(width: 8, height: 8)
+                Section {
+                    if store.threads.isEmpty {
+                        Text("No messages yet. Message a mentor from the Mentors tab.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                    }
+                    ForEach($store.threads) { $thread in
+                        NavigationLink(destination: ChatThreadView(thread: $thread)) {
+                            HStack(spacing: 12) {
+                                PeerAvatarView(name: thread.peer.name, avatarUrl: thread.peer.avatarUrl, size: 44)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack {
+                                        HStack(spacing: 6) {
+                                            Text(thread.peer.name).font(.headline)
+                                            if thread.unread {
+                                                Circle()
+                                                    .fill(Color.crimzon)
+                                                    .frame(width: 8, height: 8)
+                                            }
                                         }
+                                        Spacer()
+                                        Text(thread.messages.last?.timestamp ?? "")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
-                                    Spacer()
-                                    Text(thread.messages.last?.timestamp ?? "")
-                                        .font(.caption)
+                                    Text(thread.lastPreviewText)
+                                        .font(.subheadline)
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
-                                Text(thread.lastPreviewText)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
                             }
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    HStack {
+                        Text("Messages")
+                        Spacer()
+                        Label("Safe-Chat", systemImage: "shield.checkered")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.crimzon)
+                            .textCase(nil)
                     }
                 }
             }
@@ -48,20 +59,7 @@ struct ChatView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Messages")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
-                }
-                .hideGlassBackground()
-                ToolbarItem(placement: .topBarTrailing) {
-                    Label("Safe-Chat", systemImage: "shield.checkered")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.crimzon)
-                }
-                .hideGlassBackground()
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -295,8 +293,13 @@ struct ChatThreadView: View {
                                     Text(msg.text)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
+                                        .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
                                         .foregroundStyle(msg.isFromMe ? .white : .primary)
-                                        .liquidGlassSurface(cornerRadius: 18, tint: msg.isFromMe ? Color.crimzon.opacity(0.92) : nil, interactive: false)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .stroke(msg.isFromMe ? Color.clear : Color.surfaceBorder, lineWidth: 0.8)
+                                        )
+                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                                 }
                             }
                             if !msg.isFromMe { Spacer() }
@@ -397,7 +400,9 @@ struct ChatThreadView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .liquidGlassPill(interactive: false)
+            .background(Color.cardSurface)
+            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
+            .clipShape(Capsule())
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
         }

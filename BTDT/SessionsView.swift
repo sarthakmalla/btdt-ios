@@ -18,7 +18,7 @@ struct SessionsView: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section("Upcoming & Active") {
+                Section {
                     if store.sessions.isEmpty {
                         Text("No sessions booked yet.")
                             .font(.subheadline)
@@ -62,6 +62,14 @@ struct SessionsView: View {
                             .padding(.vertical, 4)
                         }
                     }
+                } header: {
+                    HStack {
+                        Text("Upcoming & Active")
+                        Spacer()
+                        Text("\(activeCount) Active")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                            .foregroundStyle(Color.crimzon)
+                    }
                 }
             }
             .refreshable {
@@ -69,20 +77,7 @@ struct SessionsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Sessions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
-                }
-                .hideGlassBackground()
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text("\(activeCount) Active")
-                        .font(.caption2.monospacedDigit().weight(.bold))
-                        .foregroundStyle(Color.crimzon)
-                }
-                .hideGlassBackground()
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

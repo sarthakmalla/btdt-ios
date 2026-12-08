@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject var store: BTDTStore
-    @State private var showProfileSheet = false
 
     private var destinationLabel: String {
         store.universityUndecided ? store.targetCountry : store.targetUniversity
@@ -47,75 +46,6 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 13) {
-                    // Compact Branded Top Bar with Profile Photo, Name & Route
-                    HStack(spacing: 10) {
-                        HStack(spacing: 8) {
-                            BTDTLogoMark(size: 20)
-                            Text("BTDT")
-                                .font(.title3.bold())
-                        }
-                        Spacer()
-                        Button {
-                            showProfileSheet = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(store.userName.isEmpty ? "Student" : store.userName)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Text("\(store.homeCountry) → \(destinationLabel)")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(Color.crimzon)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.75)
-                                }
-                                if let data = store.studentPhotoData, let uiImg = UIImage(data: data) {
-                                    Image(uiImage: uiImg)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 34, height: 34)
-                                        .clipShape(Circle())
-                                        .overlay(Circle().stroke(Color.crimzon.opacity(0.5), lineWidth: 1))
-                                } else if let urlStr = store.avatarUrl, let url = URL(string: urlStr) {
-                                    AsyncImage(url: url) { phase in
-                                        if let img = phase.image {
-                                            img.resizable().scaledToFill()
-                                        } else {
-                                            Circle().fill(Color.crimzon.opacity(0.22))
-                                        }
-                                    }
-                                    .frame(width: 34, height: 34)
-                                    .clipShape(Circle())
-                                    .overlay(Circle().stroke(Color.crimzon.opacity(0.5), lineWidth: 1))
-                                } else {
-                                    Circle()
-                                        .fill(Color.crimzon.opacity(0.22))
-                                        .frame(width: 34, height: 34)
-                                        .overlay(
-                                            Text(String((store.userName.isEmpty ? "S" : store.userName).prefix(1)).uppercased())
-                                                .font(.caption.bold())
-                                                .foregroundStyle(Color.crimzon)
-                                        )
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, 4)
-                    .sheet(isPresented: $showProfileSheet) {
-                        NavigationStack {
-                            StudentOnboardingView(isEditingProfile: true)
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        Button("Done") { showProfileSheet = false }
-                                            .foregroundStyle(Color.crimzon)
-                                    }
-                                    .hideGlassBackground()
-                                }
-                        }
-                    }
-
                     // Route & Move Hero Card (inspired by reference)
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -164,7 +94,9 @@ struct HomeView: View {
                             }
                         }
                         .padding(12)
-                        .liquidGlassSurface(cornerRadius: 12)
+                        .background(Color.cardSurface.opacity(0.75))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                         if !store.studentBio.isEmpty {
                             Text(store.studentBio)
@@ -199,7 +131,15 @@ struct HomeView: View {
                         }
                     }
                     .padding(16)
-                    .liquidGlassSurface(cornerRadius: 20, tint: Color.crimzonDeep.opacity(0.65))
+                    .background(
+                        LinearGradient(
+                            colors: [Color.crimzon.opacity(0.12), Color.crimzonDeep, Color.cardSurface],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.crimzon.opacity(0.28), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
                     // 1. Stage-Aware Next Milestone
                     VStack(alignment: .leading, spacing: 8) {
@@ -224,7 +164,7 @@ struct HomeView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(Color.crimzon.opacity(0.14))
+                                .background(Color.crimzon.opacity(0.2))
                                 .foregroundStyle(Color.crimzon)
                                 .clipShape(Capsule())
                         }
@@ -233,7 +173,8 @@ struct HomeView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .liquidGlassSurface(cornerRadius: 16)
+                    .background(Color.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     // 2. Recent Mentor Activity
                     VStack(alignment: .leading, spacing: 10) {
@@ -251,7 +192,8 @@ struct HomeView: View {
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(14)
-                                .liquidGlassSurface(cornerRadius: 14)
+                                .background(Color.cardSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         } else {
                             ForEach($store.threads.prefix(2)) { $thread in
                             NavigationLink(destination: ChatThreadView(thread: $thread)) {
@@ -274,7 +216,8 @@ struct HomeView: View {
                                     }
                                 }
                                 .padding(12)
-                                .liquidGlassSurface(cornerRadius: 14)
+                                .background(Color.cardSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             }
@@ -307,10 +250,12 @@ struct HomeView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .liquidGlassSurface(cornerRadius: 14)
+                    .background(Color.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 86)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
             }
             .refreshable {
                 await store.loadFromSupabase()
@@ -342,6 +287,8 @@ private struct QuickFactCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .liquidGlassSurface(cornerRadius: 12)
+        .background(Color.cardSurface)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
