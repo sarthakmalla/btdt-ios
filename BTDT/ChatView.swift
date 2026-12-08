@@ -17,10 +17,7 @@ struct ChatView: View {
                 ForEach($store.threads) { $thread in
                     NavigationLink(destination: ChatThreadView(thread: $thread)) {
                         HStack(spacing: 12) {
-                            Circle()
-                                .fill(Color.crimzon.opacity(0.2))
-                                .frame(width: 44, height: 44)
-                                .overlay(Text(String(thread.peer.name.prefix(1))).bold().foregroundStyle(Color.crimzon))
+                            PeerAvatarView(name: thread.peer.name, avatarUrl: thread.peer.avatarUrl, size: 44)
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
                                     HStack(spacing: 6) {
@@ -258,18 +255,23 @@ struct ChatThreadView: View {
                                     HStack(spacing: 8) {
                                         Image(systemName: "doc.fill")
                                             .font(.title3)
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(msg.isFromMe ? .white : Color.crimzon)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(pdf)
                                                 .font(.caption.weight(.semibold))
+                                                .foregroundStyle(msg.isFromMe ? .white : .primary)
                                                 .lineLimit(1)
                                             Text(msg.pdfUrl == nil ? "Uploading PDF..." : "PDF Document")
                                                 .font(.caption2)
-                                                .foregroundStyle(.white.opacity(0.7))
+                                                .foregroundStyle(msg.isFromMe ? .white.opacity(0.75) : .secondary)
                                         }
                                     }
                                     .padding(10)
                                     .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(msg.isFromMe ? Color.clear : Color.surfaceBorder, lineWidth: 0.8)
+                                    )
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .onTapGesture {
                                         guard let urlStr = msg.pdfUrl else {
@@ -292,7 +294,11 @@ struct ChatThreadView: View {
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
                                         .background(msg.isFromMe ? Color.crimzon : Color.cardSurface)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(msg.isFromMe ? .white : .primary)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .stroke(msg.isFromMe ? Color.clear : Color.surfaceBorder, lineWidth: 0.8)
+                                        )
                                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                                 }
                             }
@@ -349,7 +355,7 @@ struct ChatThreadView: View {
                     .focused($inputFocused)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(Color.white.opacity(0.08))
+                    .background(Color.black.opacity(0.05))
                     .clipShape(Capsule())
                     .contentShape(Capsule())
                     .onTapGesture { inputFocused = true }
@@ -395,6 +401,7 @@ struct ChatThreadView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(Color.cardSurface)
+            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
             .clipShape(Capsule())
             .padding(.horizontal, 16)
             .padding(.bottom, 10)

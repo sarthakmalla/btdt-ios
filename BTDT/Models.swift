@@ -168,15 +168,62 @@ enum UniversityCatalog {
         all.filter { $0.country == country }
     }
 
+    static func canonicalName(for raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        let lower = trimmed.lowercased()
+        let aliasMap: [String: String] = [
+            "uwr": "University of Wrocław",
+            "uni wroclaw": "University of Wrocław",
+            "university of wroclaw": "University of Wrocław",
+            "tum": "TU Munich",
+            "lmu": "LMU Munich",
+            "rwth": "RWTH Aachen",
+            "eth": "ETH Zürich",
+            "ethz": "ETH Zürich",
+            "eth zurich": "ETH Zürich",
+            "epfl": "EPFL Lausanne",
+            "oxf": "University of Oxford",
+            "cam": "University of Cambridge",
+            "imp": "Imperial College London",
+            "lse": "LSE London",
+            "edin": "University of Edinburgh",
+            "man": "University of Manchester",
+            "stan": "Stanford University",
+            "harv": "Harvard University",
+            "col": "Columbia University",
+            "cal": "UC Berkeley",
+            "prin": "Princeton University",
+            "yale": "Yale University",
+            "asu": "Arizona State University",
+            "uoft": "University of Toronto",
+            "mcg": "McGill University",
+            "ubc": "UBC Vancouver",
+            "melb": "University of Melbourne",
+            "tud": "TU Delft",
+            "uva": "University of Amsterdam",
+            "unibo": "University of Bologna",
+            "tcd": "Trinity College Dublin",
+            "uw": "University of Warsaw",
+            "kul": "KU Leuven"
+        ]
+        if let mapped = aliasMap[lower] { return mapped }
+        if let match = all.first(where: { $0.id.lowercased() == lower || $0.name.lowercased() == lower }) {
+            return match.name
+        }
+        return trimmed
+    }
+
     static func assetName(for universityName: String) -> String {
-        if let match = all.first(where: { $0.name == universityName }) {
+        let canonical = canonicalName(for: universityName)
+        if let match = all.first(where: { $0.name.caseInsensitiveCompare(canonical) == .orderedSame }) {
             return "uni_\(match.id)"
         }
         return "uni_tum"
     }
 
     static func crestCode(for universityName: String) -> String {
-        switch universityName {
+        switch canonicalName(for: universityName) {
         case "TU Munich": return "TUM"
         case "LMU Munich": return "LMU"
         case "RWTH Aachen": return "RWTH"
@@ -529,8 +576,9 @@ final class BTDTStore: ObservableObject {
         if let uni = me.target_university, !uni.isEmpty {
             let undecided = (uni == "Undecided" || uni.hasPrefix("Undecided"))
             self.universityUndecided = undecided
-            self.targetUniversity = undecided ? "Undecided (\(self.targetCountry))" : uni
-            if !undecided { self.mentorUniversity = uni }
+            let canonicalUni = UniversityCatalog.canonicalName(for: uni)
+            self.targetUniversity = undecided ? "Undecided (\(self.targetCountry))" : canonicalUni
+            if !undecided { self.mentorUniversity = canonicalUni }
             self.studentOnboarded = true
         }
         if let stage = me.student_stage, !stage.isEmpty { self.studentStage = stage }
@@ -686,8 +734,12 @@ final class BTDTStore: ObservableObject {
         }
         let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
         let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
+        let remoteMentorTasks = (self.userRole == "mentor" || self.isAdmin)
+            ? ((try? await SupabaseService.shared.fetchMentorAssignedTasks()) ?? [])
+            : []
         let neededIds = remoteThreads.flatMap { [$0.student_id, $0.mentor_id] }
             + remoteBookings.flatMap { [$0.student_id, $0.mentor_id] }
+            + remoteMentorTasks.map(\.user_id)
         let profileMap = (try? await SupabaseService.shared.fetchProfilesByIds(neededIds)) ?? [:]
         guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         let seenMap = seenCountsMap()
@@ -778,6 +830,23 @@ final class BTDTStore: ObservableObject {
                     status: b.status == "confirmed" ? "accepted" : b.status
                 )
             }
+        self.mentorAssignedTasks = remoteMentorTasks.map { t in
+            let student = profileMap[t.user_id]
+            let sName = (student?.full_name.isEmpty == false ? student?.full_name : nil) ?? student?.email ?? "Mentee"
+            return KitTask(
+                id: UUID(uuidString: t.id) ?? Self.deterministicUUID(seed: "mentor_kit:\(t.id)"),
+                phase: KitPhase(rawValue: t.phase) ?? .preArrival,
+                title: t.title,
+                subtitle: t.subtitle ?? "",
+                updatedByMentor: "Assigned to \(sName)",
+                mentorNote: t.mentor_note ?? "",
+                isDone: t.is_done,
+                decision: t.decision,
+                recipientEmail: sName,
+                mentorId: t.mentor_id,
+                isCustom: true
+            )
+        }
         if let groups = try? await SupabaseService.shared.fetchPeerGroups() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             self.peerGroups = groups
@@ -836,6 +905,7 @@ final class BTDTStore: ObservableObject {
         mentorThreads = []
         sessions = []
         mentorRequests = []
+        mentorAssignedTasks = []
         peerGroups = []
         myGroupMemberships = []
         mentorPhotoData = nil
@@ -862,6 +932,7 @@ final class BTDTStore: ObservableObject {
     @Published var mentorThreads: [ChatThread] = []
 
     @Published var kitTasks: [KitTask] = []
+    @Published var mentorAssignedTasks: [KitTask] = []
 
     @Published var sessions: [SessionBooking] = []
 
@@ -945,6 +1016,15 @@ final class BTDTStore: ObservableObject {
             targetUserId: targetUid,
             mentorId: uid
         )
+        if let targetUid, targetUid != uid {
+            let menteeName = mentorThreads.first(where: { $0.peer.remoteId == targetUid })?.peer.name
+                ?? mentorRequests.first(where: { $0.studentId == targetUid })?.studentName
+                ?? "Mentee"
+            var assigned = task
+            assigned.recipientEmail = menteeName
+            assigned.updatedByMentor = "Assigned to \(menteeName)"
+            mentorAssignedTasks.insert(assigned, at: 0)
+        }
     }
 
     static func loadCustomKitTasks(for uid: String? = nil) -> [KitTask] {

@@ -62,7 +62,7 @@ struct HomeView: View {
                                 VStack(alignment: .trailing, spacing: 1) {
                                     Text(store.userName.isEmpty ? "Student" : store.userName)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.primary)
                                         .lineLimit(1)
                                     Text("\(store.homeCountry) → \(destinationLabel)")
                                         .font(.system(size: 10, weight: .medium))
@@ -138,10 +138,10 @@ struct HomeView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("FROM")
                                     .font(.caption2.monospaced())
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.secondary)
                                 Text(store.homeCountry)
                                     .font(.subheadline.bold())
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.primary)
                             }
                             Spacer()
                             Image(systemName: "airplane")
@@ -151,25 +151,26 @@ struct HomeView: View {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("DESTINATION")
                                     .font(.caption2.monospaced())
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.secondary)
                                 Text(store.universityUndecided ? "Undecided" : store.targetUniversity)
                                     .font(.subheadline.bold())
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.primary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
                                 Text(store.targetCountry)
                                     .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.55))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(12)
-                        .background(Color.black.opacity(0.28))
+                        .background(Color.cardSurface.opacity(0.75))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                         if !store.studentBio.isEmpty {
                             Text(store.studentBio)
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
 
@@ -190,9 +191,9 @@ struct HomeView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
-                                    .background(Color.white.opacity(0.08))
-                                    .foregroundStyle(.white)
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.8))
+                                    .background(Color.cardSurface)
+                                    .foregroundStyle(.primary)
+                                    .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                                     .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
@@ -201,12 +202,12 @@ struct HomeView: View {
                     .padding(16)
                     .background(
                         LinearGradient(
-                            colors: [Color.crimzon.opacity(0.24), Color.crimzonDeep.opacity(0.48), Color.cardSurface],
+                            colors: [Color.crimzon.opacity(0.12), Color.crimzonDeep, Color.cardSurface],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.crimzon.opacity(0.32), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.crimzon.opacity(0.28), lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
                     // 1. Stage-Aware Next Milestone
@@ -218,7 +219,7 @@ struct HomeView: View {
                             Spacer()
                             Text(store.studentStage)
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(.secondary)
                         }
                         Text(nextMilestoneTitle)
                             .font(.subheadline.weight(.semibold))
@@ -266,15 +267,12 @@ struct HomeView: View {
                             ForEach($store.threads.prefix(2)) { $thread in
                             NavigationLink(destination: ChatThreadView(thread: $thread)) {
                                 HStack(spacing: 12) {
-                                    Circle()
-                                        .fill(Color.crimzon.opacity(0.2))
-                                        .frame(width: 38, height: 38)
-                                        .overlay(Text(String(thread.peer.name.prefix(1))).bold().foregroundStyle(Color.crimzon))
+                                    PeerAvatarView(name: thread.peer.name, avatarUrl: thread.peer.avatarUrl, size: 38)
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack {
                                             Text(thread.peer.name)
                                                 .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.white)
+                                                .foregroundStyle(.primary)
                                             Spacer()
                                             Text(thread.messages.last?.timestamp ?? "")
                                                 .font(.caption2)
@@ -348,14 +346,17 @@ private struct QuickFactCard: View {
                 .foregroundStyle(Color.crimzon)
             Text(value)
                 .font(.subheadline.bold())
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
             Text(label)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Color.cardSurface)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

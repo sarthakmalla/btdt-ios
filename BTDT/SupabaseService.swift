@@ -912,6 +912,15 @@ final class SupabaseService: ObservableObject {
         return try JSONDecoder().decode([RemoteKitTask].self, from: data)
     }
 
+    func fetchMentorAssignedTasks() async throws -> [RemoteKitTask] {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/kit_tasks?mentor_id=eq.\(uid)&order=created_at.desc") else {
+            return []
+        }
+        let data = try await perform(req)
+        return try JSONDecoder().decode([RemoteKitTask].self, from: data)
+    }
+
     func upsertKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String, isDone: Bool, targetUserId: String? = nil, mentorId: String? = nil) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         var payload: [String: Any] = [
@@ -925,7 +934,7 @@ final class SupabaseService: ObservableObject {
         ]
         if let mentorId { payload["mentor_id"] = mentorId }
         let body = try JSONSerialization.data(withJSONObject: payload)
-        guard var req = makeRequest(path: "/rest/v1/kit_tasks", method: "POST", body: body) else { return }
+        guard var req = makeRequest(path: "/rest/v1/kit_tasks?on_conflict=id", method: "POST", body: body) else { return }
         req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
         try await perform(req)
     }

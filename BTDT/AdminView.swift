@@ -324,7 +324,7 @@ struct AdminView: View {
                     }
                 }
                 .presentationDetents([.medium])
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
             }
             .refreshable {
                 await loadData()
