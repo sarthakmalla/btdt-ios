@@ -139,20 +139,24 @@ extension ToolbarContent {
 struct LiquidGlassSurfaceModifier: ViewModifier {
     var cornerRadius: CGFloat = 16
     var tint: Color? = nil
-    var interactive: Bool = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(iOS 26.0, *) {
-            let base = tint != nil ? Glass.regular.tint(tint) : Glass.regular.tint(Color.white.opacity(0.55))
-            content
-                .glassEffect(base.interactive(interactive), in: shape)
-                .overlay(shape.stroke(Color.surfaceBorder.opacity(0.65), lineWidth: 0.6))
-        } else {
-            content
-                .background((tint ?? Color.cardSurface).opacity(0.92), in: shape)
-                .overlay(shape.stroke(Color.surfaceBorder, lineWidth: 0.75))
-        }
+        let strokeColor = tint != nil ? Color.crimzon.opacity(0.26) : Color.surfaceBorder
+        content
+            .background {
+                if tint != nil {
+                    LinearGradient(
+                        colors: [Color.crimzon.opacity(0.10), Color.crimzonDeep, Color.cardSurface],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                } else {
+                    Color.cardSurface
+                }
+            }
+            .overlay(shape.stroke(strokeColor, lineWidth: 0.75))
+            .clipShape(shape)
     }
 }
 
@@ -162,12 +166,12 @@ struct LiquidGlassPillModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            let base = tint != nil ? Glass.regular.tint(tint) : Glass.regular.tint(Color.white.opacity(0.62))
+            let base = tint != nil ? Glass.regular.tint(tint) : Glass.regular.tint(Color.white.opacity(0.72))
             content
                 .glassEffect(base.interactive(interactive), in: Capsule())
         } else {
             content
-                .background((tint ?? Color.cardSurface).opacity(0.94), in: Capsule())
+                .background((tint ?? Color.cardSurface), in: Capsule())
                 .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
         }
     }
@@ -175,7 +179,7 @@ struct LiquidGlassPillModifier: ViewModifier {
 
 extension View {
     func liquidGlassSurface(cornerRadius: CGFloat = 16, tint: Color? = nil, interactive: Bool = false) -> some View {
-        modifier(LiquidGlassSurfaceModifier(cornerRadius: cornerRadius, tint: tint, interactive: interactive))
+        modifier(LiquidGlassSurfaceModifier(cornerRadius: cornerRadius, tint: tint))
     }
 
     func liquidGlassPill(tint: Color? = nil, interactive: Bool = true) -> some View {
@@ -218,6 +222,7 @@ struct AltiqBackground: View {
                         endPoint: .bottom
                     )
                 )
+                .drawingGroup()
             }
             .ignoresSafeArea()
 

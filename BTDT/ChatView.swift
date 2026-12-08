@@ -397,7 +397,7 @@ struct ChatThreadView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .liquidGlassPill(interactive: true)
+            .liquidGlassPill(interactive: false)
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
         }

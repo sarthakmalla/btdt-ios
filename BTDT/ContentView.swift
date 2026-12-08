@@ -64,14 +64,10 @@ struct FloatingGlassTabDock: View {
     @ViewBuilder
     private var dockBody: some View {
         if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 4) {
-                tabRow
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 5)
-                    .glassEffect(.regular.tint(Color.white.opacity(0.65)).interactive(), in: Capsule())
-                    .overlay(Capsule().stroke(Color.surfaceBorder.opacity(0.7), lineWidth: 0.6))
-                    .shadow(color: Color.black.opacity(0.10), radius: 14, y: 6)
-            }
+            tabRow
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .glassEffect(.regular.tint(Color.white.opacity(0.75)), in: Capsule())
         } else {
             tabRow
                 .padding(.horizontal, 6)
@@ -125,9 +121,7 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
-                .glassEffect(.regular.tint(Color.white.opacity(0.65)).interactive(), in: Capsule())
-                .overlay(Capsule().stroke(Color.surfaceBorder.opacity(0.7), lineWidth: 0.6))
-                .shadow(color: Color.black.opacity(0.10), radius: 14, y: 6)
+                .glassEffect(.regular.tint(Color.white.opacity(0.75)), in: Capsule())
         } else {
             content
                 .background(Color.cardSurface, in: Capsule())

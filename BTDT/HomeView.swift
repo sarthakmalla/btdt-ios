@@ -179,8 +179,9 @@ struct HomeView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
+                                    .background(Color.crimzon)
                                     .foregroundStyle(.white)
-                                    .liquidGlassPill(tint: Color.crimzon.opacity(0.92), interactive: true)
+                                    .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
 
@@ -189,8 +190,10 @@ struct HomeView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
+                                    .background(Color.cardSurface)
                                     .foregroundStyle(.primary)
-                                    .liquidGlassPill(interactive: true)
+                                    .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
+                                    .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
@@ -221,8 +224,9 @@ struct HomeView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
+                                .background(Color.crimzon.opacity(0.14))
                                 .foregroundStyle(Color.crimzon)
-                                .liquidGlassPill(tint: Color.crimzon.opacity(0.14), interactive: true)
+                                .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 2)
