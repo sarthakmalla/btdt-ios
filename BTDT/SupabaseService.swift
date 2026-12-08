@@ -238,7 +238,7 @@ final class SupabaseService: ObservableObject {
 
     func makeRequest(path: String, method: String = "GET", body: Data? = nil, contentType: String = "application/json", useAuthHeader: Bool = true) -> URLRequest? {
         guard let url = URL(string: "\(SupabaseConfig.url)\(path)") else { return nil }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = method
         req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
         if useAuthHeader, let token = accessToken, !token.isEmpty {

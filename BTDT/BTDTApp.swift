@@ -5,6 +5,16 @@ struct BTDTApp: App {
     @StateObject private var store = BTDTStore()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
+    @State private var splashMinElapsed = false
+
+    private func dismissSplashIfReady() {
+        guard showSplash, splashMinElapsed else { return }
+        if !store.isSignedIn || store.isProfileLoaded {
+            withAnimation(.easeOut(duration: 0.4)) {
+                showSplash = false
+            }
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -42,9 +52,11 @@ struct BTDTApp: App {
                 .opacity(showSplash ? 0 : 1)
 
                 if showSplash {
-                    SplashView {
-                        withAnimation(.easeOut(duration: 0.4)) {
-                            showSplash = false
+                    SplashView(isLoading: splashMinElapsed && store.isSignedIn && !store.isProfileLoaded) {
+                        if !store.isSignedIn || store.isProfileLoaded {
+                            withAnimation(.easeOut(duration: 0.4)) {
+                                showSplash = false
+                            }
                         }
                     }
                     .transition(.opacity)
@@ -52,17 +64,21 @@ struct BTDTApp: App {
             }
             .preferredColorScheme(.light)
             .tint(Color.crimzon)
-            .onAppear {
-                if store.isSignedIn {
-                    showSplash = false
+            .task {
+                guard showSplash else { return }
+                try? await Task.sleep(for: .seconds(2.0))
+                guard !Task.isCancelled else { return }
+                splashMinElapsed = true
+                dismissSplashIfReady()
+            }
+            .onChange(of: store.isProfileLoaded) { _, loaded in
+                if loaded {
+                    dismissSplashIfReady()
                 }
             }
-            .task {
-                guard !store.isSignedIn, showSplash else { return }
-                try? await Task.sleep(for: .seconds(2.5))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.4)) {
-                    showSplash = false
+            .onChange(of: store.isSignedIn) { _, signedIn in
+                if !signedIn {
+                    dismissSplashIfReady()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -231,6 +247,7 @@ struct BTDTLogoMark: View {
 }
 
 struct SplashView: View {
+    var isLoading: Bool = false
     let onDismiss: () -> Void
 
     var body: some View {
@@ -267,6 +284,17 @@ struct SplashView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
+
+                if isLoading {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .tint(Color.crimzon)
+                        Text("Loading your workspace...")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 10)
+                }
             }
         }
         .onTapGesture(perform: onDismiss)
