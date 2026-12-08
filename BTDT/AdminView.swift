@@ -61,9 +61,8 @@ struct AdminView: View {
     @State private var createGroupError: String? = nil
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
+        List {
+            Section {
                     HStack {
                         Text("Admin Console")
                             .font(.headline)
@@ -350,15 +349,12 @@ struct AdminView: View {
                 .presentationDetents([.medium])
                 .preferredColorScheme(.light)
             }
-            .refreshable {
-                await loadData()
-            }
-            .scrollContentBackground(.hidden)
-            .background(AltiqBackground())
-            .toolbar(.hidden, for: .navigationBar)
-            .task {
-                await loadData()
-            }
+        .refreshable {
+            await loadData()
+        }
+        .scrollContentBackground(.hidden)
+        .task {
+            await loadData()
         }
     }
 
