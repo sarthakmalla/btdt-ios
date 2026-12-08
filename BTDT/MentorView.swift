@@ -262,22 +262,25 @@ struct MentorVerificationCard: View {
             }
         }
         .padding(14)
-        .liquidGlassSurface(cornerRadius: 14)
+        .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.surfaceBorder, lineWidth: 0.8))
     }
 }
 
 struct MentorView: View {
     @EnvironmentObject var store: BTDTStore
 
-    private let tabs: [(id: Int, title: String, icon: String)] = [
-        (0, "Chat", "bubble.left.and.bubble.right.fill"),
-        (1, "Requests", "tray.full.fill"),
-        (2, "Earnings", "eurosign.circle.fill"),
-        (3, "Profile", "person.crop.circle.fill")
-    ]
+    private var tabs: [DockTabItem] {
+        [
+            DockTabItem(id: 0, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
+            DockTabItem(id: 1, title: "Requests", icon: "tray.full.fill"),
+            DockTabItem(id: 2, title: "Earnings", icon: "eurosign.circle.fill"),
+            DockTabItem(id: 3, title: "Profile", icon: "person.crop.circle.fill")
+        ]
+    }
 
     var body: some View {
-        Group {
+        ZStack {
             switch store.mentorTab {
             case 0: MentorMenteesTab()
             case 1: MentorRequestsTab()
@@ -285,19 +288,18 @@ struct MentorView: View {
             default: MentorProfileTab()
             }
         }
+        .id(store.mentorTab)
+        .transition(.opacity.combined(with: .scale(scale: 0.985)))
+        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: store.mentorTab)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isInChatThread {
-                FloatingGlassTabDock(
-                    tabs: tabs,
-                    selectedTab: store.mentorTab,
-                    unreadTabId: store.mentorThreads.contains(where: \.unread) ? 0 : nil
-                ) { tabId in
+                FloatingDockBar(tabs: tabs, selectedTab: $store.mentorTab) {
                     store.isInChatThread = false
-                    store.mentorTab = tabId
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 2)
+                .background(Color.clear)
             }
         }
         .ignoresSafeArea(.keyboard)
@@ -376,7 +378,7 @@ private struct MentorRequestsTab: View {
                         .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                     }
                     MentorVerificationCard()
-                    // Crisp Filter Bar
+                    // Minimal Altiq Filter Bar
                     HStack(spacing: 8) {
                         ForEach(filters, id: \.self) { item in
                             let active = filter == item
@@ -546,12 +548,17 @@ private struct MentorRequestsTab: View {
                             }
                         }
                         .padding(16)
-                        .liquidGlassSurface(cornerRadius: 20)
+                        .background(Color.cardSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(Color.surfaceBorder, lineWidth: 0.75)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                 }
                 .padding(.horizontal)
                 .padding(.top, 6)
-                .padding(.bottom, 86)
+                .padding(.bottom, 20)
             }
             .background(AltiqBackground())
             .refreshable {
@@ -863,7 +870,18 @@ private struct MentorEarningsTab: View {
                             }
                         }
                         .padding(18)
-                        .liquidGlassSurface(cornerRadius: 20, tint: Color.crimzonDeep.opacity(0.65), interactive: true)
+                        .background(
+                            LinearGradient(
+                                colors: [Color.crimzon.opacity(0.12), Color.crimzonDeep, Color.cardSurface],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(Color.crimzon.opacity(0.28), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                     .buttonStyle(.plain)
 
@@ -918,7 +936,7 @@ private struct MentorEarningsTab: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
-                .padding(.bottom, 86)
+                .padding(.bottom, 24)
             }
             .refreshable {
                 await store.loadFromSupabase()
@@ -1012,7 +1030,12 @@ private struct ServiceToggleCard: View {
                     .foregroundStyle(isOn ? Color.crimzon : .black.opacity(0.22))
             }
             .padding(14)
-            .liquidGlassSurface(cornerRadius: 16, interactive: true)
+            .background(Color.cardSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(isOn ? Color.crimzon.opacity(0.35) : Color.surfaceBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

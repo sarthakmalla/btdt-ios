@@ -1,95 +1,34 @@
 import SwiftUI
 
-struct ContentView: View {
-    @EnvironmentObject var store: BTDTStore
-    @StateObject private var supabase = SupabaseService.shared
-
-    private var tabs: [(id: Int, title: String, icon: String)] {
-        var base: [(id: Int, title: String, icon: String)] = [
-            (0, "Home", "house.fill"),
-            (1, "Mentors", "person.2.fill"),
-            (2, "Chat", "bubble.left.and.bubble.right.fill"),
-            (3, "Kit", "briefcase.fill"),
-            (4, "Sessions", "calendar")
-        ]
-        if store.isAdmin || store.userRole == "admin" || supabase.currentRole == "admin" {
-            base.append((5, "Admin", "shield.lefthalf.filled"))
-        }
-        return base
-    }
-
-    var body: some View {
-        Group {
-            switch store.selectedTab {
-            case 0: HomeView()
-            case 1: PeersView()
-            case 2: ChatView()
-            case 3: KitView()
-            case 5: AdminView()
-            default: SessionsView()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !store.isInChatThread {
-                FloatingGlassTabDock(
-                    tabs: tabs,
-                    selectedTab: store.selectedTab,
-                    unreadTabId: store.threads.contains(where: \.unread) ? 2 : nil
-                ) { tabId in
-                    store.isInChatThread = false
-                    store.selectedTab = tabId
-                }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 6)
-            }
-        }
-        .ignoresSafeArea(.keyboard)
-        .tint(.crimzon)
-        .preferredColorScheme(.light)
-    }
+struct DockTabItem: Identifiable {
+    let id: Int
+    let title: String
+    let icon: String
+    var showBadge: Bool = false
 }
 
-struct FloatingGlassTabDock: View {
-    let tabs: [(id: Int, title: String, icon: String)]
-    let selectedTab: Int
-    var unreadTabId: Int? = nil
-    let onSelect: (Int) -> Void
-    @Namespace private var tabGlassNS
+struct FloatingDockBar: View {
+    let tabs: [DockTabItem]
+    @Binding var selectedTab: Int
+    var onSelect: (() -> Void)? = nil
+    @Namespace private var pillNamespace
 
     var body: some View {
-        dockBody
-    }
-
-    @ViewBuilder
-    private var dockBody: some View {
-        if #available(iOS 26.0, *) {
-            tabRow
-                .padding(.horizontal, 6)
-                .padding(.vertical, 5)
-                .glassEffect(.regular.tint(Color.white.opacity(0.75)), in: Capsule())
-        } else {
-            tabRow
-                .padding(.horizontal, 6)
-                .padding(.vertical, 5)
-                .modifier(LiquidGlassCapsuleModifier())
-        }
-    }
-
-    private var tabRow: some View {
         HStack(spacing: 4) {
-            ForEach(tabs, id: \.id) { tab in
+            ForEach(tabs) { tab in
                 let active = selectedTab == tab.id
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                        onSelect(tab.id)
+                    onSelect?()
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                        selectedTab = tab.id
                     }
                 } label: {
                     VStack(spacing: 3) {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 16, weight: active ? .semibold : .regular))
-                            if unreadTabId == tab.id {
+                                .scaleEffect(active ? 1.06 : 1.0)
+                            if tab.showBadge {
                                 Circle()
                                     .fill(Color.crimzon)
                                     .frame(width: 7, height: 7)
@@ -100,33 +39,81 @@ struct FloatingGlassTabDock: View {
                             .font(.system(size: 10, weight: active ? .semibold : .medium))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 7)
                     .contentShape(Capsule())
                     .foregroundStyle(active ? Color.crimzon : Color.secondary)
                     .background {
                         if active {
                             Capsule()
                                 .fill(Color.crimzon.opacity(0.14))
-                                .matchedGeometryEffect(id: "active_tab_pill", in: tabGlassNS)
+                                .matchedGeometryEffect(id: "active_dock_pill", in: pillNamespace)
                         }
                     }
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .modifier(LiquidGlassCapsuleModifier())
+        .sensoryFeedback(.selection, trigger: selectedTab)
+    }
+}
+
+struct ContentView: View {
+    @EnvironmentObject var store: BTDTStore
+    @StateObject private var supabase = SupabaseService.shared
+
+    private var tabs: [DockTabItem] {
+        var base: [DockTabItem] = [
+            DockTabItem(id: 0, title: "Home", icon: "house.fill"),
+            DockTabItem(id: 1, title: "Mentors", icon: "person.2.fill"),
+            DockTabItem(id: 2, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.threads.contains(where: \.unread)),
+            DockTabItem(id: 3, title: "Kit", icon: "briefcase.fill"),
+            DockTabItem(id: 4, title: "Sessions", icon: "calendar")
+        ]
+        if store.isAdmin || store.userRole == "admin" || supabase.currentRole == "admin" {
+            base.append(DockTabItem(id: 5, title: "Admin", icon: "shield.lefthalf.filled"))
+        }
+        return base
+    }
+
+    var body: some View {
+        ZStack {
+            switch store.selectedTab {
+            case 0: HomeView()
+            case 1: PeersView()
+            case 2: ChatView()
+            case 3: KitView()
+            case 5: AdminView()
+            default: SessionsView()
+            }
+        }
+        .id(store.selectedTab)
+        .transition(.opacity.combined(with: .scale(scale: 0.985)))
+        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: store.selectedTab)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !store.isInChatThread {
+                FloatingDockBar(tabs: tabs, selectedTab: $store.selectedTab) {
+                    store.isInChatThread = false
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+                .background(Color.clear)
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+        .tint(.crimzon)
+        .preferredColorScheme(.light)
     }
 }
 
 struct LiquidGlassCapsuleModifier: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(Color.white.opacity(0.75)), in: Capsule())
-        } else {
-            content
-                .background(Color.cardSurface, in: Capsule())
-                .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
-                .shadow(color: Color.black.opacity(0.12), radius: 14, y: 6)
-        }
+        content
+            .background(Color.cardSurface, in: Capsule())
+            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
+            .shadow(color: Color.black.opacity(0.12), radius: 14, y: 6)
     }
 }
