@@ -4,13 +4,17 @@ Native SwiftUI iOS app connecting incoming international students with verified 
 
 ## Screenshots
 
-| Log In | Onboarding | Home | Mentors |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/login-iphone.png" alt="BTDT Log In screen" width="200" /> | <img src="docs/screenshots/onboarding-iphone.png" alt="BTDT Onboarding screen" width="200" /> | <img src="docs/screenshots/home-iphone.png" alt="BTDT Home screen" width="200" /> | <img src="docs/screenshots/mentors-iphone.png" alt="BTDT Mentors screen" width="200" /> |
+| Splash | Log In | Home | Mentors | Relocation Kit |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/splash-iphone.png" alt="BTDT Splash screen" width="175" /> | <img src="docs/screenshots/login-iphone.png" alt="BTDT Log In screen" width="175" /> | <img src="docs/screenshots/home-iphone.png" alt="BTDT Home screen" width="175" /> | <img src="docs/screenshots/mentors-iphone.png" alt="BTDT Mentors screen" width="175" /> | <img src="docs/screenshots/kit-iphone.png" alt="BTDT Relocation Kit screen" width="175" /> |
 
 ## Key Features
-- **Authentication & Role-Based Onboarding:** Email/password sign-up and log-in with password strength checks, Sign in with Apple & Google flows, `.edu` mentor verification, and student route onboarding across 30 universities in 11 countries with `@AppStorage` persistence and custom avatar uploads.
-- **Route-Matched Mentors & Booking:** Connects students with seniors from their home country at their target campus, displaying Aura scores, live online status, and reply times, with search/Top Aura filters and 1-tap booking across 3 tiers (*Async Q&A (€15)*, *1-on-1 Video Call (€25)*, *Airport Concierge (€80)*).
+- **Authentication & Role-Based Onboarding:** Email/password sign-up and log-in with password strength checks, Sign in with Apple & Google OAuth (PKCE), `.edu` mentor verification + Student ID upload, and student route onboarding across 30 universities in 11 countries.
+- **Route-Matched Mentors & Booking:** Connects students with seniors from their home country at their target campus, displaying Aura scores, live online status, reply times, campus peer groups, and availability-aware 1-tap booking (*Async Q&A (€15)*, *1-on-1 Video Call (€25)*, *Airport Concierge (€80)*).
 - **Protected Safe-Chat:** Student–mentor messaging supporting photo and PDF document attachments while automatically blocking phone numbers, email addresses, and off-platform contact links.
-- **4-Phase Relocation Kit:** Country-specific checklists (*Pre-Arrival & Applying*, *Essentials & Packing*, *Post-Landing Setup*, *Post-Arrival Essentials*) enriched with mentor notes and custom checklist items.
-- **Mentor Studio:** Dedicated workspace with Mentee Chat, Request Inbox, Earnings & Verified Sessions breakdown, per-mentee custom checklist builder, and persistent online/calendar availability settings.
+- **4-Phase Relocation Kit:** Country-specific checklists (*Pre-Arrival & Applying*, *Essentials & Packing*, *Post-Landing Setup*, *Post-Arrival Essentials*) synchronized between students and matched mentors.
+- **Mentor Studio & Admin Console:** Dedicated mentor workspace (Mentee Chat, Request Inbox, Earnings & Verified Sessions, custom mentee checklist push, and availability controls) alongside Admin approval & peer-group management.
+
+## Backend Setup & Seed Data
+1. Run [`docs/supabase_schema.sql`](docs/supabase_schema.sql) in the Supabase SQL Editor to create tables, triggers, RLS policies, and storage buckets.
+2. Optionally run [`docs/seed_test_data.sql`](docs/seed_test_data.sql) to populate sample mentors, mentees, peer groups, bookings, chat threads, and checklist tasks for testing.
