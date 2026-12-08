@@ -54,11 +54,13 @@ struct ChatView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
                 }
+                .hideGlassBackground()
                 ToolbarItem(placement: .topBarTrailing) {
                     Label("Safe-Chat", systemImage: "shield.checkered")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.crimzon)
                 }
+                .hideGlassBackground()
             }
         }
     }
@@ -418,6 +420,7 @@ struct ChatThreadView: View {
                         .foregroundStyle(Color.crimzon)
                 }
             }
+            .hideGlassBackground()
         }
         .onAppear {
             store.isInChatThread = true

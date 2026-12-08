@@ -321,6 +321,7 @@ struct AdminView: View {
                             }
                             .foregroundStyle(Color.crimzon)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.medium])
@@ -340,6 +341,7 @@ struct AdminView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.red)
                 }
+                .hideGlassBackground()
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await loadData() }
@@ -347,6 +349,7 @@ struct AdminView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
+                .hideGlassBackground()
             }
             .task {
                 await loadData()

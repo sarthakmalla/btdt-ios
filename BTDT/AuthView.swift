@@ -622,6 +622,7 @@ struct AuthView: View {
                         Button("Done") { showForgotPassword = false }
                             .foregroundStyle(Color.crimzon)
                     }
+                    .hideGlassBackground()
                 }
             }
             .presentationDetents([.medium])
