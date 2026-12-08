@@ -364,6 +364,7 @@ struct PeersView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
                 }
+                .hideGlassBackground()
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 4) {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
@@ -372,6 +373,7 @@ struct PeersView: View {
                             .foregroundStyle(.green)
                     }
                 }
+                .hideGlassBackground()
             }
             .sheet(item: $activeSheet, onDismiss: {
                 if let next = pendingBookMentor {
@@ -463,6 +465,7 @@ struct PeersView: View {
                             Button("Done") { selectedGroup = nil }
                                 .foregroundStyle(Color.crimzon)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.medium])
@@ -568,6 +571,7 @@ private struct MentorDetailSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }.foregroundStyle(Color.crimzon)
                 }
+                .hideGlassBackground()
             }
         }
         .presentationDetents([.medium, .large])
@@ -743,6 +747,7 @@ private struct BookSessionSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Cancel") { dismiss() }.foregroundStyle(Color.crimzon)
                 }
+                .hideGlassBackground()
             }
             .onAppear {
                 if selectedTier.isEmpty || !tiers.contains(selectedTier) {

@@ -79,11 +79,13 @@ struct KitView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
                 }
+                .hideGlassBackground()
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("\(store.completedKitCount)/\(store.kitTasks.count) Done")
                         .font(.caption2.monospacedDigit().weight(.bold))
                         .foregroundStyle(Color.crimzon)
                 }
+                .hideGlassBackground()
             }
         }
     }

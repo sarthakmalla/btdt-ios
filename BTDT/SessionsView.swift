@@ -75,11 +75,13 @@ struct SessionsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
                 }
+                .hideGlassBackground()
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("\(activeCount) Active")
                         .font(.caption2.monospacedDigit().weight(.bold))
                         .foregroundStyle(Color.crimzon)
                 }
+                .hideGlassBackground()
             }
         }
     }

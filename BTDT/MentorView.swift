@@ -49,6 +49,7 @@ struct MentorTopBar: ViewModifier {
                     .disabled(isUpdatingStatus)
 
                 }
+                .hideGlassBackground()
 
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 10) {
@@ -73,6 +74,7 @@ struct MentorTopBar: ViewModifier {
                         }
                     }
                 }
+                .hideGlassBackground()
             }
             .sheet(isPresented: $showNotifications) {
                 NavigationStack {
@@ -115,6 +117,7 @@ struct MentorTopBar: ViewModifier {
                             Button("Done") { showNotifications = false }
                                 .foregroundStyle(Color.crimzon)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.medium])
@@ -807,6 +810,7 @@ private struct MentorMenteesTab: View {
                             Button("Cancel") { showChecklistSheet = false }
                                 .foregroundStyle(Color.crimzon)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.medium])
@@ -1003,6 +1007,7 @@ private struct MentorEarningsTab: View {
                             Button("Done") { showSessionsBreakdown = false }
                                 .foregroundStyle(Color.crimzon)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.medium, .large])
@@ -1510,6 +1515,7 @@ private struct MentorProfileTab: View {
                             Button("Done") { showAuraReviews = false }
                                 .foregroundStyle(Color.crimzon)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.medium])
@@ -1601,6 +1607,7 @@ private struct MentorProfileTab: View {
                             .foregroundStyle(Color.crimzon)
                             .disabled(isSavingAvailability)
                         }
+                        .hideGlassBackground()
                     }
                 }
                 .presentationDetents([.large])

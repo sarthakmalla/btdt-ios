@@ -125,6 +125,17 @@ extension Color {
     static let surfaceBorder = Color.black.opacity(0.08)
 }
 
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    func hideGlassBackground() -> some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 struct AltiqBackground: View {
     var body: some View {
         ZStack {
@@ -255,17 +266,8 @@ struct SplashView: View {
             AltiqBackground()
 
             VStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(Color.cardSurface)
-                        .frame(width: 88, height: 88)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .stroke(Color.surfaceBorder, lineWidth: 1)
-                        )
-                        .shadow(color: Color.crimzon.opacity(0.20), radius: 20, y: 8)
-                    BTDTLogoMark(size: 36)
-                }
+                BTDTLogoMark(size: 46)
+                    .shadow(color: Color.crimzon.opacity(0.22), radius: 18, y: 6)
 
                 Text("30+ GLOBAL CAMPUSES · VERIFIED SENIOR MENTORS")
                     .font(.caption2.monospaced().weight(.bold))

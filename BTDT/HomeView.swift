@@ -111,6 +111,7 @@ struct HomeView: View {
                                         Button("Done") { showProfileSheet = false }
                                             .foregroundStyle(Color.crimzon)
                                     }
+                                    .hideGlassBackground()
                                 }
                         }
                     }
