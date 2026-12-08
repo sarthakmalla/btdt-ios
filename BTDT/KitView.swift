@@ -61,7 +61,7 @@ struct KitView: View {
                                 .font(.caption.monospacedDigit().weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color.white.opacity(0.08))
+                                .background(Color.black.opacity(0.06))
                                 .clipShape(Capsule())
                         }
                         .padding(.vertical, 6)
@@ -175,7 +175,7 @@ struct KitZoneDetailView: View {
                                 if !task.mentorNote.isEmpty {
                                     Text(task.mentorNote)
                                         .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.78))
+                                        .foregroundStyle(.secondary)
                                 }
                                 Text(task.updatedByMentor)
                                     .font(.caption2.weight(.medium))

@@ -33,9 +33,12 @@ struct PeersView: View {
         var score = 0
         if !store.universityUndecided,
            !store.targetUniversity.isEmpty,
-           let mentorUni = peer.targetUniversity,
-           mentorUni.caseInsensitiveCompare(store.targetUniversity) == .orderedSame {
-            score += 2
+           let mentorUni = peer.targetUniversity {
+            let lhs = UniversityCatalog.canonicalName(for: mentorUni)
+            let rhs = UniversityCatalog.canonicalName(for: store.targetUniversity)
+            if lhs.caseInsensitiveCompare(rhs) == .orderedSame {
+                score += 2
+            }
         }
         if !store.targetCountry.isEmpty,
            let mentorCountry = peer.targetCountry,
@@ -141,7 +144,7 @@ struct PeersView: View {
                                 .foregroundStyle(Color.crimzon)
                             Text("No verified mentors yet")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Text("Approved mentors from Supabase will appear here automatically.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -150,6 +153,7 @@ struct PeersView: View {
                         .frame(maxWidth: .infinity)
                         .padding(20)
                         .background(Color.cardSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
                         ForEach(filteredPeers) { peer in
@@ -191,7 +195,7 @@ struct PeersView: View {
                                         HStack(spacing: 6) {
                                             Text(peer.name)
                                                 .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.white)
+                                                .foregroundStyle(.primary)
                                             if routeMatchScore(for: peer) > 0 {
                                                 Text("Route Match")
                                                     .font(.system(size: 10, weight: .bold))
@@ -222,7 +226,7 @@ struct PeersView: View {
 
                             Text(peer.bio.isEmpty ? "Verified campus mentor\(peer.targetUniversity.map { " at \($0)" } ?? " on BTDT")." : peer.bio)
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.78))
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
 
                             let peerAllowsBooking = peer.acceptAsync || peer.acceptCalls || peer.acceptPickup
@@ -245,6 +249,7 @@ struct PeersView: View {
                         }
                         .padding(12)
                         .background(Color.cardSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
@@ -261,7 +266,7 @@ struct PeersView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(group.name)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.primary)
                                     Text("\(group.home_country) → \(group.university)")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
@@ -330,6 +335,7 @@ struct PeersView: View {
                             }
                             .padding(12)
                             .background(Color.cardSurface)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
@@ -460,7 +466,7 @@ struct PeersView: View {
                     }
                 }
                 .presentationDetents([.medium])
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
             }
         }
     }
@@ -478,10 +484,7 @@ private struct MentorDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 14) {
-                        Circle()
-                            .fill(Color.crimzon.opacity(0.22))
-                            .frame(width: 64, height: 64)
-                            .overlay(Text(String(mentor.name.prefix(1))).font(.title2.bold()).foregroundStyle(Color.crimzon))
+                        PeerAvatarView(name: mentor.name, avatarUrl: mentor.avatarUrl, size: 64)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mentor.name).font(.title3.bold())
                             Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
@@ -500,11 +503,12 @@ private struct MentorDetailSheet: View {
                             .foregroundStyle(.secondary)
                         Text(mentor.bio.isEmpty ? "Verified campus mentor on BTDT." : mentor.bio)
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(.secondary)
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.cardSurface)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -525,6 +529,7 @@ private struct MentorDetailSheet: View {
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.cardSurface)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     HStack(spacing: 12) {
@@ -535,8 +540,8 @@ private struct MentorDetailSheet: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
                                 .background(Color.cardSurface)
-                                .foregroundStyle(.white)
-                                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                                .foregroundStyle(.primary)
+                                .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 1))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -546,8 +551,8 @@ private struct MentorDetailSheet: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
-                                .background(mentorAcceptsAny ? Color.crimzon : Color.white.opacity(0.12))
-                                .foregroundStyle(.white.opacity(mentorAcceptsAny ? 1.0 : 0.6))
+                                .background(mentorAcceptsAny ? Color.crimzon : Color.black.opacity(0.08))
+                                .foregroundStyle(mentorAcceptsAny ? .white : .secondary)
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -589,21 +594,43 @@ private struct BookSessionSheet: View {
     }
     private var slots: [String] {
         let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "EEE"
         let cal = Calendar.current
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        let dayAfter = cal.date(byAdding: .day, value: 2, to: Date()) ?? Date()
-        return ["\(fmt.string(from: tomorrow)) · Morning", "\(fmt.string(from: dayAfter)) · Evening", "Next Available"]
+        let allowedDays = Set(
+            (mentor.availableDaysLabel ?? "")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        let windowText: String
+        if let start = mentor.availableStart, !start.isEmpty, let end = mentor.availableEnd, !end.isEmpty {
+            windowText = "\(start)–\(end)"
+        } else {
+            windowText = "Flexible"
+        }
+        var picked: [String] = []
+        for offset in 1...7 where picked.count < 2 {
+            guard let date = cal.date(byAdding: .day, value: offset, to: Date()) else { continue }
+            let dayName = fmt.string(from: date)
+            if allowedDays.isEmpty || allowedDays.contains(dayName.lowercased()) {
+                picked.append("\(dayName) · \(windowText)")
+            }
+        }
+        if picked.isEmpty {
+            let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            let dayAfter = cal.date(byAdding: .day, value: 2, to: Date()) ?? Date()
+            picked = ["\(fmt.string(from: tomorrow)) · Morning", "\(fmt.string(from: dayAfter)) · Evening"]
+        }
+        picked.append("Next Available")
+        return picked
     }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    Circle()
-                        .fill(Color.crimzon.opacity(0.22))
-                        .frame(width: 42, height: 42)
-                        .overlay(Text(String(mentor.name.prefix(1))).font(.headline.bold()).foregroundStyle(Color.crimzon))
+                    PeerAvatarView(name: mentor.name, avatarUrl: mentor.avatarUrl, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(mentor.name).font(.headline)
                         Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
@@ -637,8 +664,8 @@ private struct BookSessionSheet: View {
                                     }
                                 }
                                 .padding(12)
-                                .background(selected ? Color.crimzon.opacity(0.18) : Color.cardSurface)
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.white.opacity(0.08), lineWidth: 1))
+                                .background(selected ? Color.crimzon.opacity(0.14) : Color.cardSurface)
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 1))
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
@@ -661,7 +688,8 @@ private struct BookSessionSheet: View {
                                         .padding(.vertical, 10)
                                         .padding(.horizontal, 6)
                                         .background(selected ? Color.crimzon : Color.cardSurface)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(selected ? .white : .primary)
+                                        .overlay(Capsule().stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
                                         .clipShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
@@ -726,6 +754,6 @@ private struct BookSessionSheet: View {
             }
         }
         .presentationDetents([.large])
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 }

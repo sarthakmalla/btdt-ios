@@ -50,7 +50,7 @@ struct BTDTApp: App {
                     .transition(.opacity)
                 }
             }
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
             .tint(Color.crimzon)
             .onAppear {
                 if store.isSignedIn {
@@ -101,10 +101,12 @@ struct AccountRestrictedView: View {
 }
 
 extension Color {
-    static let obsidian = Color(red: 20/255, green: 18/255, blue: 19/255)      // #141213
-    static let cardSurface = Color(red: 28/255, green: 28/255, blue: 30/255)   // #1c1c1e
-    static let crimzon = Color(red: 255/255, green: 90/255, blue: 46/255)      // #ff5a2e
-    static let crimzonDeep = Color(red: 58/255, green: 26/255, blue: 18/255)   // #3a1a12
+    // Editorial Warm Alabaster & Coral Light Mode palette
+    static let obsidian = Color(red: 246/255, green: 244/255, blue: 239/255)    // #F6F4EF warm stone canvas
+    static let cardSurface = Color(red: 255/255, green: 255/255, blue: 255/255) // #FFFFFF crisp card surface
+    static let crimzon = Color(red: 232/255, green: 74/255, blue: 36/255)       // #E84A24 rich terracotta coral
+    static let crimzonDeep = Color(red: 252/255, green: 234/255, blue: 227/255) // #FCEAE3 sunlit peach tint
+    static let surfaceBorder = Color.black.opacity(0.08)
 }
 
 struct AltiqBackground: View {
@@ -112,32 +114,32 @@ struct AltiqBackground: View {
         ZStack {
             Color.obsidian.ignoresSafeArea()
 
-            // Website First-Page Mountain Graphics
+            // Subtle Alpine Backdrop for Light Mode
             GeometryReader { geo in
                 ZStack(alignment: .bottom) {
                     Image("mountain_far")
                         .resizable()
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height * 0.65)
-                        .opacity(0.32)
+                        .opacity(0.08)
                     Image("mountain_mid")
                         .resizable()
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height * 0.52)
-                        .opacity(0.42)
+                        .opacity(0.11)
                     Image("mountain_fg")
                         .resizable()
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height * 0.4)
-                        .opacity(0.55)
+                        .opacity(0.15)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
             }
             .ignoresSafeArea()
 
-            // Altiq Dawn Sunrise / Crimzon Horizon Glow
+            // Soft Coral Horizon Wash
             RadialGradient(
-                colors: [Color.crimzon.opacity(0.24), Color.crimzonDeep.opacity(0.22), Color.clear],
+                colors: [Color.crimzon.opacity(0.10), Color.crimzonDeep.opacity(0.35), Color.clear],
                 center: .top,
                 startRadius: 20,
                 endRadius: 420
@@ -145,12 +147,56 @@ struct AltiqBackground: View {
             .ignoresSafeArea()
 
             LinearGradient(
-                colors: [Color.obsidian.opacity(0.45), Color.obsidian.opacity(0.86)],
+                colors: [Color.obsidian.opacity(0.15), Color.obsidian.opacity(0.75)],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
         }
+    }
+}
+
+struct PeerAvatarView: View {
+    let name: String
+    var avatarUrl: String? = nil
+    var photoData: Data? = nil
+    var size: CGFloat = 40
+
+    private var initial: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((trimmed.isEmpty ? "B" : trimmed).prefix(1)).uppercased()
+    }
+
+    var body: some View {
+        Group {
+            if let data = photoData, let uiImg = UIImage(data: data) {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .scaledToFill()
+            } else if let urlStr = avatarUrl, !urlStr.isEmpty, let url = URL(string: urlStr) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img.resizable().scaledToFill()
+                    } else {
+                        monogram
+                    }
+                }
+            } else {
+                monogram
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+
+    private var monogram: some View {
+        Circle()
+            .fill(Color.crimzon.opacity(0.18))
+            .overlay(
+                Text(initial)
+                    .font(.system(size: max(12, size * 0.38), weight: .bold))
+                    .foregroundStyle(Color.crimzon)
+            )
     }
 }
 
@@ -160,12 +206,12 @@ struct BTDTLogoMark: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                .fill(.white)
+                .fill(Color(red: 24/255, green: 24/255, blue: 27/255))
                 .frame(width: size * 1.25, height: size)
             HStack(spacing: size * 0.14) {
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 0.42, weight: .black))
-                    .foregroundStyle(Color.obsidian)
+                    .foregroundStyle(.white)
                 Circle()
                     .fill(Color.crimzon)
                     .frame(width: size * 0.22, height: size * 0.22)
@@ -184,13 +230,13 @@ struct SplashView: View {
             VStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(Color.black)
+                        .fill(Color.cardSurface)
                         .frame(width: 88, height: 88)
                         .overlay(
                             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                                .stroke(Color.surfaceBorder, lineWidth: 1)
                         )
-                        .shadow(color: Color.crimzon.opacity(0.45), radius: 24, y: 8)
+                        .shadow(color: Color.crimzon.opacity(0.20), radius: 20, y: 8)
                     BTDTLogoMark(size: 36)
                 }
 
@@ -202,13 +248,13 @@ struct SplashView: View {
 
                 Text("Find your student buddy before you move abroad.")
                     .font(.title2.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 28)
 
                 Text("Real seniors from your home country already at campus.")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }

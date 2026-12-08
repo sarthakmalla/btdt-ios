@@ -63,7 +63,7 @@ struct MentorTopBar: ViewModifier {
                                         .font(.caption2.monospacedDigit().weight(.bold))
                                 }
                             }
-                            .foregroundStyle(unreadCount > 0 ? Color.crimzon : .white.opacity(0.85))
+                            .foregroundStyle(unreadCount > 0 ? Color.crimzon : .primary)
                         }
 
                         if showSignOut {
@@ -118,7 +118,7 @@ struct MentorTopBar: ViewModifier {
                     }
                 }
                 .presentationDetents([.medium])
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
             }
             .alert("Status Update Failed", isPresented: Binding(get: { statusToggleError != nil }, set: { if !$0 { statusToggleError = nil } })) {
                 Button("OK", role: .cancel) { statusToggleError = nil }
@@ -164,7 +164,7 @@ struct MentorVerificationCard: View {
                         .textInputAutocapitalization(.never)
                         .keyboardType(.emailAddress)
                         .padding(10)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
 
                     Button(otpSent ? "Resend" : "Verify .edu") {
                         let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,7 +195,7 @@ struct MentorVerificationCard: View {
                         TextField("6-digit OTP", text: $otpCode)
                             .keyboardType(.numberPad)
                             .padding(10)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
 
                         Button("Verify") {
                             Task {
@@ -230,8 +230,8 @@ struct MentorVerificationCard: View {
                     .font(.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
-                    .background(idUploaded ? Color.green.opacity(0.18) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(idUploaded ? .green : .white)
+                    .background(idUploaded ? Color.green.opacity(0.14) : Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(idUploaded ? .green : .primary)
                 }
                 .onChange(of: selectedIDItem) { _, newItem in
                     guard let newItem else { return }
@@ -259,8 +259,8 @@ struct MentorVerificationCard: View {
             }
         }
         .padding(14)
-        .background(Color.cardSurface.opacity(0.95), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.1), lineWidth: 0.8))
+        .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.surfaceBorder, lineWidth: 0.8))
     }
 }
 
@@ -311,10 +311,10 @@ struct MentorView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .foregroundStyle(active ? Color.crimzon : Color.white.opacity(0.58))
+                            .foregroundStyle(active ? Color.crimzon : Color.secondary)
                             .background(
                                 Capsule()
-                                    .fill(active ? Color.crimzon.opacity(0.16) : Color.clear)
+                                    .fill(active ? Color.crimzon.opacity(0.14) : Color.clear)
                             )
                         }
                         .buttonStyle(.plain)
@@ -322,7 +322,6 @@ struct MentorView: View {
                 }
                 .padding(6)
                 .modifier(LiquidGlassCapsuleModifier())
-                .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 2)
                 .background(Color.clear)
@@ -330,7 +329,7 @@ struct MentorView: View {
         }
         .ignoresSafeArea(.keyboard)
         .tint(.crimzon)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 }
 
@@ -414,8 +413,9 @@ private struct MentorRequestsTab: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(active ? Color.crimzon : Color.white.opacity(0.06))
-                            .foregroundStyle(active ? .white : .white.opacity(0.72))
+                            .background(active ? Color.crimzon : Color.cardSurface)
+                            .foregroundStyle(active ? .white : .secondary)
+                            .overlay(Capsule().stroke(active ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
                             .clipShape(Capsule())
                         }
                         Spacer()
@@ -454,7 +454,7 @@ private struct MentorRequestsTab: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(req.studentName)
                                         .font(.headline)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.primary)
                                     Text(req.route.uppercased())
                                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                                         .tracking(0.6)
@@ -467,8 +467,8 @@ private struct MentorRequestsTab: View {
                                     .font(.caption.monospaced().weight(.bold))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Color.white.opacity(0.07))
-                                    .foregroundStyle(.white)
+                                    .background(Color.black.opacity(0.06))
+                                    .foregroundStyle(.primary)
                                     .clipShape(Capsule())
                             }
 
@@ -479,14 +479,14 @@ private struct MentorRequestsTab: View {
                                 .overlay(
                                     Rectangle()
                                         .stroke(style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                                        .foregroundStyle(Color.white.opacity(0.12))
+                                        .foregroundStyle(Color.black.opacity(0.12))
                                 )
 
                             // Topic + Requested Slot
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("“\(req.topic)”")
                                     .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.88))
+                                    .foregroundStyle(.primary)
                                 Label(req.status.capitalized, systemImage: iconForStatus(req.status))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -500,7 +500,7 @@ private struct MentorRequestsTab: View {
                                     } label: {
                                         Text("Decline")
                                             .font(.caption.weight(.medium))
-                                            .foregroundStyle(.white.opacity(0.55))
+                                            .foregroundStyle(.secondary)
                                             .padding(.horizontal, 14)
                                             .padding(.vertical, 8)
                                     }
@@ -528,16 +528,27 @@ private struct MentorRequestsTab: View {
                                     .disabled(processingRequestId == req.remoteId)
                                 }
                             } else if req.status == "accepted" {
-                                HStack {
+                                HStack(spacing: 8) {
                                     HStack(spacing: 6) {
                                         Circle()
                                             .fill(Color.green)
                                             .frame(width: 7, height: 7)
-                                        Text("Accepted · Ready in Chat")
+                                        Text("Accepted")
                                             .font(.caption.weight(.semibold))
                                             .foregroundStyle(.green)
                                     }
                                     Spacer()
+                                    Button("Open Chat") {
+                                        store.mentorTab = 0
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Color.crimzon.opacity(0.16))
+                                    .foregroundStyle(Color.crimzon)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+
                                     Button("Mark Completed") {
                                         updateRequestStatus(req, newLocal: "completed", newRemote: "completed")
                                     }
@@ -562,16 +573,10 @@ private struct MentorRequestsTab: View {
                             }
                         }
                         .padding(16)
-                        .background(
-                            LinearGradient(
-                                colors: [Color.cardSurface.opacity(0.95), Color.obsidian.opacity(0.92)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .background(Color.cardSurface)
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Color.white.opacity(0.1), lineWidth: 0.75)
+                                .stroke(Color.surfaceBorder, lineWidth: 0.75)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
@@ -602,7 +607,33 @@ private struct MentorMenteesTab: View {
     @State private var checklistError: String? = nil
 
     private var menteeOptions: [(String, String)] {
-        store.mentorThreads.map { ($0.peer.name, $0.peer.remoteId ?? $0.peer.name) }
+        var seen: Set<String> = []
+        var options: [(String, String)] = []
+        for t in store.mentorThreads {
+            let key = t.peer.remoteId ?? t.peer.name
+            if seen.insert(key).inserted {
+                options.append((t.peer.name, key))
+            }
+        }
+        for r in store.mentorRequests where r.status != "declined" && r.status != "cancelled" {
+            if let sId = r.studentId, seen.insert(sId).inserted {
+                options.append((r.studentName, sId))
+            }
+        }
+        return options
+    }
+
+    private func deleteAssignedTask(_ task: KitTask) {
+        let removed = task
+        store.mentorAssignedTasks.removeAll { $0.id == task.id }
+        Task {
+            do {
+                try await SupabaseService.shared.deleteKitTask(id: removed.id.uuidString.lowercased())
+            } catch {
+                store.mentorAssignedTasks.insert(removed, at: 0)
+                checklistError = "Could not delete checklist item: \(error.localizedDescription)"
+            }
+        }
     }
 
     var body: some View {
@@ -618,10 +649,35 @@ private struct MentorMenteesTab: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Add Custom Checklist Item")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.primary)
                                 Text("Send tailored docs, flight, or eSIM plan to mentee")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    ForEach(store.mentorAssignedTasks) { task in
+                        HStack(spacing: 10) {
+                            Image(systemName: task.isDone ? "checkmark.circle.fill" : "clock.badge")
+                                .foregroundStyle(task.isDone ? .green : Color.crimzon)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(task.title)
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(task.updatedByMentor) · \(task.phase.rawValue)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(task.isDone ? "Done" : "Pending")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background((task.isDone ? Color.green : Color.orange).opacity(0.16), in: Capsule())
+                                .foregroundStyle(task.isDone ? .green : .orange)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button("Delete", role: .destructive) {
+                                deleteAssignedTask(task)
                             }
                         }
                     }
@@ -636,10 +692,7 @@ private struct MentorMenteesTab: View {
                     ForEach($store.mentorThreads) { $thread in
                         NavigationLink(destination: ChatThreadView(thread: $thread)) {
                             HStack(spacing: 12) {
-                                Circle()
-                                    .fill(Color.crimzon.opacity(0.2))
-                                    .frame(width: 40, height: 40)
-                                    .overlay(Text(String(thread.peer.name.prefix(1))).bold().foregroundStyle(Color.crimzon))
+                                PeerAvatarView(name: thread.peer.name, avatarUrl: thread.peer.avatarUrl, size: 40)
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack {
                                         HStack(spacing: 6) {
@@ -830,27 +883,27 @@ private struct MentorEarningsTab: View {
                             HStack(alignment: .lastTextBaseline) {
                                 Text("€\(totalBalanceEur).00")
                                     .font(.system(size: 38, weight: .bold, design: .rounded))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.primary)
                                 Spacer()
                                 HStack(spacing: 4) {
                                     Text("\(completedPayouts.count) sessions")
                                     Image(systemName: "chevron.right")
                                 }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.72))
+                                .foregroundStyle(.secondary)
                             }
                         }
                         .padding(18)
                         .background(
                             LinearGradient(
-                                colors: [Color.crimzon.opacity(0.22), Color.crimzonDeep.opacity(0.45), Color.cardSurface],
+                                colors: [Color.crimzon.opacity(0.12), Color.crimzonDeep, Color.cardSurface],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Color.crimzon.opacity(0.3), lineWidth: 1)
+                                .stroke(Color.crimzon.opacity(0.28), lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
@@ -971,7 +1024,7 @@ private struct ServiceToggleCard: View {
         Button(action: onToggle) {
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isOn ? Color.crimzon.opacity(0.2) : Color.white.opacity(0.06))
+                    .fill(isOn ? Color.crimzon.opacity(0.14) : Color.black.opacity(0.05))
                     .frame(width: 42, height: 42)
                     .overlay(
                         Image(systemName: icon)
@@ -983,7 +1036,7 @@ private struct ServiceToggleCard: View {
                     HStack(spacing: 6) {
                         Text(title)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                         Text(price)
                             .font(.caption.monospacedDigit().weight(.bold))
                             .foregroundStyle(isOn ? Color.crimzon : .secondary)
@@ -997,13 +1050,13 @@ private struct ServiceToggleCard: View {
 
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isOn ? Color.crimzon : .white.opacity(0.25))
+                    .foregroundStyle(isOn ? Color.crimzon : .black.opacity(0.22))
             }
             .padding(14)
-            .background(Color.cardSurface.opacity(0.9))
+            .background(Color.cardSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(isOn ? Color.crimzon.opacity(0.35) : Color.white.opacity(0.07), lineWidth: 1)
+                    .stroke(isOn ? Color.crimzon.opacity(0.35) : Color.surfaceBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
@@ -1214,7 +1267,7 @@ private struct MentorProfileTab: View {
                     } else {
                         Text(store.mentorBio.isEmpty ? "Tap Edit to add a short bio for incoming students." : store.mentorBio)
                             .font(.caption)
-                            .foregroundStyle(store.mentorBio.isEmpty ? Color.secondary : Color.white.opacity(0.85))
+                            .foregroundStyle(store.mentorBio.isEmpty ? Color.secondary : .primary)
                             .lineLimit(3)
                     }
                 } header: {
@@ -1476,8 +1529,8 @@ private struct MentorProfileTab: View {
                                             .font(.caption2.weight(.bold))
                                             .frame(maxWidth: .infinity)
                                             .padding(.vertical, 8)
-                                            .background(active ? Color.crimzon : Color.white.opacity(0.08))
-                                            .foregroundStyle(.white)
+                                            .background(active ? Color.crimzon : Color.black.opacity(0.06))
+                                            .foregroundStyle(active ? .white : .primary)
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
@@ -1551,7 +1604,7 @@ private struct MentorProfileTab: View {
                     }
                 }
                 .presentationDetents([.large])
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
             }
         }
     }

@@ -173,11 +173,11 @@ struct AuthView: View {
                         } label: {
                             Image(systemName: "arrow.left")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                                 .frame(width: 36, height: 36)
-                                .background(Color.cardSurface.opacity(0.9))
+                                .background(Color.cardSurface)
                                 .clipShape(Circle())
-                                .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 0.8))
+                                .overlay(Circle().stroke(Color.surfaceBorder, lineWidth: 0.8))
                         }
                     } else {
                         BTDTLogoMark(size: 20)
@@ -185,7 +185,7 @@ struct AuthView: View {
                     Spacer()
                     Text(mode == .signIn ? "Log in" : "Sign up")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(.secondary)
                     Spacer()
                     Color.clear.frame(width: 36, height: 36)
                 }
@@ -194,13 +194,13 @@ struct AuthView: View {
                 if mode == .signIn {
                     ZStack {
                         Circle()
-                            .fill(Color.crimzon.opacity(0.18))
+                            .fill(Color.crimzon.opacity(0.14))
                             .frame(width: 72, height: 72)
                             .blur(radius: 14)
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(Color.black.opacity(0.85))
+                            .fill(Color.cardSurface)
                             .frame(width: 58, height: 58)
-                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.crimzon.opacity(0.4), lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.crimzon.opacity(0.32), lineWidth: 1))
                         BTDTLogoMark(size: 24)
                     }
                     .padding(.top, 4)
@@ -208,17 +208,17 @@ struct AuthView: View {
                     VStack(spacing: 6) {
                         Text("Welcome back!")
                             .font(.system(size: 28, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                         Text("Log in and pick up your move right where you left off.")
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
 
                     VStack(spacing: 12) {
                         HStack(spacing: 10) {
                             Image(systemName: "envelope")
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                             TextField("Email address", text: $email)
                                 .keyboardType(.emailAddress)
                                 .textContentType(.emailAddress)
@@ -227,13 +227,13 @@ struct AuthView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
                         HStack(spacing: 10) {
                             Image(systemName: "lock")
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                             Group {
                                 if showPassword {
                                     TextField("Password", text: $password)
@@ -248,13 +248,13 @@ struct AuthView: View {
                             .onSubmit { submitSignIn() }
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye" : "eye.slash")
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
                         HStack {
@@ -273,10 +273,10 @@ struct AuthView: View {
                     VStack(spacing: 6) {
                         Text("Create account")
                             .font(.system(size: 28, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                         Text("Connect with verified seniors from home already at campus.")
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.top, 4)
@@ -285,31 +285,31 @@ struct AuthView: View {
                         HStack(spacing: 10) {
                             HStack(spacing: 8) {
                                 Image(systemName: "person")
-                                    .foregroundStyle(.white.opacity(0.55))
+                                    .foregroundStyle(.secondary)
                                 TextField("First name", text: $firstName)
                                     .textContentType(.givenName)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 13)
-                            .background(Color.cardSurface.opacity(0.9))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                            .background(Color.cardSurface)
+                            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                             .clipShape(Capsule())
 
                             TextField("Last name", text: $lastName)
                                 .textContentType(.familyName)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 13)
-                                .background(Color.cardSurface.opacity(0.9))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                                .background(Color.cardSurface)
+                                .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                                 .clipShape(Capsule())
                         }
 
                         HStack {
                             Image(systemName: "globe")
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                             Text("From")
                                 .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(.secondary)
                             Spacer()
                             Picker("Country", selection: $store.homeCountry) {
                                 ForEach(allCountries, id: \.self) { Text($0).tag($0) }
@@ -318,13 +318,13 @@ struct AuthView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
                         HStack(spacing: 10) {
                             Image(systemName: "envelope")
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                             TextField("Email address", text: $email)
                                 .keyboardType(.emailAddress)
                                 .textContentType(.emailAddress)
@@ -333,13 +333,13 @@ struct AuthView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
                         HStack(spacing: 10) {
                             Image(systemName: "lock")
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                             Group {
                                 if showPassword {
                                     TextField("Set password", text: $password)
@@ -352,31 +352,31 @@ struct AuthView: View {
                             .autocorrectionDisabled()
                             Button { showPassword.toggle() } label: {
                                 Image(systemName: showPassword ? "eye" : "eye.slash")
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
                         // 4-bar password strength indicator
                         HStack(spacing: 6) {
                             ForEach(0..<4, id: \.self) { idx in
                                 Capsule()
-                                    .fill(idx < passwordStrength ? Color.crimzon : Color.white.opacity(0.12))
+                                    .fill(idx < passwordStrength ? Color.crimzon : Color.black.opacity(0.10))
                                     .frame(height: 3)
                             }
                             Text(passwordStrength >= 3 ? "Strong" : (password.isEmpty ? "" : "Weak"))
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(passwordStrength >= 3 ? Color.crimzon : .white.opacity(0.5))
+                                .foregroundStyle(passwordStrength >= 3 ? Color.crimzon : .secondary)
                         }
                         .padding(.horizontal, 6)
 
                         HStack(spacing: 10) {
                             Image(systemName: "lock.rotation")
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                             SecureField("Confirm password", text: $confirmPassword)
                                 .textContentType(.newPassword)
                             .textInputAutocapitalization(.never)
@@ -386,17 +386,17 @@ struct AuthView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
                         Button { acceptedTerms.toggle() } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(acceptedTerms ? Color.crimzon : .white.opacity(0.5))
+                                    .foregroundStyle(acceptedTerms ? Color.crimzon : .secondary)
                                 Text("I agree to the **Terms** & **Privacy Policy**")
                                     .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.75))
+                                    .foregroundStyle(.secondary)
                                 Spacer()
                             }
                         }
@@ -451,11 +451,11 @@ struct AuthView: View {
                 .disabled(isSubmitting)
 
                 HStack(spacing: 10) {
-                    Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.8)
+                    Rectangle().fill(Color.surfaceBorder).frame(height: 0.8)
                     Text("or continue with")
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.45))
-                    Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.8)
+                        .foregroundStyle(.secondary)
+                    Rectangle().fill(Color.surfaceBorder).frame(height: 0.8)
                 }
 
                 HStack(spacing: 10) {
@@ -482,9 +482,9 @@ struct AuthView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color.cardSurface.opacity(0.9))
-                        .foregroundStyle(.white)
-                        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.9))
+                        .background(Color.cardSurface)
+                        .foregroundStyle(.primary)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -536,7 +536,7 @@ struct AuthView: View {
                             errorMessage = err.localizedDescription
                         }
                     }
-                    .signInWithAppleButtonStyle(.white)
+                    .signInWithAppleButtonStyle(.black)
                     .frame(height: 44)
                     .clipShape(Capsule())
                     .disabled(isSubmitting)
@@ -554,11 +554,11 @@ struct AuthView: View {
                     if mode == .signIn {
                         Text("Don't have an account? **Sign up**")
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.secondary)
                     } else {
                         Text("Already have an account? **Log in**")
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .buttonStyle(.plain)
@@ -625,7 +625,7 @@ struct AuthView: View {
                 }
             }
             .presentationDetents([.medium])
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
         }
     }
 }
@@ -717,8 +717,8 @@ struct RoleGateView: View {
                                 .font(.caption2.monospaced().weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color.white.opacity(0.12))
-                                .foregroundStyle(.white)
+                                .background(Color.black.opacity(0.07))
+                                .foregroundStyle(.primary)
                                 .clipShape(Capsule())
                             Spacer()
                             Image(systemName: "arrow.right")
@@ -736,7 +736,7 @@ struct RoleGateView: View {
                     .background(Color.cardSurface)
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                            .stroke(Color.surfaceBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -1119,7 +1119,7 @@ struct StudentOnboardingView: View {
                                 Text("Back")
                             }
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
@@ -1203,7 +1203,7 @@ struct StudentOnboardingView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(store.userName.isEmpty ? "Student" : store.userName)
                                 .font(.headline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Text(draftStage)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
@@ -1211,16 +1211,15 @@ struct StudentOnboardingView: View {
                         Spacer()
                     }
 
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider().overlay(Color.surfaceBorder)
 
                     TextField("About you (e.g. M.Sc. CS, Fall 2026 — looking for dorm & visa tips...)", text: $draftBio, axis: .vertical)
                         .font(.subheadline)
                         .lineLimit(2...4)
                 }
                 .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.cardSurface.opacity(0.75)))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 0.8))
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.cardSurface))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
 
                 // Route Glass Card
                 VStack(spacing: 12) {
@@ -1228,7 +1227,7 @@ struct StudentOnboardingView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("FROM")
                                 .font(.caption2.monospaced().weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(.secondary)
                             Menu {
                                 ForEach(homeCountries, id: \.self) { country in
                                     Button(country) { draftHome = country }
@@ -1237,17 +1236,17 @@ struct StudentOnboardingView: View {
                                 HStack {
                                     Text(draftHome)
                                         .font(.subheadline)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.primary)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.75)
                                     Spacer()
                                     Image(systemName: "chevron.up.chevron.down")
                                         .font(.caption2)
-                                        .foregroundStyle(.white.opacity(0.55))
+                                        .foregroundStyle(.secondary)
                                 }
                                 .padding(.horizontal, 10)
                                 .frame(height: 38)
-                                .background(Color.white.opacity(0.06))
+                                .background(Color.black.opacity(0.05))
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         }
@@ -1260,7 +1259,7 @@ struct StudentOnboardingView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("PLANNING TO GO")
                                 .font(.caption2.monospaced().weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(.secondary)
                             Menu {
                                 ForEach(UniversityCatalog.countries, id: \.self) { country in
                                     Button(country) {
@@ -1274,33 +1273,33 @@ struct StudentOnboardingView: View {
                                 HStack {
                                     Text(draftCountry)
                                         .font(.subheadline)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.primary)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.75)
                                     Spacer()
                                     Image(systemName: "chevron.up.chevron.down")
                                         .font(.caption2)
-                                        .foregroundStyle(.white.opacity(0.55))
+                                        .foregroundStyle(.secondary)
                                 }
                                 .padding(.horizontal, 10)
                                 .frame(height: 38)
-                                .background(Color.white.opacity(0.06))
+                                .background(Color.black.opacity(0.05))
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         }
                     }
 
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider().overlay(Color.surfaceBorder)
 
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("UNIVERSITY")
                                 .font(.caption2.monospaced().weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(.secondary)
                             if draftUndecided {
                                 Text("Undecided · Exploring \(draftCountry)")
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.8))
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                             } else {
@@ -1335,23 +1334,22 @@ struct StudentOnboardingView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(draftUndecided ? Color.crimzon.opacity(0.22) : Color.white.opacity(0.08))
-                                .foregroundStyle(draftUndecided ? Color.crimzon : .white.opacity(0.75))
+                                .background(draftUndecided ? Color.crimzon.opacity(0.16) : Color.black.opacity(0.06))
+                                .foregroundStyle(draftUndecided ? Color.crimzon : .secondary)
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.cardSurface.opacity(0.75)))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 0.8))
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.cardSurface))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
 
                 // Stage Horizontal Pills
                 VStack(alignment: .leading, spacing: 8) {
                     Text("CURRENT STAGE")
                         .font(.caption2.monospaced().weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         ForEach(stages, id: \.0) { value, label, icon in
                             let selected = draftStage == value
@@ -1368,10 +1366,10 @@ struct StudentOnboardingView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .background(selected ? Color.crimzon : Color.cardSurface.opacity(0.85))
-                                .foregroundStyle(selected ? .white : .white.opacity(0.72))
+                                .background(selected ? Color.crimzon : Color.cardSurface)
+                                .foregroundStyle(selected ? .white : .secondary)
                                 .overlay(
-                                    Capsule().stroke(selected ? Color.crimzon : Color.white.opacity(0.1), lineWidth: 0.8)
+                                    Capsule().stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8)
                                 )
                                 .clipShape(Capsule())
                             }

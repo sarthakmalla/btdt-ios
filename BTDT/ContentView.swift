@@ -56,10 +56,10 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                             .contentShape(Capsule())
-                            .foregroundStyle(active ? Color.crimzon : Color.white.opacity(0.6))
+                            .foregroundStyle(active ? Color.crimzon : Color.secondary)
                             .background(
                                 Capsule()
-                                    .fill(active ? Color.crimzon.opacity(0.18) : Color.clear)
+                                    .fill(active ? Color.crimzon.opacity(0.14) : Color.clear)
                             )
                         }
                         .buttonStyle(.plain)
@@ -75,7 +75,7 @@ struct ContentView: View {
         }
         .ignoresSafeArea(.keyboard)
         .tint(.crimzon)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 }
 
@@ -83,7 +83,7 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(Color.cardSurface.opacity(0.96), in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.8))
-            .shadow(color: Color.black.opacity(0.35), radius: 14, y: 6)
+            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
+            .shadow(color: Color.black.opacity(0.10), radius: 14, y: 6)
     }
 }
