@@ -262,8 +262,7 @@ struct MentorVerificationCard: View {
             }
         }
         .padding(14)
-        .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.surfaceBorder, lineWidth: 0.8))
+        .liquidGlassSurface(cornerRadius: 14)
     }
 }
 
@@ -289,45 +288,16 @@ struct MentorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isInChatThread {
-                HStack(spacing: 4) {
-                    ForEach(tabs, id: \.id) { tab in
-                        let active = store.mentorTab == tab.id
-                        Button {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                                store.isInChatThread = false
-                                store.mentorTab = tab.id
-                            }
-                        } label: {
-                            VStack(spacing: 3) {
-                                ZStack(alignment: .topTrailing) {
-                                    Image(systemName: tab.icon)
-                                        .font(.system(size: 16, weight: active ? .semibold : .regular))
-                                    if tab.id == 0 && store.mentorThreads.contains(where: \.unread) {
-                                        Circle()
-                                            .fill(Color.crimzon)
-                                            .frame(width: 7, height: 7)
-                                            .offset(x: 4, y: -2)
-                                    }
-                                }
-                                Text(tab.title)
-                                    .font(.system(size: 10, weight: active ? .semibold : .medium))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(active ? Color.crimzon : Color.secondary)
-                            .background(
-                                Capsule()
-                                    .fill(active ? Color.crimzon.opacity(0.14) : Color.clear)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
+                FloatingGlassTabDock(
+                    tabs: tabs,
+                    selectedTab: store.mentorTab,
+                    unreadTabId: store.mentorThreads.contains(where: \.unread) ? 0 : nil
+                ) { tabId in
+                    store.isInChatThread = false
+                    store.mentorTab = tabId
                 }
-                .padding(6)
-                .modifier(LiquidGlassCapsuleModifier())
                 .padding(.horizontal, 20)
                 .padding(.bottom, 2)
-                .background(Color.clear)
             }
         }
         .ignoresSafeArea(.keyboard)
@@ -406,20 +376,18 @@ private struct MentorRequestsTab: View {
                         .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                     }
                     MentorVerificationCard()
-                    // Minimal Altiq Filter Bar
+                    // Liquid Glass Filter Bar
                     HStack(spacing: 8) {
                         ForEach(filters, id: \.self) { item in
                             let active = filter == item
                             Button(item) {
-                                withAnimation(.easeInOut(duration: 0.18)) { filter = item }
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { filter = item }
                             }
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(active ? Color.crimzon : Color.cardSurface)
                             .foregroundStyle(active ? .white : .secondary)
-                            .overlay(Capsule().stroke(active ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
-                            .clipShape(Capsule())
+                            .liquidGlassPill(tint: active ? Color.crimzon.opacity(0.9) : nil, interactive: true)
                         }
                         Spacer()
                     }
@@ -576,17 +544,12 @@ private struct MentorRequestsTab: View {
                             }
                         }
                         .padding(16)
-                        .background(Color.cardSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Color.surfaceBorder, lineWidth: 0.75)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .liquidGlassSurface(cornerRadius: 20)
                     }
                 }
                 .padding(.horizontal)
                 .padding(.top, 6)
-                .padding(.bottom, 20)
+                .padding(.bottom, 86)
             }
             .background(AltiqBackground())
             .refreshable {
@@ -898,18 +861,7 @@ private struct MentorEarningsTab: View {
                             }
                         }
                         .padding(18)
-                        .background(
-                            LinearGradient(
-                                colors: [Color.crimzon.opacity(0.12), Color.crimzonDeep, Color.cardSurface],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Color.crimzon.opacity(0.28), lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .liquidGlassSurface(cornerRadius: 20, tint: Color.crimzonDeep.opacity(0.65), interactive: true)
                     }
                     .buttonStyle(.plain)
 
@@ -964,7 +916,7 @@ private struct MentorEarningsTab: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.bottom, 86)
             }
             .refreshable {
                 await store.loadFromSupabase()
@@ -1058,12 +1010,7 @@ private struct ServiceToggleCard: View {
                     .foregroundStyle(isOn ? Color.crimzon : .black.opacity(0.22))
             }
             .padding(14)
-            .background(Color.cardSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(isOn ? Color.crimzon.opacity(0.35) : Color.surfaceBorder, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .liquidGlassSurface(cornerRadius: 16, interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

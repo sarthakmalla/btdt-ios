@@ -442,10 +442,9 @@ struct AuthView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    .background(Color.crimzon.opacity(isSubmitting ? 0.6 : 1.0))
                     .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                    .shadow(color: Color.crimzon.opacity(0.32), radius: 12, y: 5)
+                    .liquidGlassPill(tint: Color.crimzon.opacity(isSubmitting ? 0.55 : 0.94), interactive: true)
+                    .shadow(color: Color.crimzon.opacity(0.28), radius: 12, y: 5)
                 }
                 .buttonStyle(.plain)
                 .disabled(isSubmitting)
@@ -482,10 +481,8 @@ struct AuthView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color.cardSurface)
                         .foregroundStyle(.primary)
-                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
-                        .clipShape(Capsule())
+                        .liquidGlassPill(interactive: true)
                     }
                     .buttonStyle(.plain)
                     .disabled(isSubmitting)
@@ -1219,8 +1216,7 @@ struct StudentOnboardingView: View {
                         .lineLimit(2...4)
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.cardSurface))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+                .liquidGlassSurface(cornerRadius: 18)
 
                 // Route Glass Card
                 VStack(spacing: 12) {
@@ -1343,8 +1339,7 @@ struct StudentOnboardingView: View {
                     }
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.cardSurface))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+                .liquidGlassSurface(cornerRadius: 18)
 
                 // Stage Horizontal Pills
                 VStack(alignment: .leading, spacing: 8) {
@@ -1367,12 +1362,8 @@ struct StudentOnboardingView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .background(selected ? Color.crimzon : Color.cardSurface)
                                 .foregroundStyle(selected ? .white : .secondary)
-                                .overlay(
-                                    Capsule().stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8)
-                                )
-                                .clipShape(Capsule())
+                                .liquidGlassPill(tint: selected ? Color.crimzon.opacity(0.9) : nil, interactive: true)
                             }
                             .buttonStyle(.plain)
                         }
@@ -1421,10 +1412,9 @@ struct StudentOnboardingView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    .background(Color.crimzon.opacity(isSaving ? 0.6 : 1.0))
                     .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                    .shadow(color: Color.crimzon.opacity(0.35), radius: 14, y: 6)
+                    .liquidGlassPill(tint: Color.crimzon.opacity(isSaving ? 0.55 : 0.94), interactive: true)
+                    .shadow(color: Color.crimzon.opacity(0.3), radius: 14, y: 6)
                 }
                 .buttonStyle(.plain)
                 .disabled(isSaving)

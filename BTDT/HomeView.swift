@@ -164,9 +164,7 @@ struct HomeView: View {
                             }
                         }
                         .padding(12)
-                        .background(Color.cardSurface.opacity(0.75))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .liquidGlassSurface(cornerRadius: 12)
 
                         if !store.studentBio.isEmpty {
                             Text(store.studentBio)
@@ -181,9 +179,8 @@ struct HomeView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
-                                    .background(Color.crimzon)
                                     .foregroundStyle(.white)
-                                    .clipShape(Capsule())
+                                    .liquidGlassPill(tint: Color.crimzon.opacity(0.92), interactive: true)
                             }
                             .buttonStyle(.plain)
 
@@ -192,24 +189,14 @@ struct HomeView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
-                                    .background(Color.cardSurface)
                                     .foregroundStyle(.primary)
-                                    .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
-                                    .clipShape(Capsule())
+                                    .liquidGlassPill(interactive: true)
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(16)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.crimzon.opacity(0.12), Color.crimzonDeep, Color.cardSurface],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.crimzon.opacity(0.28), lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .liquidGlassSurface(cornerRadius: 20, tint: Color.crimzonDeep.opacity(0.65))
 
                     // 1. Stage-Aware Next Milestone
                     VStack(alignment: .leading, spacing: 8) {
@@ -234,17 +221,15 @@ struct HomeView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(Color.crimzon.opacity(0.2))
                                 .foregroundStyle(Color.crimzon)
-                                .clipShape(Capsule())
+                                .liquidGlassPill(tint: Color.crimzon.opacity(0.14), interactive: true)
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .liquidGlassSurface(cornerRadius: 16)
 
                     // 2. Recent Mentor Activity
                     VStack(alignment: .leading, spacing: 10) {
@@ -262,8 +247,7 @@ struct HomeView: View {
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(14)
-                                .background(Color.cardSurface)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .liquidGlassSurface(cornerRadius: 14)
                         } else {
                             ForEach($store.threads.prefix(2)) { $thread in
                             NavigationLink(destination: ChatThreadView(thread: $thread)) {
@@ -286,8 +270,7 @@ struct HomeView: View {
                                     }
                                 }
                                 .padding(12)
-                                .background(Color.cardSurface)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .liquidGlassSurface(cornerRadius: 14)
                             }
                             .buttonStyle(.plain)
                             }
@@ -320,11 +303,10 @@ struct HomeView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(Color.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .liquidGlassSurface(cornerRadius: 14)
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 16)
+                .padding(.bottom, 86)
             }
             .refreshable {
                 await store.loadFromSupabase()
@@ -356,8 +338,6 @@ private struct QuickFactCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.cardSurface)
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .liquidGlassSurface(cornerRadius: 12)
     }
 }
