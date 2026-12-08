@@ -21,8 +21,6 @@ struct PeersView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var filter: PeerFilter = .all
     @State private var searchText = ""
-    @State private var isSearchExpanded = false
-    @FocusState private var searchFocused: Bool
     @State private var activeSheet: ActivePeerSheet? = nil
     @State private var pendingBookMentor: Peer? = nil
     @State private var selectedGroup: RemotePeerGroup? = nil
@@ -112,43 +110,31 @@ struct PeersView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if isSearchExpanded || !searchText.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.crimzon)
-                        TextField("Search mentors, uni, country or language", text: $searchText)
-                            .focused($searchFocused)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                        if !searchText.isEmpty || isSearchExpanded {
-                            Button {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                    searchText = ""
-                                    isSearchExpanded = false
-                                    searchFocused = false
-                                }
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    TextField("Search mentors, uni, country or language", text: $searchText)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .liquidGlassPill(interactive: false)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 6)
-                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Color.cardSurface)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
-                        Picker("Filter", selection: $filter) {
+                Picker("Filter", selection: $filter) {
                     ForEach(PeerFilter.allCases, id: \.self) { f in
                         Text(f.rawValue).tag(f)
                     }
@@ -160,9 +146,12 @@ struct PeersView: View {
                         .font(.caption.monospaced().weight(.semibold))
                         .foregroundStyle(Color.crimzon)
                     Spacer()
-                    Text("\(filteredPeers.count) mentors")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                        Text("\(filteredPeers.count) mentors · \(routePeers.filter(\.isOnline).count) online")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 if let actionError {
@@ -188,7 +177,9 @@ struct PeersView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(20)
-                        .liquidGlassSurface(cornerRadius: 14)
+                        .background(Color.cardSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
                         ForEach(filteredPeers) { peer in
                         VStack(alignment: .leading, spacing: 8) {
@@ -282,7 +273,9 @@ struct PeersView: View {
                             }
                         }
                         .padding(12)
-                        .liquidGlassSurface(cornerRadius: 14)
+                        .background(Color.cardSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
                 }
@@ -366,7 +359,9 @@ struct PeersView: View {
                                 }
                             }
                             .padding(12)
-                            .liquidGlassSurface(cornerRadius: 14)
+                            .background(Color.cardSurface)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
                     .padding(.top, 6)
@@ -381,55 +376,13 @@ struct PeersView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 86)
+            .padding(.bottom, 16)
             }
-            .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await store.loadFromSupabase()
             }
-            }
             .background(AltiqBackground())
-            .navigationTitle("Mentors")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
-                }
-                .hideGlassBackground()
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 10) {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
-                            Text("\(routePeers.filter(\.isOnline).count) Online")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.green)
-                        }
-                        Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                                if isSearchExpanded {
-                                    searchText = ""
-                                    isSearchExpanded = false
-                                    searchFocused = false
-                                } else {
-                                    isSearchExpanded = true
-                                    Task { @MainActor in
-                                        try? await Task.sleep(for: .milliseconds(60))
-                                        searchFocused = true
-                                    }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: isSearchExpanded ? "xmark" : "magnifyingglass")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(isSearchExpanded ? Color.crimzon : .primary)
-                                .frame(width: 30, height: 30)
-                                .liquidGlassPill(interactive: true)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .hideGlassBackground()
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $activeSheet, onDismiss: {
                 if let next = pendingBookMentor {
                     pendingBookMentor = nil

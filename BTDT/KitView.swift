@@ -31,6 +31,10 @@ struct KitView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        Text("\(store.completedKitCount)/\(store.kitTasks.count)")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                            .foregroundStyle(Color.crimzon)
                     }
                     .padding(.vertical, 4)
                 }
@@ -73,20 +77,7 @@ struct KitView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Relocation Kit")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.selectedTab = 0 } label: { BTDTLogoMark(size: 18) }
-                }
-                .hideGlassBackground()
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text("\(store.completedKitCount)/\(store.kitTasks.count) Done")
-                        .font(.caption2.monospacedDigit().weight(.bold))
-                        .foregroundStyle(Color.crimzon)
-                }
-                .hideGlassBackground()
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -225,5 +216,7 @@ struct KitZoneDetailView: View {
         .background(AltiqBackground())
         .navigationTitle(phase.rawValue)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { store.isInChatThread = true }
+        .onDisappear { store.isInChatThread = false }
     }
 }

@@ -1,33 +1,29 @@
 import SwiftUI
 
-struct DockTabItem: Identifiable {
+struct TopTabItem {
     let id: Int
     let title: String
     let icon: String
     var showBadge: Bool = false
 }
 
-struct FloatingDockBar: View {
-    let tabs: [DockTabItem]
-    @Binding var selectedTab: Int
-    var onSelect: (() -> Void)? = nil
-    @Namespace private var pillNamespace
+struct TopTabStripView: View {
+    let items: [TopTabItem]
+    @Binding var selection: Int
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(tabs) { tab in
-                let active = selectedTab == tab.id
+        HStack(spacing: 0) {
+            ForEach(items, id: \.id) { tab in
+                let active = selection == tab.id
                 Button {
-                    onSelect?()
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                        selectedTab = tab.id
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        selection = tab.id
                     }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 4) {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 16, weight: active ? .semibold : .regular))
-                                .scaleEffect(active ? 1.06 : 1.0)
                             if tab.showBadge {
                                 Circle()
                                     .fill(Color.crimzon)
@@ -36,74 +32,145 @@ struct FloatingDockBar: View {
                             }
                         }
                         Text(tab.title)
-                            .font(.system(size: 10, weight: active ? .semibold : .medium))
+                            .font(.system(size: 9.5, weight: active ? .semibold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .contentShape(Capsule())
                     .foregroundStyle(active ? Color.crimzon : Color.secondary)
-                    .background {
-                        if active {
-                            Capsule()
-                                .fill(Color.crimzon.opacity(0.14))
-                                .matchedGeometryEffect(id: "active_dock_pill", in: pillNamespace)
-                        }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
+                    .padding(.bottom, 7)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(active ? Color.crimzon : Color.clear)
+                            .frame(height: 2.5)
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .modifier(LiquidGlassCapsuleModifier())
-        .sensoryFeedback(.selection, trigger: selectedTab)
+        .overlay(alignment: .bottom) {
+            Divider()
+        }
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject var store: BTDTStore
     @StateObject private var supabase = SupabaseService.shared
+    @State private var showProfileSheet = false
 
-    private var tabs: [DockTabItem] {
-        var base: [DockTabItem] = [
-            DockTabItem(id: 0, title: "Home", icon: "house.fill"),
-            DockTabItem(id: 1, title: "Mentors", icon: "person.2.fill"),
-            DockTabItem(id: 2, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.threads.contains(where: \.unread)),
-            DockTabItem(id: 3, title: "Kit", icon: "briefcase.fill"),
-            DockTabItem(id: 4, title: "Sessions", icon: "calendar")
+    private var destinationLabel: String {
+        store.universityUndecided ? store.targetCountry : store.targetUniversity
+    }
+
+    private var tabs: [TopTabItem] {
+        var base: [TopTabItem] = [
+            TopTabItem(id: 0, title: "Home", icon: "house.fill"),
+            TopTabItem(id: 1, title: "Mentors", icon: "person.2.fill"),
+            TopTabItem(id: 2, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.threads.contains(where: \.unread)),
+            TopTabItem(id: 3, title: "Kit", icon: "briefcase.fill"),
+            TopTabItem(id: 4, title: "Sessions", icon: "calendar")
         ]
         if store.isAdmin || store.userRole == "admin" || supabase.currentRole == "admin" {
-            base.append(DockTabItem(id: 5, title: "Admin", icon: "shield.lefthalf.filled"))
+            base.append(TopTabItem(id: 5, title: "Admin", icon: "shield.lefthalf.filled"))
         }
         return base
     }
 
     var body: some View {
-        ZStack {
-            switch store.selectedTab {
-            case 0: HomeView()
-            case 1: PeersView()
-            case 2: ChatView()
-            case 3: KitView()
-            case 5: AdminView()
-            default: SessionsView()
-            }
-        }
-        .id(store.selectedTab)
-        .transition(.opacity.combined(with: .scale(scale: 0.985)))
-        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: store.selectedTab)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
             if !store.isInChatThread {
-                FloatingDockBar(tabs: tabs, selectedTab: $store.selectedTab) {
-                    store.isInChatThread = false
+                VStack(spacing: 0) {
+                    // Row 1: Brand Logo + User Profile Pill
+                    HStack(spacing: 10) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                store.selectedTab = 0
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                BTDTLogoMark(size: 20)
+                                Text("BTDT")
+                                    .font(.title3.bold())
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button {
+                            showProfileSheet = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(store.userName.isEmpty ? "Student" : store.userName)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text("\(store.homeCountry) → \(destinationLabel)")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(Color.crimzon)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                }
+                                PeerAvatarView(
+                                    name: store.userName.isEmpty ? "S" : store.userName,
+                                    avatarUrl: store.avatarUrl,
+                                    photoData: store.studentPhotoData,
+                                    size: 32
+                                )
+                                .overlay(Circle().stroke(Color.crimzon.opacity(0.4), lineWidth: 1))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
+
+                    // Row 2: Facebook-style Top Tab Bar directly below BTDT
+                    TopTabStripView(
+                        items: tabs,
+                        selection: Binding(
+                            get: { store.selectedTab },
+                            set: { newVal in
+                                store.isInChatThread = false
+                                store.selectedTab = newVal
+                            }
+                        )
+                    )
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 6)
-                .background(Color.clear)
+                .background(Color.cardSurface.ignoresSafeArea(edges: .top))
             }
+
+            Group {
+                switch store.selectedTab {
+                case 0: HomeView()
+                case 1: PeersView()
+                case 2: ChatView()
+                case 3: KitView()
+                case 5: AdminView()
+                default: SessionsView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.keyboard)
+        .sheet(isPresented: $showProfileSheet) {
+            NavigationStack {
+                StudentOnboardingView(isEditingProfile: true)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { showProfileSheet = false }
+                                .foregroundStyle(Color.crimzon)
+                        }
+                        .hideGlassBackground()
+                    }
+            }
+            .preferredColorScheme(.light)
+        }
         .tint(.crimzon)
         .preferredColorScheme(.light)
     }

@@ -1,133 +1,147 @@
 import SwiftUI
 import PhotosUI
 
-struct MentorTopBar: ViewModifier {
+struct MentorHeaderBar: View {
     @EnvironmentObject var store: BTDTStore
     @State private var showNotifications = false
     @State private var isUpdatingStatus = false
     @State private var statusToggleError: String? = nil
-    var showSignOut = false
 
     private var unreadCount: Int {
         store.mentorRequests.filter { $0.status == "pending" }.count
     }
 
-    func body(content: Content) -> some View {
-        content
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        guard !isUpdatingStatus else { return }
-                        let previous = store.isMentorOnline
-                        let next = !previous
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            store.isMentorOnline = next
-                            if !next { store.lastOnlineDate = Date() }
-                        }
-                        isUpdatingStatus = true
-                        Task {
-                            defer { isUpdatingStatus = false }
-                            do {
-                                try await SupabaseService.shared.saveProfileDetails(isOnline: next)
-                            } catch {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    store.isMentorOnline = previous
-                                }
-                                statusToggleError = "Could not update online status: \(error.localizedDescription)"
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(store.isMentorOnline ? Color.green : Color.red)
-                                .frame(width: 8, height: 8)
-                            Text(store.isMentorOnline ? "Online" : "Offline")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(store.isMentorOnline ? .green : .red)
-                        }
-                    }
-                    .disabled(isUpdatingStatus)
-
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    store.mentorTab = 0
                 }
-                .hideGlassBackground()
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 10) {
-                        Button {
-                            showNotifications = true
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "bell.fill")
-                                    .font(.caption.weight(.semibold))
-                                if unreadCount > 0 {
-                                    Text("\(unreadCount)")
-                                        .font(.caption2.monospacedDigit().weight(.bold))
-                                }
-                            }
-                            .foregroundStyle(unreadCount > 0 ? Color.crimzon : .primary)
-                        }
-
-                        if showSignOut {
-                            Button("Sign Out", role: .destructive) { store.signOut() }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.red)
-                        }
-                    }
+            } label: {
+                HStack(spacing: 8) {
+                    BTDTLogoMark(size: 20)
+                    Text("BTDT")
+                        .font(.title3.bold())
+                        .foregroundStyle(.primary)
+                    Text("MENTOR")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.crimzon)
                 }
-                .hideGlassBackground()
             }
-            .sheet(isPresented: $showNotifications) {
-                NavigationStack {
-                    List {
-                        Section("Notifications") {
-                            if store.mentorRequests.isEmpty {
-                                Text("No notifications yet.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            ForEach(store.mentorRequests) { req in
-                                Button {
-                                    showNotifications = false
-                                    store.mentorTab = 1
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: req.status == "pending" ? "bell.badge.fill" : "checkmark.circle.fill")
-                                            .foregroundStyle(req.status == "pending" ? Color.crimzon : .green)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("\(req.studentName) · \(req.tier)")
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                            Text(req.topic)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                guard !isUpdatingStatus else { return }
+                let previous = store.isMentorOnline
+                let next = !previous
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.isMentorOnline = next
+                    if !next { store.lastOnlineDate = Date() }
+                }
+                isUpdatingStatus = true
+                Task {
+                    defer { isUpdatingStatus = false }
+                    do {
+                        try await SupabaseService.shared.saveProfileDetails(isOnline: next)
+                    } catch {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            store.isMentorOnline = previous
+                        }
+                        statusToggleError = "Could not update online status: \(error.localizedDescription)"
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(store.isMentorOnline ? Color.green : Color.red)
+                        .frame(width: 7, height: 7)
+                    Text(store.isMentorOnline ? "Online" : "Offline")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(store.isMentorOnline ? .green : .red)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isUpdatingStatus)
+
+            Button {
+                showNotifications = true
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "bell.fill")
+                        .font(.caption.weight(.semibold))
+                    if unreadCount > 0 {
+                        Text("\(unreadCount)")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                    }
+                }
+                .foregroundStyle(unreadCount > 0 ? Color.crimzon : .primary)
+            }
+            .buttonStyle(.plain)
+
+            if store.mentorTab == 3 {
+                Button("Sign Out", role: .destructive) { store.signOut() }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+        .sheet(isPresented: $showNotifications) {
+            NavigationStack {
+                List {
+                    Section("Notifications") {
+                        if store.mentorRequests.isEmpty {
+                            Text("No notifications yet.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(store.mentorRequests) { req in
+                            Button {
+                                showNotifications = false
+                                store.mentorTab = 1
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: req.status == "pending" ? "bell.badge.fill" : "checkmark.circle.fill")
+                                        .foregroundStyle(req.status == "pending" ? Color.crimzon : .green)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(req.studentName) · \(req.tier)")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Text(req.topic)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
                                     }
                                 }
-                                .buttonStyle(.plain)
                             }
+                            .buttonStyle(.plain)
                         }
-                    }
-                    .scrollContentBackground(.hidden)
-                    .background(AltiqBackground())
-                    .navigationTitle("Notifications")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { showNotifications = false }
-                                .foregroundStyle(Color.crimzon)
-                        }
-                        .hideGlassBackground()
                     }
                 }
-                .presentationDetents([.medium])
-                .preferredColorScheme(.light)
+                .scrollContentBackground(.hidden)
+                .background(AltiqBackground())
+                .navigationTitle("Notifications")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { showNotifications = false }
+                            .foregroundStyle(Color.crimzon)
+                    }
+                    .hideGlassBackground()
+                }
             }
-            .alert("Status Update Failed", isPresented: Binding(get: { statusToggleError != nil }, set: { if !$0 { statusToggleError = nil } })) {
-                Button("OK", role: .cancel) { statusToggleError = nil }
-            } message: {
-                Text(statusToggleError ?? "")
-            }
+            .presentationDetents([.medium])
+            .preferredColorScheme(.light)
+        }
+        .alert("Status Update Failed", isPresented: Binding(get: { statusToggleError != nil }, set: { if !$0 { statusToggleError = nil } })) {
+            Button("OK", role: .cancel) { statusToggleError = nil }
+        } message: {
+            Text(statusToggleError ?? "")
+        }
     }
 }
 
@@ -270,39 +284,44 @@ struct MentorVerificationCard: View {
 struct MentorView: View {
     @EnvironmentObject var store: BTDTStore
 
-    private var tabs: [DockTabItem] {
+    private var tabs: [TopTabItem] {
         [
-            DockTabItem(id: 0, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
-            DockTabItem(id: 1, title: "Requests", icon: "tray.full.fill"),
-            DockTabItem(id: 2, title: "Earnings", icon: "eurosign.circle.fill"),
-            DockTabItem(id: 3, title: "Profile", icon: "person.crop.circle.fill")
+            TopTabItem(id: 0, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
+            TopTabItem(id: 1, title: "Requests", icon: "tray.full.fill"),
+            TopTabItem(id: 2, title: "Earnings", icon: "eurosign.circle.fill"),
+            TopTabItem(id: 3, title: "Profile", icon: "person.crop.circle.fill")
         ]
     }
 
     var body: some View {
-        ZStack {
-            switch store.mentorTab {
-            case 0: MentorMenteesTab()
-            case 1: MentorRequestsTab()
-            case 2: MentorEarningsTab()
-            default: MentorProfileTab()
-            }
-        }
-        .id(store.mentorTab)
-        .transition(.opacity.combined(with: .scale(scale: 0.985)))
-        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: store.mentorTab)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
             if !store.isInChatThread {
-                FloatingDockBar(tabs: tabs, selectedTab: $store.mentorTab) {
-                    store.isInChatThread = false
+                VStack(spacing: 0) {
+                    MentorHeaderBar()
+                    TopTabStripView(
+                        items: tabs,
+                        selection: Binding(
+                            get: { store.mentorTab },
+                            set: { newVal in
+                                store.isInChatThread = false
+                                store.mentorTab = newVal
+                            }
+                        )
+                    )
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 2)
-                .background(Color.clear)
+                .background(Color.cardSurface.ignoresSafeArea(edges: .top))
             }
+
+            Group {
+                switch store.mentorTab {
+                case 0: MentorMenteesTab()
+                case 1: MentorRequestsTab()
+                case 2: MentorEarningsTab()
+                default: MentorProfileTab()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.keyboard)
         .tint(.crimzon)
         .preferredColorScheme(.light)
     }
@@ -564,9 +583,7 @@ private struct MentorRequestsTab: View {
             .refreshable {
                 await store.loadFromSupabase()
             }
-            .navigationTitle("Requests")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(MentorTopBar())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -699,9 +716,7 @@ private struct MentorMenteesTab: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Chat")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(MentorTopBar())
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showChecklistSheet) {
                 NavigationStack {
                     Form {
@@ -942,9 +957,7 @@ private struct MentorEarningsTab: View {
                 await store.loadFromSupabase()
             }
             .background(AltiqBackground())
-            .navigationTitle("Earnings")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(MentorTopBar())
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSessionsBreakdown) {
                 NavigationStack {
                     List {
@@ -1466,9 +1479,7 @@ private struct MentorProfileTab: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Mentor Profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(MentorTopBar(showSignOut: true))
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAuraReviews) {
                 NavigationStack {
                     List {
