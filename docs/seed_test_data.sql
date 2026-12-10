@@ -201,13 +201,22 @@ begin
     available_end = excluded.available_end,
     calendar_connected = excluded.calendar_connected;
 
-  -- 3. Seed Campus Peer Groups & Memberships
-  insert into public.peer_groups (id, name, university, home_country) values
-    (v_grp_tum,  'India -> TU Munich Fall Intake',    'TU Munich',             'India'),
-    (v_grp_rwth, 'India -> RWTH Aachen Fall Intake',  'RWTH Aachen',           'India'),
-    (v_grp_uwr,  'India -> University of Wrocław',    'University of Wrocław', 'India'),
-    (v_grp_oxf,  'Global -> University of Oxford',    'University of Oxford',  'Nigeria')
-  on conflict (id) do nothing;
+  -- 3. Seed Campus Peer Groups & Memberships (reuse existing groups if already present)
+  if not exists (select 1 from public.peer_groups where university = 'TU Munich' and home_country = 'India') then
+    insert into public.peer_groups (id, name, university, home_country) values (v_grp_tum, 'India → TU Munich Fall Intake', 'TU Munich', 'India');
+  end if;
+  if not exists (select 1 from public.peer_groups where university = 'RWTH Aachen' and home_country = 'India') then
+    insert into public.peer_groups (id, name, university, home_country) values (v_grp_rwth, 'India → RWTH Aachen', 'RWTH Aachen', 'India');
+  end if;
+  if not exists (select 1 from public.peer_groups where university = 'University of Wrocław' and home_country = 'India') then
+    insert into public.peer_groups (id, name, university, home_country) values (v_grp_uwr, 'India → University of Wrocław', 'University of Wrocław', 'India');
+  end if;
+  if not exists (select 1 from public.peer_groups where university = 'University of Oxford' and home_country = 'Nigeria') then
+    insert into public.peer_groups (id, name, university, home_country) values (v_grp_oxf, 'Nigeria → University of Oxford', 'University of Oxford', 'Nigeria');
+  end if;
+
+  select id into v_grp_tum from public.peer_groups where university = 'TU Munich' and home_country = 'India' limit 1;
+  select id into v_grp_uwr from public.peer_groups where university = 'University of Wrocław' and home_country = 'India' limit 1;
 
   insert into public.group_memberships (group_id, user_id, status) values
     (v_grp_uwr, v_priya, 'approved'),

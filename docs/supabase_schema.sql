@@ -149,6 +149,7 @@ create policy "Public can view approved profiles"
     )
   );
 
+drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
   with check (id = auth.uid() or public.is_admin());
@@ -281,6 +282,7 @@ create policy "Thread participants can create threads"
     )
   );
 
+drop policy if exists "Thread participants can view messages" on public.chat_messages;
 create policy "Thread participants can view messages"
   on public.chat_messages for select
   using (
