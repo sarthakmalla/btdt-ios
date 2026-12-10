@@ -6,7 +6,7 @@ Native SwiftUI iOS app connecting incoming international students with verified 
 
 | Splash | Log In | Home | Mentors | Relocation Kit |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/splash-iphone.png" alt="BTDT Splash screen" width="175" /> | <img src="docs/screenshots/login-iphone.png" alt="BTDT Log In screen" width="175" /> | <img src="docs/screenshots/home-iphone.png" alt="BTDT Home screen" width="175" /> | <img src="docs/screenshots/mentors-iphone.png" alt="BTDT Mentors screen" width="175" /> | <img src="docs/screenshots/kit-iphone.png" alt="BTDT Relocation Kit screen" width="175" /> |
+| <img src="docs/screenshots/splash-iphone.png?raw=true" alt="BTDT Splash screen" width="160" /> | <img src="docs/screenshots/login-iphone.png?raw=true" alt="BTDT Log In screen" width="160" /> | <img src="docs/screenshots/home-iphone.png?raw=true" alt="BTDT Home screen" width="160" /> | <img src="docs/screenshots/mentors-iphone.png?raw=true" alt="BTDT Mentors screen" width="160" /> | <img src="docs/screenshots/kit-iphone.png?raw=true" alt="BTDT Relocation Kit screen" width="160" /> |
 
 ## Key Features
 - **Authentication & Role-Based Onboarding:** Email/password sign-up and log-in with password strength checks, Sign in with Apple & Google OAuth (PKCE), `.edu` mentor verification + Student ID upload, and student route onboarding across 30 universities in 11 countries.
