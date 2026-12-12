@@ -211,8 +211,10 @@ final class SupabaseService: ObservableObject {
                 return false
             }
             if http.statusCode == 400 || http.statusCode == 401 {
+                let expiredUid = self.currentUserId
                 self.signOut()
-                NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil)
+                let userInfo: [AnyHashable: Any]? = expiredUid.map { ["uid": $0] }
+                NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil, userInfo: userInfo)
                 return false
             }
             guard http.statusCode < 400,
