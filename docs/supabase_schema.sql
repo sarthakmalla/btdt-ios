@@ -384,7 +384,8 @@ begin
       split_part(coalesce(new.email, ''), '@', 1)
     ),
     'student',
-    'pending'
+    'pending',
+    coalesce(new.raw_user_meta_data->>'home_country', '')
   )
   on conflict (id) do nothing;
   return new;
