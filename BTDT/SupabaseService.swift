@@ -174,6 +174,13 @@ final class SupabaseService: ObservableObject {
         didSet { UserDefaults.standard.set(currentRole, forKey: "btdt_sb_role") }
     }
 
+    // Isolated in-memory password recovery state (never written to Keychain or active session)
+    @Published var showPasswordResetSheet: Bool = false
+    @Published var recoveryAccessToken: String? = nil
+    @Published var isExchangingRecoveryToken: Bool = false
+    @Published var recoveryError: String? = nil
+    @Published var passwordResetSuccessNotice: String? = nil
+
     private init() {
         // Migrate legacy plaintext tokens into iOS Keychain if present, then scrub UserDefaults
         if let legacyAccess = UserDefaults.standard.string(forKey: "btdt_sb_access_token") {
@@ -368,9 +375,124 @@ final class SupabaseService: ObservableObject {
 
     func resetPassword(email: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
-        let body = try JSONSerialization.data(withJSONObject: ["email": email])
-        guard let req = makeRequest(path: "/auth/v1/recover", method: "POST", body: body, useAuthHeader: false) else { return }
+        let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let encodedRedirect = "btdt%3A%2F%2Freset-password"
+        let body = try JSONSerialization.data(withJSONObject: ["email": clean])
+        guard let req = makeRequest(path: "/auth/v1/recover?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
         try await perform(req, retryOnUnauthorized: false)
+    }
+
+    nonisolated static func isPasswordRecoveryURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "btdt" else { return false }
+        if url.host?.lowercased() == "reset-password" { return true }
+        return url.path.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "reset-password"
+    }
+
+    func dismissPasswordReset() {
+        showPasswordResetSheet = false
+        recoveryAccessToken = nil
+        recoveryError = nil
+        isExchangingRecoveryToken = false
+    }
+
+    func handlePasswordRecoveryURL(_ url: URL) async {
+        guard Self.isPasswordRecoveryURL(url) else { return }
+        recoveryAccessToken = nil
+        recoveryError = nil
+        isExchangingRecoveryToken = false
+        passwordResetSuccessNotice = nil
+        showPasswordResetSheet = true
+
+        let queryParams = parseCallbackParams(url.query)
+        let fragmentParams = parseCallbackParams(url.fragment)
+
+        let errCode = (fragmentParams["error_code"] ?? queryParams["error_code"])?.lowercased()
+        let err = (fragmentParams["error"] ?? queryParams["error"])?.lowercased()
+        let errDesc = fragmentParams["error_description"] ?? queryParams["error_description"]
+        if errCode == "otp_expired" || err == "access_denied" {
+            recoveryError = "This password reset link has expired or was already used. Request a new link below."
+            return
+        }
+        if let errMsg = errDesc ?? err, !errMsg.isEmpty {
+            recoveryError = errMsg
+            return
+        }
+
+        // Format 1: Default {{ .ConfirmationURL }} redirect (#access_token=...&type=recovery)
+        if let token = fragmentParams["access_token"] ?? queryParams["access_token"], !token.isEmpty {
+            if let cbType = (fragmentParams["type"] ?? queryParams["type"])?.lowercased(), cbType != "recovery" {
+                recoveryError = "This link is not a valid password reset link."
+                return
+            }
+            recoveryAccessToken = token
+            return
+        }
+
+        // Format 2: Direct scanner-safe link (btdt://reset-password?token_hash=...&type=recovery)
+        if let tokenHash = queryParams["token_hash"] ?? fragmentParams["token_hash"], !tokenHash.isEmpty {
+            let verifyType = (queryParams["type"] ?? fragmentParams["type"] ?? "recovery").lowercased()
+            guard verifyType == "recovery" else {
+                recoveryError = "This link is not a valid password reset link."
+                return
+            }
+            guard SupabaseConfig.isConfigured else {
+                recoveryAccessToken = "offline-recovery-token"
+                return
+            }
+            isExchangingRecoveryToken = true
+            defer { isExchangingRecoveryToken = false }
+            do {
+                let body = try JSONSerialization.data(withJSONObject: [
+                    "token_hash": tokenHash,
+                    "type": "recovery"
+                ])
+                guard let req = makeRequest(path: "/auth/v1/verify", method: "POST", body: body, useAuthHeader: false) else {
+                    recoveryError = "Could not verify password reset link."
+                    return
+                }
+                let data = try await perform(req, retryOnUnauthorized: false)
+                let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+                if let token = auth.access_token, !token.isEmpty {
+                    recoveryAccessToken = token
+                } else {
+                    recoveryError = "This password reset link has expired or was already used. Request a new link below."
+                }
+            } catch {
+                recoveryError = "This password reset link has expired or was already used. Request a new link below."
+            }
+            return
+        }
+
+        recoveryError = "Invalid or incomplete password reset link. Request a new link below."
+    }
+
+    func completePasswordReset(newPassword: String) async throws {
+        guard let recoveryToken = recoveryAccessToken, !recoveryToken.isEmpty else {
+            let msg = "Your reset session expired. Please request a new password reset link."
+            recoveryError = msg
+            throw NSError(domain: "SupabaseRecovery", code: 401, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        guard SupabaseConfig.isConfigured else {
+            dismissPasswordReset()
+            passwordResetSuccessNotice = "Password updated. Log in with your new password."
+            return
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["password": newPassword])
+        guard var req = makeRequest(path: "/auth/v1/user", method: "PUT", body: body, useAuthHeader: false) else { return }
+        req.setValue("Bearer \(recoveryToken)", forHTTPHeaderField: "Authorization")
+        do {
+            try await perform(req, retryOnUnauthorized: false)
+        } catch let err as NSError {
+            if err.code == 401 || err.code == 403 {
+                recoveryAccessToken = nil
+                recoveryError = "Your reset link expired before saving. Request a new link below."
+            }
+            throw err
+        }
+        recoveryAccessToken = nil
+        recoveryError = nil
+        showPasswordResetSheet = false
+        passwordResetSuccessNotice = "Password updated. Log in with your new password."
     }
 
     private func makePKCEPair() -> (verifier: String, challenge: String) {

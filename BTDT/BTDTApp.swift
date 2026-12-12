@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct BTDTApp: App {
     @StateObject private var store = BTDTStore()
+    @StateObject private var supabase = SupabaseService.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
     @State private var splashMinElapsed = false
@@ -85,6 +86,18 @@ struct BTDTApp: App {
                 if phase == .active && store.isSignedIn {
                     Task { await store.loadFromSupabase() }
                 }
+            }
+            .onOpenURL { url in
+                if SupabaseService.isPasswordRecoveryURL(url) {
+                    showSplash = false
+                    Task { await supabase.handlePasswordRecoveryURL(url) }
+                }
+            }
+            .sheet(isPresented: $supabase.showPasswordResetSheet, onDismiss: {
+                supabase.dismissPasswordReset()
+            }) {
+                PasswordResetSheet()
+                    .environmentObject(store)
             }
         }
     }
