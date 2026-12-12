@@ -804,8 +804,33 @@ final class BTDTStore: ObservableObject {
             ))
         }
         guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-        self.threads = loaded
-        self.mentorThreads = loaded.filter { $0.isMentorThread }
+        // Deduplicate reversed duplicate threads for the same peer without dropping any thread that has messages.
+        let expectMentor = (self.userRole == "mentor")
+        var groupedByPeer: [String: [ChatThread]] = [:]
+        var peerOrder: [String] = []
+        for t in loaded {
+            let key = t.peer.remoteId ?? t.id.uuidString
+            if groupedByPeer[key] == nil { peerOrder.append(key) }
+            groupedByPeer[key, default: []].append(t)
+        }
+        var deduped: [ChatThread] = []
+        for key in peerOrder {
+            let group = groupedByPeer[key] ?? []
+            if group.count <= 1 {
+                deduped.append(contentsOf: group)
+            } else {
+                let nonEmpty = group.filter { !$0.messages.isEmpty }
+                if !nonEmpty.isEmpty {
+                    deduped.append(contentsOf: nonEmpty)
+                } else if let roleMatched = group.first(where: { $0.isMentorThread == expectMentor }) {
+                    deduped.append(roleMatched)
+                } else if let first = group.first {
+                    deduped.append(first)
+                }
+            }
+        }
+        self.threads = deduped
+        self.mentorThreads = deduped.filter { $0.isMentorThread || (expectMentor && !$0.messages.isEmpty) }
 
         self.sessions = remoteBookings
             .filter { $0.student_id == uid }

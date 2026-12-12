@@ -142,10 +142,20 @@ struct ChatThreadView: View {
     private func ensureRemoteThreadId() async throws -> String? {
         if let rid = thread.remoteId { return rid }
         guard SupabaseConfig.isConfigured else { return thread.id.uuidString.lowercased() }
-        guard let mentorId = thread.peer.remoteId else {
-            throw NSError(domain: "BTDTChat", code: 400, userInfo: [NSLocalizedDescriptionKey: "Cannot message mentor without a server profile."])
+        guard let peerId = thread.peer.remoteId else {
+            throw NSError(domain: "BTDTChat", code: 400, userInfo: [NSLocalizedDescriptionKey: "Cannot message user without a server profile."])
         }
-        if let created = try await SupabaseService.shared.createOrGetThread(mentorId: mentorId) {
+        let isMentorSide = thread.isMentorThread || store.userRole == "mentor"
+        let created: RemoteChatThread?
+        if isMentorSide {
+            guard let myId = SupabaseService.shared.currentUserId else {
+                throw NSError(domain: "BTDTChat", code: 401, userInfo: [NSLocalizedDescriptionKey: "You must be signed in to start a chat."])
+            }
+            created = try await SupabaseService.shared.createOrGetThread(studentId: peerId, mentorId: myId)
+        } else {
+            created = try await SupabaseService.shared.createOrGetThread(mentorId: peerId)
+        }
+        if let created {
             thread.remoteId = created.id
             return created.id
         }
@@ -205,12 +215,37 @@ struct ChatThreadView: View {
         let lower = text.lowercased()
         let blockedKeywords = ["whatsapp", "telegram", "instagram", "snapchat", "signal", "gmail", "yahoo", "outlook", "http://", "https://", "wa.me/", "t.me/"]
         if blockedKeywords.contains(where: { lower.contains($0) }) { return true }
-        if text.contains("@") { return true }
+
+        // Block email addresses (e.g. user@domain.com) while allowing standalone '@' like "meet @ mensa"
+        let emailPattern = #"[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#
+        if text.range(of: emailPattern, options: .regularExpression) != nil { return true }
+
+        // Block @handles (e.g. @alex_muc, (@john.doe)) while ignoring clock times like @5pm or @10:30
+        let handlePattern = #"(?:^|[\s(\[{,:;])@([A-Za-z0-9_][A-Za-z0-9_.]{1,30})"#
+        if let handleRegex = try? NSRegularExpression(pattern: handlePattern) {
+            let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+            for match in handleRegex.matches(in: text, range: nsRange) {
+                if let r = Range(match.range(at: 1), in: text) {
+                    let body = String(text[r]).lowercased()
+                    let isClockTime = body.range(of: #"^\d{1,2}(?:[:.]\d{2})?(?:am|pm|h|uhr)?$"#, options: .regularExpression) != nil
+                    if !isClockTime { return true }
+                }
+            }
+        }
+
+        // Detect links, mailto:, and bare URLs via NSDataDetector + bare domain/shortlink regex
+        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
+           detector.firstMatch(in: text, options: [], range: fullRange) != nil {
+            return true
+        }
+        let bareLinkPattern = #"\b(?:www\.[a-z0-9-]+\.[a-z]{2,24}|(?:instagram\.com|instagr\.am|discord\.gg|discord\.com|bit\.ly|tinyurl\.com|t\.co|linktr\.ee|wa\.me|t\.me|telegram\.me|linkedin\.com|facebook\.com|fb\.com|x\.com|twitter\.com|tiktok\.com|zoom\.us|calendly\.com|meet\.google\.com)(?:/[^\s]*)?|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|io|gg|ly|app|edu|gov|co\.uk)(?:/[^\s]*)?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z]{2,12}/[^\s]+)"#
+        if lower.range(of: bareLinkPattern, options: .regularExpression) != nil { return true }
+
         // Match contiguous phone-like sequences (7+ digits inside a phone token), not unrelated numbers across a sentence
         let phoneRegex = #"(?:(?:\+|00)\d{1,3}[\s\-().]*)?(?:\(?\d{2,4}\)?[\s\-.]?){2,}\d{2,4}"#
         if let regex = try? NSRegularExpression(pattern: phoneRegex) {
-            let range = NSRange(text.startIndex..<text.endIndex, in: text)
-            let matches = regex.matches(in: text, range: range)
+            let matches = regex.matches(in: text, range: fullRange)
             for match in matches {
                 if let swiftRange = Range(match.range, in: text) {
                     let token = String(text[swiftRange]).trimmingCharacters(in: .whitespacesAndNewlines)
