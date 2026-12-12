@@ -12,7 +12,21 @@ struct AuthView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var showPassword = false
-    @State private var acceptedTerms = true
+    enum LegalDocument: String, Identifiable {
+        case terms = "Terms of Service"
+        case privacy = "Privacy Policy"
+        var id: String { rawValue }
+        var placeholderBody: String {
+            switch self {
+            case .terms:
+                return "[PLACEHOLDER — Replace with final BTDT Terms of Service before launch.]\n\nBy creating a BTDT account, you agree to provide accurate academic details and follow the Safe Student Protocol (no sharing of personal phone numbers, emails, external links, or off-platform payments)."
+            case .privacy:
+                return "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety."
+            }
+        }
+    }
+    @State private var acceptedTerms = false
+    @State private var activeLegalDoc: LegalDocument? = nil
     @State private var errorMessage: String? = nil
     @State private var infoMessage: String? = nil
     @State private var isSubmitting = false
@@ -138,6 +152,7 @@ struct AuthView: View {
                     confirmPassword = ""
                     firstName = ""
                     lastName = ""
+                    acceptedTerms = false
                     mode = .signIn
                 } else {
                     store.completeAuth(name: fullName, email: trimmedEmail)
@@ -390,19 +405,57 @@ struct AuthView: View {
                         .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                         .clipShape(Capsule())
 
-                        Button { acceptedTerms.toggle() } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(acceptedTerms ? Color.crimzon : .secondary)
-                                Text("I agree to the **Terms** & **Privacy Policy**")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
+                        HStack(spacing: 5) {
+                            Button {
+                                acceptedTerms.toggle()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(acceptedTerms ? Color.crimzon : .secondary)
+                                    Text("I agree to the")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                activeLegalDoc = .terms
+                            } label: {
+                                Text("Terms")
+                                    .font(.caption.weight(.bold))
+                                    .underline()
+                                    .foregroundStyle(Color.crimzon)
+                            }
+                            .buttonStyle(.plain)
+
+                            Text("&")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Button {
+                                activeLegalDoc = .privacy
+                            } label: {
+                                Text("Privacy Policy")
+                                    .font(.caption.weight(.bold))
+                                    .underline()
+                                    .foregroundStyle(Color.crimzon)
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
                         }
-                        .buttonStyle(.plain)
                         .padding(.horizontal, 4)
                     }
+                }
+
+                if let resetNotice = supabase.passwordResetSuccessNotice {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                        Text(resetNotice)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
                 }
 
                 if let info = infoMessage {
@@ -626,6 +679,37 @@ struct AuthView: View {
                 }
             }
             .presentationDetents([.medium])
+            .preferredColorScheme(.light)
+        }
+        .sheet(item: $activeLegalDoc) { doc in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("PLACEHOLDER DOCUMENT")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.orange.opacity(0.18), in: Capsule())
+                            .foregroundStyle(.orange)
+                        Text(doc.placeholderBody)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                }
+                .background(AltiqBackground())
+                .navigationTitle(doc.rawValue)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { activeLegalDoc = nil }
+                            .foregroundStyle(Color.crimzon)
+                    }
+                    .hideGlassBackground()
+                }
+            }
+            .presentationDetents([.medium, .large])
             .preferredColorScheme(.light)
         }
     }
