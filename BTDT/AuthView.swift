@@ -715,6 +715,243 @@ struct AuthView: View {
     }
 }
 
+struct PasswordResetSheet: View {
+    @EnvironmentObject var store: BTDTStore
+    @ObservedObject private var supabase = SupabaseService.shared
+    @State private var newPassword = ""
+    @State private var confirmPassword = ""
+    @State private var showPassword = false
+    @State private var isUpdating = false
+    @State private var submitError: String? = nil
+    @State private var resendEmail = ""
+    @State private var resendStatus: String? = nil
+    @State private var isResending = false
+
+    private var passwordStrength: Int {
+        var score = 0
+        if newPassword.count >= 8 { score += 1 }
+        if newPassword.rangeOfCharacter(from: .uppercaseLetters) != nil { score += 1 }
+        if newPassword.rangeOfCharacter(from: .decimalDigits) != nil { score += 1 }
+        if newPassword.rangeOfCharacter(from: CharacterSet(charactersIn: "!@#$%^&*")) != nil { score += 1 }
+        return score
+    }
+
+    private func isValidEmail(_ value: String) -> Bool {
+        let pattern = #"^[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"#
+        return value.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private func submitNewPassword() {
+        guard !isUpdating else { return }
+        if newPassword.count < 8 || newPassword.rangeOfCharacter(from: .uppercaseLetters) == nil || newPassword.rangeOfCharacter(from: .decimalDigits) == nil {
+            submitError = "Password needs 8+ chars, 1 uppercase letter, and 1 number."
+            return
+        }
+        if newPassword != confirmPassword {
+            submitError = "Passwords do not match."
+            return
+        }
+        submitError = nil
+        isUpdating = true
+        Task {
+            defer { isUpdating = false }
+            do {
+                try await supabase.completePasswordReset(newPassword: newPassword)
+                let notice = supabase.passwordResetSuccessNotice
+                store.signOut()
+                supabase.passwordResetSuccessNotice = notice
+            } catch {
+                submitError = error.localizedDescription
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if supabase.isExchangingRecoveryToken {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(Color.crimzon)
+                            Text("Verifying password reset link...")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 12)
+                    } else if supabase.recoveryAccessToken != nil {
+                        Text("Set a new password")
+                            .font(.title3.bold())
+                        Text("Choose a strong password for your BTDT account.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock")
+                                .foregroundStyle(.secondary)
+                            Group {
+                                if showPassword {
+                                    TextField("New password", text: $newPassword)
+                                } else {
+                                    SecureField("New password", text: $newPassword)
+                                }
+                            }
+                            .textContentType(.newPassword)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            Button { showPassword.toggle() } label: {
+                                Image(systemName: showPassword ? "eye" : "eye.slash")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
+                        .clipShape(Capsule())
+
+                        HStack(spacing: 6) {
+                            ForEach(0..<4, id: \.self) { idx in
+                                Capsule()
+                                    .fill(idx < passwordStrength ? Color.crimzon : Color.black.opacity(0.10))
+                                    .frame(height: 3)
+                            }
+                            Text(passwordStrength >= 3 ? "Strong" : (newPassword.isEmpty ? "" : "Weak"))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(passwordStrength >= 3 ? Color.crimzon : .secondary)
+                        }
+                        .padding(.horizontal, 6)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock.rotation")
+                                .foregroundStyle(.secondary)
+                            SecureField("Confirm new password", text: $confirmPassword)
+                                .textContentType(.newPassword)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .submitLabel(.go)
+                                .onSubmit { submitNewPassword() }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
+                        .clipShape(Capsule())
+
+                        if let submitError {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                Text(submitError)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                        }
+
+                        Button {
+                            submitNewPassword()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isUpdating {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text("Update Password")
+                                        .font(.headline)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.crimzon.opacity(isUpdating ? 0.6 : 1.0))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isUpdating)
+                    } else {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Reset Link Expired or Invalid")
+                                .font(.title3.bold())
+                        }
+                        Text(supabase.recoveryError ?? "This password reset link has expired or was already used. Enter your email to receive a new link.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        TextField("Account email address", text: $resendEmail)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(Color.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+
+                        if let resendStatus {
+                            Text(resendStatus)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(resendStatus.contains("sent") ? .green : .red)
+                        }
+
+                        Button {
+                            let target = resendEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard isValidEmail(target) else {
+                                resendStatus = "Enter a valid email address."
+                                return
+                            }
+                            guard !isResending else { return }
+                            isResending = true
+                            resendStatus = nil
+                            Task {
+                                defer { isResending = false }
+                                do {
+                                    try await supabase.resetPassword(email: target)
+                                    resendStatus = "New reset link sent to \(target)."
+                                } catch {
+                                    resendStatus = error.localizedDescription
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isResending {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text("Send New Reset Link")
+                                        .font(.headline)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.crimzon.opacity(isResending ? 0.6 : 1.0))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isResending)
+                    }
+                }
+                .padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(AltiqBackground())
+            .navigationTitle("Reset Password")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { supabase.dismissPasswordReset() }
+                        .foregroundStyle(Color.crimzon)
+                }
+                .hideGlassBackground()
+            }
+            .onAppear {
+                if resendEmail.isEmpty, !store.userEmail.isEmpty {
+                    resendEmail = store.userEmail
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
+    }
+}
+
 struct RoleGateView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var isSavingRole = false
@@ -812,7 +1049,7 @@ struct RoleGateView: View {
                         Text("Been There, Done That Mentor")
                             .font(.headline)
                             .foregroundStyle(.primary)
-                        Text("Verify your .edu / university email & Student ID to guide incoming students.")
+                        Text("Upload your Student ID for manual Admin review to guide incoming students.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

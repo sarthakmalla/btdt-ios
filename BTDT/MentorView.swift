@@ -154,107 +154,57 @@ struct MentorHeaderBar: View {
 struct MentorVerificationCard: View {
     @EnvironmentObject var store: BTDTStore
     @State private var eduEmail = ""
-    @State private var otpCode = ""
-    @State private var otpSent = false
+    @State private var isSavingEmail = false
     @State private var idUploaded = false
     @State private var selectedIDItem: PhotosPickerItem?
     @State private var statusText: String?
 
+    private var isAdminApproved: Bool {
+        store.accountStatus == "approved" || store.mentorVerified
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(store.mentorVerified ? "Verified Mentor" : "Get Verified", systemImage: store.mentorVerified ? "checkmark.seal.fill" : "shield.checkerboard")
-                    .font(.headline)
-                    .foregroundStyle(store.mentorVerified ? .green : Color.crimzon)
+                Label(
+                    isAdminApproved ? "Verified Mentor" : (idUploaded ? "Student ID Under Admin Review" : "Verify via Student ID"),
+                    systemImage: isAdminApproved ? "checkmark.seal.fill" : (idUploaded ? "clock.badge.checkmark" : "shield.checkerboard")
+                )
+                .font(.headline)
+                .foregroundStyle(isAdminApproved ? .green : Color.crimzon)
                 Spacer()
-                if store.mentorVerified {
+                if isAdminApproved {
                     Text("ACTIVE")
                         .font(.caption2.bold())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(Color.green.opacity(0.2), in: Capsule())
                         .foregroundStyle(.green)
+                } else if idUploaded {
+                    Text("IN REVIEW")
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.2), in: Capsule())
+                        .foregroundStyle(.orange)
                 }
             }
 
-            if !store.mentorVerified {
-                Text("Verify your .edu email via OTP to unlock your Verified Mentor badge.")
+            if !isAdminApproved {
+                Text("Upload your Student ID card for manual Admin review to unlock your Verified Mentor badge. Optionally save your university email below to assist review (email is not verified automatically).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-
-                HStack(spacing: 8) {
-                    TextField("yourname@university.edu", text: $eduEmail)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.emailAddress)
-                        .padding(10)
-                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-
-                    Button(otpSent ? "Resend" : "Verify .edu") {
-                        let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard MentorVerifyView.isAcademicEmail(cleanEdu) else {
-                            statusText = "Enter a valid university email (.edu, .de, .ac, etc.)."
-                            return
-                        }
-                        Task {
-                            do {
-                                try await SupabaseService.shared.sendEduOTP(eduEmail: cleanEdu)
-                                otpSent = true
-                                statusText = "OTP sent to \(cleanEdu)"
-                            } catch let err as NSError {
-                                if err.code == 202 {
-                                    store.mentorEduEmail = cleanEdu
-                                }
-                                statusText = err.localizedDescription
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.crimzon)
-                    .disabled(eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-
-                if otpSent {
-                    HStack(spacing: 8) {
-                        TextField("6-digit OTP", text: $otpCode)
-                            .keyboardType(.numberPad)
-                            .padding(10)
-                            .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-
-                        Button("Verify") {
-                            Task {
-                                do {
-                                    let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    let cleanCode = otpCode.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    try await SupabaseService.shared.verifyEduOTP(eduEmail: cleanEdu, code: cleanCode)
-                                    store.mentorEduEmail = cleanEdu
-                                    statusText = "OTP confirmed and submitted for Admin approval."
-                                } catch {
-                                    statusText = error.localizedDescription
-                                }
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.green)
-                        .disabled(otpCode.trimmingCharacters(in: .whitespacesAndNewlines).count < 6)
-                    }
-                }
-
-                if let statusText {
-                    Text(statusText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
 
                 PhotosPicker(selection: $selectedIDItem, matching: .images) {
                     HStack {
                         Image(systemName: idUploaded ? "checkmark.circle.fill" : "doc.badge.plus")
-                        Text(idUploaded ? "Student ID Uploaded for Review" : "Upload Student ID Card")
+                        Text(idUploaded ? "Student ID Uploaded — Pending Admin Review" : "Upload Student ID Card for Admin Review")
                     }
                     .font(.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(idUploaded ? Color.green.opacity(0.14) : Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(idUploaded ? .green : .primary)
+                    .padding(.vertical, 10)
+                    .background(idUploaded ? Color.green.opacity(0.14) : Color.crimzon.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(idUploaded ? .green : Color.crimzon)
                 }
                 .onChange(of: selectedIDItem) { _, newItem in
                     guard let newItem else { return }
@@ -263,15 +213,16 @@ struct MentorVerificationCard: View {
                         do {
                             if let data = try await newItem.loadTransferable(type: Data.self) {
                                 if SupabaseConfig.isConfigured {
-                                    if try await SupabaseService.shared.uploadStudentID(imageData: data) != nil {
+                                    if let uploadedUrl = try await SupabaseService.shared.uploadStudentID(imageData: data) {
+                                        store.studentIdUrl = uploadedUrl
                                         idUploaded = true
-                                        statusText = "Student ID uploaded for admin review!"
+                                        statusText = "Student ID uploaded for manual Admin review."
                                     } else {
                                         statusText = "Could not upload Student ID. Please try again."
                                     }
                                 } else {
                                     idUploaded = true
-                                    statusText = "Student ID staged for review!"
+                                    statusText = "Student ID staged for manual Admin review."
                                 }
                             }
                         } catch {
@@ -279,11 +230,62 @@ struct MentorVerificationCard: View {
                         }
                     }
                 }
+
+                HStack(spacing: 8) {
+                    TextField("University email (optional, for Admin review)", text: $eduEmail)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                        .padding(10)
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+
+                    Button(isSavingEmail ? "Saving..." : "Save Email") {
+                        let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard MentorVerifyView.isAcademicEmail(cleanEdu) else {
+                            statusText = "Unrecognized academic domain — upload your Student ID above for manual Admin review."
+                            return
+                        }
+                        guard !isSavingEmail else { return }
+                        isSavingEmail = true
+                        Task {
+                            defer { isSavingEmail = false }
+                            do {
+                                try await SupabaseService.shared.saveAcademicEmailForReview(eduEmail: cleanEdu)
+                                store.mentorEduEmail = cleanEdu
+                                statusText = "University email saved for manual Admin review (not email-verified)."
+                            } catch {
+                                statusText = error.localizedDescription
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Color.crimzon)
+                    .disabled(isSavingEmail || eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                if let statusText {
+                    Text(statusText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(14)
         .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.surfaceBorder, lineWidth: 0.8))
+        .onAppear {
+            if eduEmail.isEmpty, !store.mentorEduEmail.isEmpty {
+                eduEmail = store.mentorEduEmail
+            }
+            if !(store.studentIdUrl ?? "").isEmpty {
+                idUploaded = true
+            }
+        }
+        .onChange(of: store.studentIdUrl) { _, newUrl in
+            if !(newUrl ?? "").isEmpty {
+                idUploaded = true
+            }
+        }
     }
 }
 

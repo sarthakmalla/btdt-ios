@@ -999,27 +999,9 @@ final class SupabaseService: ObservableObject {
         try await perform(req)
     }
 
-    func sendEduOTP(eduEmail: String) async throws {
+    func saveAcademicEmailForReview(eduEmail: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let clean = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        // Save edu_email on profile so admins can verify even if login email differs from .edu address
-        try await saveProfileDetails(eduEmail: clean)
-        if let currentProfile = try? await fetchMyProfile(),
-           currentProfile.email.lowercased() == clean {
-            let body = try JSONSerialization.data(withJSONObject: ["email": clean, "create_user": false])
-            guard let req = makeRequest(path: "/auth/v1/otp", method: "POST", body: body, useAuthHeader: false) else { return }
-            try await perform(req, retryOnUnauthorized: false)
-        } else {
-            throw NSError(domain: "SupabaseOTP", code: 202, userInfo: [NSLocalizedDescriptionKey: "Your .edu email was saved for Admin review alongside your Student ID (OTP only sends when your login email matches your .edu address)."])
-        }
-    }
-
-    func verifyEduOTP(eduEmail: String, code: String) async throws {
-        guard SupabaseConfig.isConfigured else { return }
-        let clean = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let body = try JSONSerialization.data(withJSONObject: ["email": clean, "token": code, "type": "email"])
-        guard let req = makeRequest(path: "/auth/v1/verify", method: "POST", body: body, useAuthHeader: false) else { return }
-        try await perform(req, retryOnUnauthorized: false)
         try await saveProfileDetails(eduEmail: clean)
     }
 }
