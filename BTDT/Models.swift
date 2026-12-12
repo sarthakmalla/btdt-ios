@@ -490,8 +490,11 @@ final class BTDTStore: ObservableObject {
     }
 
     func selectRole(_ role: String) async throws {
-        let roleParam: String? = isAdmin ? nil : role
-        try await SupabaseService.shared.saveProfileDetails(role: roleParam)
+        // Defer persisting role = "mentor" until MentorVerifyView submits so Back never loops.
+        if role != "mentor" {
+            let roleParam: String? = isAdmin ? nil : role
+            try await SupabaseService.shared.saveProfileDetails(role: roleParam)
+        }
         userRole = role
     }
 
@@ -573,7 +576,7 @@ final class BTDTStore: ObservableObject {
             self.mentorOnboarded = hasMentorDetails && hasStudentOnboarding
         } else if hasStudentOnboarding {
             self.userRole = me.role
-        } else {
+        } else if self.userRole != "mentor" && self.userRole != "student" {
             self.userRole = ""
         }
         if let home = me.home_country, !home.isEmpty {
