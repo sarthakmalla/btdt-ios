@@ -137,10 +137,16 @@ struct AdminView: View {
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
-                                if profile.edu_verified == true {
-                                    Label(".edu OTP Verified (\(profile.edu_email ?? ""))", systemImage: "checkmark.seal.fill")
-                                        .font(.caption2.bold())
-                                        .foregroundStyle(.green)
+                                if let edu = profile.edu_email?.trimmingCharacters(in: .whitespacesAndNewlines), !edu.isEmpty {
+                                    if profile.edu_verified == true {
+                                        Label("Academic Email (Admin Reviewed): \(edu)", systemImage: "checkmark.seal.fill")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(.green)
+                                    } else {
+                                        Label("Academic Email (Unverified — Admin Review): \(edu)", systemImage: "envelope.badge")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                    }
                                 }
                                 if let idUrlStr = profile.student_id_url, !idUrlStr.isEmpty {
                                     AdminSignedImage(urlString: idUrlStr)
@@ -376,12 +382,14 @@ struct AdminView: View {
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
-            let verifyEdu = asMentor || (profile.role == "mentor" && !(profile.edu_email ?? "").isEmpty)
+            let hasEduEmail = !(profile.edu_email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let targetRole = asMentor ? "mentor" : profile.role
+            let verifyEdu = (targetRole == "mentor") && hasEduEmail
             try await supabase.updateProfile(
                 id: profile.id,
-                role: asMentor ? "mentor" : profile.role,
+                role: targetRole,
                 status: "approved",
-                eduVerified: verifyEdu ? true : nil
+                eduVerified: verifyEdu
             )
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = "Approved \(profile.email)"
