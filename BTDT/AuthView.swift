@@ -1066,6 +1066,7 @@ struct MentorVerifyView: View {
                         defer { isSubmitting = false }
                         do {
                             try await store.syncMentorOnboardingToSupabase()
+                            store.safeProtocolAccepted = true
                             store.mentorOnboarded = true
                         } catch {
                             errorMsg = error.localizedDescription
