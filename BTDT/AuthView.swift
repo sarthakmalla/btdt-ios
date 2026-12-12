@@ -4,6 +4,7 @@ import PhotosUI
 
 struct AuthView: View {
     @EnvironmentObject var store: BTDTStore
+    @ObservedObject private var supabase = SupabaseService.shared
     enum AuthMode { case signIn, signUp }
     @State private var mode: AuthMode = .signIn
     @State private var firstName = ""
@@ -89,6 +90,7 @@ struct AuthView: View {
         }
         errorMessage = nil
         infoMessage = nil
+        supabase.passwordResetSuccessNotice = nil
         isSubmitting = true
         Task {
             defer { isSubmitting = false }
@@ -133,6 +135,7 @@ struct AuthView: View {
         }
         errorMessage = nil
         infoMessage = nil
+        supabase.passwordResetSuccessNotice = nil
         isSubmitting = true
         let fullName = "\(fName) \(lName)"
         let chosenHome = store.homeCountry
