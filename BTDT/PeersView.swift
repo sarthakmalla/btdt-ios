@@ -525,7 +525,8 @@ private struct MentorDetailSheet: View {
                         Text(mentor.languages.joined(separator: " · "))
                             .font(.subheadline.weight(.semibold))
                         if let days = mentor.availableDaysLabel, let start = mentor.availableStart, let end = mentor.availableEnd {
-                            Text("Available \(days) · \(start)–\(end)")
+                            let orderedDays = BTDTStore.orderedWeekdays(days.split(separator: ",").map(String.init)).joined(separator: ", ")
+                            Text("Available \(orderedDays) · \(start)–\(end)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
