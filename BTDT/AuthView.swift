@@ -1092,7 +1092,8 @@ struct MentorVerifyView: View {
                         do {
                             if let data = try await newItem.loadTransferable(type: Data.self) {
                                 if SupabaseConfig.isConfigured {
-                                    if try await SupabaseService.shared.uploadStudentID(imageData: data) != nil {
+                                    if let uploadedUrl = try await SupabaseService.shared.uploadStudentID(imageData: data) {
+                                        store.studentIdUrl = uploadedUrl
                                         idUploaded = true
                                         errorMsg = nil
                                     } else {
@@ -1176,8 +1177,16 @@ struct MentorVerifyView: View {
             if eduEmail.isEmpty, !store.mentorEduEmail.isEmpty {
                 eduEmail = store.mentorEduEmail
             }
+            if !(store.studentIdUrl ?? "").isEmpty {
+                idUploaded = true
+            }
             if let match = UniversityCatalog.all.first(where: { $0.name == store.mentorUniversity }) {
                 store.mentorHostCountry = match.country
+            }
+        }
+        .onChange(of: store.studentIdUrl) { _, newUrl in
+            if !(newUrl ?? "").isEmpty {
+                idUploaded = true
             }
         }
     }
