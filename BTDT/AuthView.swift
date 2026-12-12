@@ -786,8 +786,24 @@ struct MentorVerifyView: View {
         languageInput = ""
     }
 
+    /// Institutional domains for UniversityCatalog schools that do not use .edu / .ac.<cc> suffixes.
+    /// Add new university domains here (subdomains such as student.tum.de or mail.utoronto.ca are matched automatically).
+    static let academicInstitutionDomains: Set<String> = [
+        // Germany
+        "tum.de", "mytum.de", "lmu.de", "rwth-aachen.de",
+        // Switzerland
+        "ethz.ch", "eth.ch", "epfl.ch",
+        // Canada
+        "utoronto.ca", "mcgill.ca", "ubc.ca",
+        // Netherlands
+        "tudelft.nl", "uva.nl",
+        // Italy, Ireland, Belgium
+        "unibo.it", "tcd.ie", "kuleuven.be"
+    ]
+
     static func isAcademicEmail(_ email: String) -> Bool {
         let lower = email.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lower.contains(where: \.isWhitespace) else { return false }
         let parts = lower.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2 else { return false }
         let local = parts[0]
@@ -800,10 +816,14 @@ struct MentorVerifyView: View {
               !domain.contains("..") else {
             return false
         }
-        let academicMarkers = [".edu", ".ac."]
-        let catalogCountrySuffixes = [".de", ".uk", ".ca", ".au", ".ch", ".nl", ".it", ".ie", ".pl", ".be"]
-        return academicMarkers.contains(where: { domain.hasSuffix($0) || domain.contains($0 + ".") })
-            || catalogCountrySuffixes.contains(where: { domain.hasSuffix($0) })
+        // Standard academic TLDs: *.edu, *.edu.<cc>, *.ac.<cc>
+        if domain.range(of: #"^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:edu(?:\.[a-z]{2})?|ac\.[a-z]{2})$"#, options: .regularExpression) != nil {
+            return true
+        }
+        // Explicit UniversityCatalog allowlist (exact domain or subdomain)
+        return academicInstitutionDomains.contains { allowed in
+            domain == allowed || domain.hasSuffix("." + allowed)
+        }
     }
 
     var body: some View {
@@ -937,7 +957,7 @@ struct MentorVerifyView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("UNIVERSITY EMAIL (.EDU / .DE / .AC)")
+                    Text("UNIVERSITY EMAIL (OPTIONAL IF USING STUDENT ID)")
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                     TextField("e.g. aarav@tum.de", text: $eduEmail)
@@ -947,6 +967,12 @@ struct MentorVerifyView: View {
                         .padding(14)
                         .background(Color.cardSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    let trimmedEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedEdu.isEmpty && !Self.isAcademicEmail(trimmedEdu) {
+                        Text("Domain not on our academic list — you can still continue using your Student ID for Admin review.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
                 }
 
                 PhotosPicker(selection: $selectedIDPhoto, matching: .images) {
@@ -1020,10 +1046,6 @@ struct MentorVerifyView: View {
                         errorMsg = "Add at least one language you speak."
                         return
                     }
-                    if !Self.isAcademicEmail(eduEmail) {
-                        errorMsg = "Please enter a valid university email (.edu, .de, .ac, etc.)."
-                        return
-                    }
                     if isUploadingID {
                         errorMsg = "Please wait for Student ID upload to finish."
                         return
@@ -1038,7 +1060,8 @@ struct MentorVerifyView: View {
                     }
                     errorMsg = nil
                     isSubmitting = true
-                    store.mentorEduEmail = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let cleanedEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    store.mentorEduEmail = Self.isAcademicEmail(cleanedEdu) ? cleanedEdu : ""
                     Task {
                         defer { isSubmitting = false }
                         do {
