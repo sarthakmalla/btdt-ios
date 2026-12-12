@@ -671,9 +671,10 @@ final class BTDTStore: ObservableObject {
     private func performLoadFromSupabase() async {
         let gen = loadGeneration
         guard isSignedIn else { return }
+        let preRefreshUid = SupabaseService.shared.currentUserId
         _ = await SupabaseService.shared.refreshSessionIfNeeded()
         guard SupabaseService.shared.hasActiveSession else {
-            self.signOut()
+            self.signOut(clearingUserId: preRefreshUid)
             return
         }
         guard isSignedIn, loadGeneration == gen else { return }
@@ -903,7 +904,8 @@ final class BTDTStore: ObservableObject {
         mentorVerified = true
     }
 
-    func signOut() {
+    func signOut(clearingUserId: String? = nil) {
+        let uidToClear = clearingUserId ?? SupabaseService.shared.currentUserId
         loadGeneration += 1
         pendingReloadAfterCurrent = false
         isSignedIn = false
@@ -954,8 +956,11 @@ final class BTDTStore: ObservableObject {
         studentPhotoData = nil
         try? FileManager.default.removeItem(at: photoFileURL)
         try? FileManager.default.removeItem(at: studentPhotoFileURL)
-        if let uid = SupabaseService.shared.currentUserId {
+        if let uid = uidToClear, !uid.isEmpty {
             UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_\(uid)")
+        }
+        if let currentUid = SupabaseService.shared.currentUserId, !currentUid.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_\(currentUid)")
         }
         UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_local")
         UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks")
@@ -988,8 +993,9 @@ final class BTDTStore: ObservableObject {
         kitTasks = Self.mergeKitTasks(existing: custom, origin: origin, destination: destination, userId: uid)
         NotificationCenter.default.publisher(for: SupabaseService.sessionInvalidatedNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.signOut()
+            .sink { [weak self] note in
+                let expiredUid = note.userInfo?["uid"] as? String
+                self?.signOut(clearingUserId: expiredUid)
             }
             .store(in: &cancellables)
         if isSignedIn {
