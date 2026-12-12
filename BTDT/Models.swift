@@ -369,12 +369,12 @@ final class BTDTStore: ObservableObject {
             endTimeTs = newValue.timeIntervalSince1970
         }
     }
-    @AppStorage("btdt_last_online_ts") private var lastOnlineTimestamp: Double = Date().timeIntervalSince1970
-    var lastOnlineDate: Date {
-        get { Date(timeIntervalSince1970: lastOnlineTimestamp) }
+    @AppStorage("btdt_last_online_ts") private var lastOnlineTimestamp: Double = 0
+    var lastOnlineDate: Date? {
+        get { lastOnlineTimestamp > 0 ? Date(timeIntervalSince1970: lastOnlineTimestamp) : nil }
         set {
             objectWillChange.send()
-            lastOnlineTimestamp = newValue.timeIntervalSince1970
+            lastOnlineTimestamp = newValue?.timeIntervalSince1970 ?? 0
         }
     }
 
@@ -400,10 +400,14 @@ final class BTDTStore: ObservableObject {
         try? data.write(to: studentPhotoFileURL)
     }
 
-    var lastSeenLabel: String {
+    var lastSeenLabel: String? {
         if isMentorOnline { return "Online now" }
+        guard let lastOnlineDate else { return nil }
         let mins = max(1, Int(Date().timeIntervalSince(lastOnlineDate) / 60))
-        return "Last online \(mins)m ago"
+        if mins < 60 { return "Last online \(mins)m ago" }
+        let hours = mins / 60
+        if hours < 24 { return "Last online \(hours)h ago" }
+        return "Last online \(hours / 24)d ago"
     }
 
     func formattedAvailabilityForMentee(homeCountry: String) -> String {
@@ -462,9 +466,18 @@ final class BTDTStore: ObservableObject {
         return f
     }()
 
+    static func parseISO8601(_ iso: String?) -> Date? {
+        guard let iso, !iso.isEmpty else { return nil }
+        return isoFracFormatter.date(from: iso) ?? isoBasicFormatter.date(from: iso)
+    }
+
+    static func iso8601String(from date: Date) -> String {
+        isoFracFormatter.string(from: date)
+    }
+
     static func formatMessageTimestamp(_ iso: String?) -> String {
         guard let iso, !iso.isEmpty else { return "Now" }
-        if let d = isoFracFormatter.date(from: iso) ?? isoBasicFormatter.date(from: iso) {
+        if let d = parseISO8601(iso) {
             return displayTimeFormatter.string(from: d)
         }
         return "Live"
@@ -551,6 +564,7 @@ final class BTDTStore: ObservableObject {
     func syncMentorSettingsToSupabase() async throws {
         try await SupabaseService.shared.saveProfileDetails(
             isOnline: isMentorOnline,
+            lastOnlineAt: (!isMentorOnline ? lastOnlineDate.map { Self.iso8601String(from: $0) } : nil),
             acceptAsync: acceptAsync,
             acceptCalls: acceptCalls,
             acceptPickup: acceptPickup,
@@ -607,6 +621,7 @@ final class BTDTStore: ObservableObject {
             self.mentorLanguages = Set(langs)
         }
         if let online = me.is_online { self.isMentorOnline = online }
+        self.lastOnlineDate = Self.parseISO8601(me.last_online_at)
         if let aura = me.aura { self.mentorAura = aura }
         self.mentorVerified = me.edu_verified ?? false
         if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
@@ -942,6 +957,9 @@ final class BTDTStore: ObservableObject {
         isMentorOnline = true
         calendarConnected = true
         availableDaysRaw = "Mon,Tue,Wed,Thu,Fri"
+        startTimeTs = (Calendar.current.date(from: DateComponents(hour: 10, minute: 30)) ?? Date()).timeIntervalSince1970
+        endTimeTs = (Calendar.current.date(from: DateComponents(hour: 18, minute: 0)) ?? Date()).timeIntervalSince1970
+        lastOnlineTimestamp = 0
         selectedTab = 0
         mentorTab = 0
         peers = []

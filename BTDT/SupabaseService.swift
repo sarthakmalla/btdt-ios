@@ -28,6 +28,7 @@ struct RemoteProfile: Codable, Identifiable {
     var languages: [String]?
     var aura: Int?
     var is_online: Bool?
+    var last_online_at: String?
     var reply_minutes: Int?
     var edu_verified: Bool?
     var edu_email: String?
@@ -602,6 +603,7 @@ final class SupabaseService: ObservableObject {
         bio: String? = nil,
         languages: [String]? = nil,
         isOnline: Bool? = nil,
+        lastOnlineAt: String? = nil,
         eduEmail: String? = nil,
         avatarUrl: String? = nil,
         studentStage: String? = nil,
@@ -637,6 +639,7 @@ final class SupabaseService: ObservableObject {
         if let availableStart { payload["available_start"] = availableStart }
         if let availableEnd { payload["available_end"] = availableEnd }
         if let calendarConnected { payload["calendar_connected"] = calendarConnected }
+        if let lastOnlineAt { payload["last_online_at"] = lastOnlineAt }
         guard !payload.isEmpty else { return }
 
         let body = try JSONSerialization.data(withJSONObject: payload)

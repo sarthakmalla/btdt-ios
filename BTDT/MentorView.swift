@@ -35,19 +35,25 @@ struct MentorHeaderBar: View {
             Button {
                 guard !isUpdatingStatus else { return }
                 let previous = store.isMentorOnline
+                let prevLastOnline = store.lastOnlineDate
                 let next = !previous
+                let offlineStamp: Date? = next ? nil : Date()
                 withAnimation(.easeInOut(duration: 0.2)) {
                     store.isMentorOnline = next
-                    if !next { store.lastOnlineDate = Date() }
+                    if let offlineStamp { store.lastOnlineDate = offlineStamp }
                 }
                 isUpdatingStatus = true
                 Task {
                     defer { isUpdatingStatus = false }
                     do {
-                        try await SupabaseService.shared.saveProfileDetails(isOnline: next)
+                        try await SupabaseService.shared.saveProfileDetails(
+                            isOnline: next,
+                            lastOnlineAt: offlineStamp.map { BTDTStore.iso8601String(from: $0) }
+                        )
                     } catch {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             store.isMentorOnline = previous
+                            store.lastOnlineDate = prevLastOnline
                         }
                         statusToggleError = "Could not update online status: \(error.localizedDescription)"
                     }
@@ -1231,13 +1237,15 @@ private struct MentorProfileTab: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(store.isMentorOnline ? Color.green : Color.red)
-                                    .frame(width: 7, height: 7)
-                                Text(store.lastSeenLabel)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(store.isMentorOnline ? .green : .red)
+                            if let lastSeen = store.lastSeenLabel {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(store.isMentorOnline ? Color.green : Color.red)
+                                        .frame(width: 7, height: 7)
+                                    Text(lastSeen)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(store.isMentorOnline ? .green : .red)
+                                }
                             }
                         }
                     }
@@ -1440,13 +1448,15 @@ private struct MentorProfileTab: View {
                                 Text(summaryHours)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.primary)
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(store.isMentorOnline ? .green : .red)
-                                        .frame(width: 7, height: 7)
-                                    Text(store.lastSeenLabel)
-                                        .font(.caption2)
-                                        .foregroundStyle(store.isMentorOnline ? .green : .red)
+                                if let lastSeen = store.lastSeenLabel {
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(store.isMentorOnline ? .green : .red)
+                                            .frame(width: 7, height: 7)
+                                        Text(lastSeen)
+                                            .font(.caption2)
+                                            .foregroundStyle(store.isMentorOnline ? .green : .red)
+                                    }
                                 }
                             }
                             Spacer()
@@ -1529,13 +1539,19 @@ private struct MentorProfileTab: View {
                                 get: { store.isMentorOnline },
                                 set: { next in
                                     let prev = store.isMentorOnline
+                                    let prevLastOnline = store.lastOnlineDate
+                                    let offlineStamp: Date? = next ? nil : Date()
                                     store.isMentorOnline = next
-                                    if !next { store.lastOnlineDate = Date() }
+                                    if let offlineStamp { store.lastOnlineDate = offlineStamp }
                                     Task {
                                         do {
-                                            try await SupabaseService.shared.saveProfileDetails(isOnline: next)
+                                            try await SupabaseService.shared.saveProfileDetails(
+                                                isOnline: next,
+                                                lastOnlineAt: offlineStamp.map { BTDTStore.iso8601String(from: $0) }
+                                            )
                                         } catch {
                                             store.isMentorOnline = prev
+                                            store.lastOnlineDate = prevLastOnline
                                             availabilityError = error.localizedDescription
                                         }
                                     }
