@@ -893,11 +893,13 @@ final class SupabaseService: ObservableObject {
 
     func requestGroupJoin(groupId: String) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
-        let body = try JSONSerialization.data(withJSONObject: [
+        let payload: [String: Any] = [
             "group_id": groupId,
             "user_id": uid,
-            "status": "pending"
-        ])
+            "status": "pending",
+            "reviewed_by": NSNull()
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload)
         guard var req = makeRequest(path: "/rest/v1/group_memberships?on_conflict=group_id,user_id", method: "POST", body: body) else { return }
         req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
         try await perform(req)
