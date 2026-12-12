@@ -333,12 +333,23 @@ final class BTDTStore: ObservableObject {
     // Mentor Online / Offline & Availability (persisted across restarts)
     @AppStorage("btdt_mentor_online") var isMentorOnline = true
     @AppStorage("btdt_calendar_connected") var calendarConnected = true
+    static let canonicalWeekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    static func orderedWeekdays<S: Sequence>(_ days: S) -> [String] where S.Element == String {
+        let cleaned = days.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let lowerSet = Set(cleaned.map { $0.lowercased() })
+        let ordered = canonicalWeekdays.filter { lowerSet.contains($0.lowercased()) }
+        let knownLower = Set(canonicalWeekdays.map { $0.lowercased() })
+        let extras = cleaned.filter { !knownLower.contains($0.lowercased()) }
+        return ordered + extras
+    }
+
     @AppStorage("btdt_available_days") private var availableDaysRaw = "Mon,Tue,Wed,Thu,Fri"
     var availableDays: Set<String> {
         get { Set(availableDaysRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty }) }
         set {
             objectWillChange.send()
-            availableDaysRaw = newValue.sorted().joined(separator: ",")
+            availableDaysRaw = Self.orderedWeekdays(newValue).joined(separator: ",")
         }
     }
     @AppStorage("btdt_start_ts") private var startTimeTs: Double = (Calendar.current.date(from: DateComponents(hour: 10, minute: 30)) ?? Date()).timeIntervalSince1970
@@ -539,7 +550,7 @@ final class BTDTStore: ObservableObject {
             acceptAsync: acceptAsync,
             acceptCalls: acceptCalls,
             acceptPickup: acceptPickup,
-            availableDays: Array(availableDays).sorted(),
+            availableDays: Self.orderedWeekdays(availableDays),
             availableStart: Self.hhmmFormatter.string(from: mentorStartTime),
             availableEnd: Self.hhmmFormatter.string(from: mentorEndTime),
             calendarConnected: calendarConnected
@@ -673,7 +684,7 @@ final class BTDTStore: ObservableObject {
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             self.peers = mentors.map { m in
-                let days = (m.available_days ?? ["Mon", "Tue", "Wed", "Thu", "Fri"]).joined(separator: ", ")
+                let days = Self.orderedWeekdays(m.available_days ?? ["Mon", "Tue", "Wed", "Thu", "Fri"]).joined(separator: ", ")
                 return Peer(
                     id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "peer:\(m.id)"),
                     remoteId: m.id,
