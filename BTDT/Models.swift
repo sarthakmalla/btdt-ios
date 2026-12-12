@@ -308,6 +308,7 @@ final class BTDTStore: ObservableObject {
     }
     @Published var mentorPhotoData: Data? = nil
     @Published var avatarUrl: String? = nil
+    @Published var studentIdUrl: String? = nil
     @Published var isProfileLoaded: Bool = false
     private var isLoadingFromSupabase = false
     private var pendingReloadAfterCurrent = false
@@ -566,6 +567,7 @@ final class BTDTStore: ObservableObject {
         self.accountStatus = me.status
         self.isAdmin = (me.role == "admin")
         self.avatarUrl = me.avatar_url
+        self.studentIdUrl = me.student_id_url
         let hasStudentOnboarding = !(me.target_university ?? "").isEmpty
         let hasMentorDetails = !(me.degree ?? "").isEmpty
             && (!(me.edu_email ?? "").isEmpty || !(me.student_id_url ?? "").isEmpty)
@@ -914,6 +916,7 @@ final class BTDTStore: ObservableObject {
         userRole = ""
         accountStatus = "pending"
         avatarUrl = nil
+        studentIdUrl = nil
         studentOnboarded = false
         mentorOnboarded = false
         mentorVerified = false
