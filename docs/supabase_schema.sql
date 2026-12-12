@@ -17,6 +17,7 @@ create table if not exists public.profiles (
   languages text[] default '{}',
   aura integer not null default 0,
   is_online boolean not null default false,
+  last_online_at timestamptz,
   reply_minutes integer not null default 30,
   edu_verified boolean not null default false,
   edu_email text default '',
@@ -42,6 +43,7 @@ alter table public.profiles add column if not exists available_days text[] defau
 alter table public.profiles add column if not exists available_start text default '10:30';
 alter table public.profiles add column if not exists available_end text default '18:00';
 alter table public.profiles add column if not exists calendar_connected boolean not null default true;
+alter table public.profiles add column if not exists last_online_at timestamptz;
 
 -- 2. BOOKINGS
 create table if not exists public.bookings (
@@ -374,7 +376,7 @@ create policy "Users and mentors can delete kit tasks"
 create or replace function public.handle_new_user()
 returns trigger as $$
 begin
-  insert into public.profiles (id, email, full_name, role, status)
+  insert into public.profiles (id, email, full_name, role, status, home_country)
   values (
     new.id,
     coalesce(new.email, ''),
