@@ -151,34 +151,60 @@ struct MentorHeaderBar: View {
     }
 }
 
-struct MentorVerificationCard: View {
+struct AcademicVerificationCard: View {
+    enum Context {
+        case profile
+        case mentor
+    }
+
+    let context: Context
     @EnvironmentObject var store: BTDTStore
     @State private var eduEmail = ""
-    @State private var isSavingEmail = false
+    @State private var otpCode = ""
+    @State private var otpSentToEmail: String?
+    @State private var isSendingOTP = false
+    @State private var isVerifyingOTP = false
+    @State private var isUploadingID = false
     @State private var idUploaded = false
     @State private var selectedIDItem: PhotosPickerItem?
     @State private var statusText: String?
+    @State private var statusIsError = false
 
-    private var isAdminApproved: Bool {
-        store.accountStatus == "approved" || store.mentorVerified
+    private var isVerified: Bool {
+        switch context {
+        case .mentor:
+            return store.accountStatus == "approved" || store.mentorVerified
+        case .profile:
+            return store.mentorVerified
+        }
+    }
+
+    private var headerTitle: String {
+        if isVerified {
+            return context == .mentor
+                ? String(localized: "mentor.verify_card.verified", defaultValue: "Verified Mentor")
+                : String(localized: "profile.verify_card.verified", defaultValue: "Verified Student")
+        }
+        if idUploaded {
+            return String(localized: "mentor.verify_card.under_review", defaultValue: "Student ID Under Admin Review")
+        }
+        return context == .mentor
+            ? String(localized: "mentor.verify_card.verify_prompt_unified", defaultValue: "Verify Academic Status")
+            : String(localized: "profile.verify_card.verify_prompt", defaultValue: "Academic Verification")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label(
-                    isAdminApproved
-                        ? String(localized: "mentor.verify_card.verified", defaultValue: "Verified Mentor")
-                        : (idUploaded
-                           ? String(localized: "mentor.verify_card.under_review", defaultValue: "Student ID Under Admin Review")
-                           : String(localized: "mentor.verify_card.verify_prompt", defaultValue: "Verify via Student ID")),
-                    systemImage: isAdminApproved ? "checkmark.seal.fill" : (idUploaded ? "clock.badge.checkmark" : "shield.checkerboard")
+                    headerTitle,
+                    systemImage: isVerified ? "checkmark.seal.fill" : (idUploaded ? "clock.badge.checkmark" : "shield.checkerboard")
                 )
                 .font(.headline)
-                .foregroundStyle(isAdminApproved ? .green : Color.crimzon)
+                .foregroundStyle(isVerified ? .green : Color.crimzon)
                 Spacer()
-                if isAdminApproved {
-                    Text(String(localized: "mentor.verify_card.active_badge", defaultValue: "ACTIVE"))
+                if isVerified {
+                    Text(String(localized: "mentor.verify_card.verified_badge", defaultValue: "VERIFIED"))
                         .font(.caption2.bold())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -194,85 +220,168 @@ struct MentorVerificationCard: View {
                 }
             }
 
-            if !isAdminApproved {
-                Text(String(localized: "mentor.verify_card.instructions", defaultValue: "Upload your Student ID card for manual Admin review to unlock your Verified Mentor badge. Optionally save your university email below to assist review (email is not verified automatically)."))
+            if isVerified {
+                if !store.mentorEduEmail.isEmpty {
+                    Label(store.mentorEduEmail, systemImage: "envelope.badge.shield.half.filled")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if idUploaded {
+                    Label(
+                        String(localized: "profile.verify_card.id_approved", defaultValue: "Verified via Student ID"),
+                        systemImage: "person.text.rectangle"
+                    )
                     .font(.caption)
                     .foregroundStyle(.secondary)
-
-                PhotosPicker(selection: $selectedIDItem, matching: .images) {
-                    HStack {
-                        Image(systemName: idUploaded ? "checkmark.circle.fill" : "doc.badge.plus")
-                        Text(idUploaded
-                             ? String(localized: "mentor.verify_card.id_uploaded_pending", defaultValue: "Student ID Uploaded — Pending Admin Review")
-                             : String(localized: "mentor.verify_card.upload_cta", defaultValue: "Upload Student ID Card for Admin Review"))
-                    }
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(idUploaded ? Color.green.opacity(0.14) : Color.crimzon.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(idUploaded ? .green : Color.crimzon)
                 }
-                .onChange(of: selectedIDItem) { _, newItem in
-                    guard let newItem else { return }
-                    Task {
-                        defer { selectedIDItem = nil }
-                        do {
-                            if let data = try await newItem.loadTransferable(type: Data.self) {
-                                if SupabaseConfig.isConfigured {
-                                    if let uploadedUrl = try await SupabaseService.shared.uploadStudentID(imageData: data) {
-                                        store.studentIdUrl = uploadedUrl
-                                        idUploaded = true
-                                        statusText = String(localized: "mentor.verify_card.status_uploaded", defaultValue: "Student ID uploaded for manual Admin review.")
-                                    } else {
-                                        statusText = String(localized: "mentor_verify.error.id_upload_failed", defaultValue: "Could not upload Student ID. Please try again.")
-                                    }
-                                } else {
-                                    idUploaded = true
-                                    statusText = String(localized: "mentor.verify_card.status_staged", defaultValue: "Student ID staged for manual Admin review.")
-                                }
-                            }
-                        } catch {
-                            statusText = error.localizedDescription
-                        }
-                    }
-                }
+            } else {
+                Text(
+                    String(
+                        localized: "profile.verify_card.instructions",
+                        defaultValue: "Verify instantly with a 6-digit code sent to your university email, or upload your Student ID card for manual Admin review."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
-                HStack(spacing: 8) {
-                    TextField(String(localized: "mentor.verify_card.uni_email_placeholder", defaultValue: "University email (optional, for Admin review)"), text: $eduEmail)
+                // Option A: EDU / University Email OTP
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "profile.verify_card.option_a", defaultValue: "OPTION A · UNIVERSITY EMAIL OTP"))
+                        .font(.caption2.monospaced().weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 8) {
+                        TextField(
+                            String(localized: "profile.verify_card.uni_email_placeholder", defaultValue: "name@university.edu"),
+                            text: $eduEmail
+                        )
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
                         .padding(10)
                         .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
 
-                    Button(isSavingEmail ? String(localized: "common.saving", defaultValue: "Saving...") : String(localized: "mentor.verify_card.save_email", defaultValue: "Save Email")) {
-                        let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard MentorVerifyView.isAcademicEmail(cleanEdu) else {
-                            statusText = String(localized: "mentor.verify_card.unrecognized_domain", defaultValue: "Unrecognized academic domain — upload your Student ID above for manual Admin review.")
-                            return
+                        Button(
+                            isSendingOTP
+                                ? String(localized: "common.sending", defaultValue: "Sending...")
+                                : (otpSentToEmail != nil
+                                   ? String(localized: "profile.verify_card.resend_code", defaultValue: "Resend")
+                                   : String(localized: "profile.verify_card.send_code", defaultValue: "Send Code"))
+                        ) {
+                            sendOTP()
                         }
-                        guard !isSavingEmail else { return }
-                        isSavingEmail = true
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.crimzon)
+                        .font(.caption.weight(.semibold))
+                        .disabled(isSendingOTP || eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if let targetEmail = otpSentToEmail {
+                        HStack(spacing: 8) {
+                            TextField(
+                                String(localized: "profile.verify_card.otp_placeholder", defaultValue: "6-digit code"),
+                                text: $otpCode
+                            )
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .padding(10)
+                            .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                            .onChange(of: otpCode) { _, newValue in
+                                let digits = newValue.filter(\.isNumber)
+                                if digits != newValue || digits.count > 6 {
+                                    otpCode = String(digits.prefix(6))
+                                }
+                            }
+
+                            Button(
+                                isVerifyingOTP
+                                    ? String(localized: "common.verifying", defaultValue: "Verifying...")
+                                    : String(localized: "profile.verify_card.verify_code", defaultValue: "Verify")
+                            ) {
+                                verifyOTP(for: targetEmail)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+                            .font(.caption.weight(.semibold))
+                            .disabled(isVerifyingOTP || otpCode.count != 6)
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.surfaceBorder).frame(height: 0.8)
+                    Text(String(localized: "common.or_upper", defaultValue: "OR"))
+                        .font(.caption2.monospaced().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Rectangle().fill(Color.surfaceBorder).frame(height: 0.8)
+                }
+                .padding(.vertical, 2)
+
+                // Option B: Student ID Upload
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "profile.verify_card.option_b", defaultValue: "OPTION B · STUDENT ID UPLOAD"))
+                        .font(.caption2.monospaced().weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    PhotosPicker(selection: $selectedIDItem, matching: .images) {
+                        HStack {
+                            if isUploadingID {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: idUploaded ? "checkmark.circle.fill" : "doc.badge.plus")
+                            }
+                            Text(
+                                isUploadingID
+                                    ? String(localized: "profile.verify_card.uploading_id", defaultValue: "Uploading Student ID...")
+                                    : (idUploaded
+                                       ? String(localized: "mentor.verify_card.id_uploaded_pending", defaultValue: "Student ID Uploaded — Pending Admin Review")
+                                       : String(localized: "mentor.verify_card.upload_cta", defaultValue: "Upload Student ID Card for Admin Review"))
+                            )
+                        }
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(idUploaded ? Color.green.opacity(0.14) : Color.crimzon.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(idUploaded ? .green : Color.crimzon)
+                    }
+                    .disabled(isUploadingID)
+                    .onChange(of: selectedIDItem) { _, newItem in
+                        guard let newItem else { return }
+                        isUploadingID = true
                         Task {
-                            defer { isSavingEmail = false }
+                            defer {
+                                selectedIDItem = nil
+                                isUploadingID = false
+                            }
                             do {
-                                try await SupabaseService.shared.saveAcademicEmailForReview(eduEmail: cleanEdu)
-                                store.mentorEduEmail = cleanEdu
-                                statusText = String(localized: "mentor.verify_card.email_saved", defaultValue: "University email saved for manual Admin review (not email-verified).")
+                                if let data = try await newItem.loadTransferable(type: Data.self) {
+                                    if SupabaseConfig.isConfigured {
+                                        if let uploadedUrl = try await SupabaseService.shared.uploadStudentID(imageData: data) {
+                                            store.studentIdUrl = uploadedUrl
+                                            idUploaded = true
+                                            statusIsError = false
+                                            statusText = String(localized: "mentor.verify_card.status_uploaded", defaultValue: "Student ID uploaded for manual Admin review.")
+                                        } else {
+                                            statusIsError = true
+                                            statusText = String(localized: "mentor_verify.error.id_upload_failed", defaultValue: "Could not upload Student ID. Please try again.")
+                                        }
+                                    } else {
+                                        idUploaded = true
+                                        statusIsError = false
+                                        statusText = String(localized: "mentor.verify_card.status_staged", defaultValue: "Student ID staged for manual Admin review.")
+                                    }
+                                }
                             } catch {
+                                statusIsError = true
                                 statusText = error.localizedDescription
                             }
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .tint(Color.crimzon)
-                    .disabled(isSavingEmail || eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
                 if let statusText {
                     Text(statusText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(statusIsError ? .semibold : .regular))
+                        .foregroundStyle(statusIsError ? .red : .secondary)
                 }
             }
         }
@@ -292,6 +401,76 @@ struct MentorVerificationCard: View {
                 idUploaded = true
             }
         }
+        .onChange(of: store.mentorEduEmail) { _, newEdu in
+            if eduEmail.isEmpty, !newEdu.isEmpty {
+                eduEmail = newEdu
+            }
+        }
+    }
+
+    private func sendOTP() {
+        let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard MentorVerifyView.isAcademicEmail(cleanEdu) else {
+            statusIsError = true
+            statusText = String(
+                localized: "mentor.verify_card.unrecognized_domain",
+                defaultValue: "Unrecognized academic domain — upload your Student ID below for manual Admin review."
+            )
+            return
+        }
+        guard !isSendingOTP else { return }
+        isSendingOTP = true
+        statusText = nil
+        statusIsError = false
+        Task {
+            defer { isSendingOTP = false }
+            do {
+                try await SupabaseService.shared.sendEduOTP(email: cleanEdu)
+                otpSentToEmail = cleanEdu
+                otpCode = ""
+                statusIsError = false
+                statusText = String(
+                    localized: "profile.verify_card.otp_sent",
+                    defaultValue: "6-digit code sent to \(cleanEdu). Check your university inbox."
+                )
+            } catch {
+                statusIsError = true
+                statusText = error.localizedDescription
+            }
+        }
+    }
+
+    private func verifyOTP(for targetEmail: String) {
+        let cleanCode = otpCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanCode.count == 6, !isVerifyingOTP else { return }
+        isVerifyingOTP = true
+        statusText = nil
+        statusIsError = false
+        Task {
+            defer { isVerifyingOTP = false }
+            do {
+                try await SupabaseService.shared.verifyEduOTP(email: targetEmail, code: cleanCode)
+                store.mentorVerified = true
+                store.mentorEduEmail = targetEmail
+                otpSentToEmail = nil
+                otpCode = ""
+                statusIsError = false
+                statusText = String(
+                    localized: "profile.verify_card.otp_verified",
+                    defaultValue: "University email verified!"
+                )
+                await store.loadFromSupabase()
+            } catch {
+                statusIsError = true
+                statusText = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct MentorVerificationCard: View {
+    var body: some View {
+        AcademicVerificationCard(context: .mentor)
     }
 }
 

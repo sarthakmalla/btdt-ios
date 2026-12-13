@@ -415,6 +415,7 @@ final class SupabaseService: ObservableObject {
             let errObj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let msg = (errObj["error_description"] as? String)
                 ?? (errObj["message"] as? String)
+                ?? (errObj["error"] as? String)
                 ?? (errObj["msg"] as? String)
                 ?? String(data: data, encoding: .utf8)
                 ?? "Request failed (\(http.statusCode))"
@@ -1726,5 +1727,29 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured else { return }
         let clean = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         try await saveProfileDetails(eduEmail: clean)
+    }
+
+    func sendEduOTP(email: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let body = try JSONSerialization.data(withJSONObject: ["edu_email": clean])
+        guard let req = makeRequest(path: "/functions/v1/send-edu-otp", method: "POST", body: body) else {
+            throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid verification endpoint URL."])
+        }
+        try await perform(req)
+    }
+
+    func verifyEduOTP(email: String, code: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = try JSONSerialization.data(withJSONObject: [
+            "edu_email": cleanEmail,
+            "code": cleanCode
+        ])
+        guard let req = makeRequest(path: "/functions/v1/verify-edu-otp", method: "POST", body: body) else {
+            throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid verification endpoint URL."])
+        }
+        try await perform(req)
     }
 }

@@ -2207,6 +2207,10 @@ struct StudentOnboardingView: View {
                     }
                 }
 
+                if isEditingProfile {
+                    AcademicVerificationCard(context: .profile)
+                }
+
                 if let saveError {
                     Text(saveError)
                         .font(.caption.weight(.semibold))

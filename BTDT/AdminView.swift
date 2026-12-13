@@ -117,7 +117,7 @@ struct AdminView: View {
                                 }
                                 if let edu = profile.edu_email?.trimmingCharacters(in: .whitespacesAndNewlines), !edu.isEmpty {
                                     if profile.edu_verified == true {
-                                        Label(String(localized: "admin.edu_reviewed", defaultValue: "Academic Email (Admin Reviewed): \(edu)"), systemImage: "checkmark.seal.fill")
+                                        Label(String(localized: "admin.edu_verified_otp", defaultValue: "Verified Academic Email: \(edu)"), systemImage: "checkmark.seal.fill")
                                             .font(.caption2.bold())
                                             .foregroundStyle(.green)
                                     } else {
@@ -239,9 +239,43 @@ struct AdminView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
+                                if user.edu_verified == true {
+                                    Label(String(localized: "admin.badge.edu_verified", defaultValue: "Verified"), systemImage: "checkmark.seal.fill")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                            if let edu = user.edu_email?.trimmingCharacters(in: .whitespacesAndNewlines), !edu.isEmpty {
+                                Text(edu)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let idUrlStr = user.student_id_url, !idUrlStr.isEmpty {
+                                DisclosureGroup {
+                                    AdminSignedImage(urlString: idUrlStr)
+                                        .padding(.top, 4)
+                                } label: {
+                                    Label(
+                                        user.edu_verified == true
+                                            ? String(localized: "admin.student_id_reviewed", defaultValue: "Student ID Card (Verified)")
+                                            : String(localized: "admin.student_id_pending_review", defaultValue: "Student ID Card — Tap to Review"),
+                                        systemImage: "person.text.rectangle"
+                                    )
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(user.edu_verified == true ? .green : Color.crimzon)
+                                }
                             }
                             if user.role != "admin" {
                                 HStack(spacing: 8) {
+                                    if user.edu_verified != true, !(user.student_id_url ?? "").isEmpty {
+                                        Button(String(localized: "admin.action.verify_id", defaultValue: "Verify ID")) {
+                                            Task { await verifyStudentID(user) }
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(.blue)
+                                        .font(.caption)
+                                        .disabled(busyActionId == user.id)
+                                    }
                                     if user.status != "approved" {
                                         Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
                                             Task { await approveProfile(user, asMentor: user.role == "mentor") }
@@ -401,8 +435,9 @@ struct AdminView: View {
         defer { busyActionId = nil }
         do {
             let hasEduEmail = !(profile.edu_email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasStudentID = !(profile.student_id_url ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let targetRole = asMentor ? "mentor" : profile.role
-            let verifyEdu = (targetRole == "mentor") && hasEduEmail
+            let verifyEdu = (profile.edu_verified == true) || hasStudentID || ((targetRole == "mentor") && hasEduEmail)
             try await supabase.updateProfile(
                 id: profile.id,
                 role: targetRole,
@@ -411,6 +446,24 @@ struct AdminView: View {
             )
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = String(localized: "admin.status.approved_user", defaultValue: "Approved \(profile.email)")
+            await loadData(clearStatus: false)
+            await store.loadFromSupabase()
+        } catch {
+            statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
+        }
+    }
+
+    private func verifyStudentID(_ profile: RemoteProfile) async {
+        busyActionId = profile.id
+        defer { busyActionId = nil }
+        do {
+            try await supabase.updateProfile(
+                id: profile.id,
+                role: profile.role,
+                status: profile.status == "rejected" ? "approved" : profile.status,
+                eduVerified: true
+            )
+            statusMessage = String(localized: "admin.status.verified_id", defaultValue: "Verified Student ID for \(profile.email)")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
