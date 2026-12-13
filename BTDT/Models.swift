@@ -24,6 +24,7 @@ struct Peer: Identifiable, Hashable {
     var availableDaysLabel: String? = nil
     var availableStart: String? = nil
     var availableEnd: String? = nil
+    var availableTz: String? = nil
     var calendarConnected: Bool = true
 }
 
@@ -446,8 +447,169 @@ final class BTDTStore: ObservableObject {
     private static let hhmmFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
-        return f
-    }()
+        return f.string(from: date)
+    }
+
+    static func parseHHMM(_ str: String, in tz: TimeZone = .current, referenceDate: Date = Date()) -> Date? {
+        let parts = str.split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        var comps = cal.dateComponents([.year, .month, .day], from: referenceDate)
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = 0
+        return cal.date(from: comps)
+    }
+
+    struct ConvertedAvailabilitySummary {
+        let studentLine: String
+        let mentorLine: String?
+    }
+
+    private static func weekdayAbbrev(_ date: Date, in tz: TimeZone) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "EEE"
+        return f.string(from: date)
+    }
+
+    private static func mentorWindowDates(on mentorDayDate: Date, start: String, end: String, mentorTz: TimeZone) -> (Date, Date)? {
+        guard let startDate = parseHHMM(start, in: mentorTz, referenceDate: mentorDayDate),
+              var endDate = parseHHMM(end, in: mentorTz, referenceDate: mentorDayDate) else { return nil }
+        if endDate <= startDate {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = mentorTz
+            endDate = cal.date(byAdding: .day, value: 1, to: endDate) ?? endDate
+        }
+        return (startDate, endDate)
+    }
+
+    static func convertedAvailabilitySummary(
+        daysLabel: String?,
+        start: String?,
+        end: String?,
+        mentorTzId: String?,
+        studentTz: TimeZone = .current,
+        referenceDate: Date = Date()
+    ) -> ConvertedAvailabilitySummary? {
+        guard let start, !start.isEmpty, let end, !end.isEmpty else { return nil }
+        let rawDays = (daysLabel ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let mentorDays = orderedWeekdays(rawDays)
+        let mentorDaysText = mentorDays.joined(separator: ", ")
+
+        guard let mentorTzId, !mentorTzId.isEmpty, let mentorTz = TimeZone(identifier: mentorTzId) else {
+            let prefix = mentorDaysText.isEmpty ? "Available" : "Available \(mentorDaysText) ·"
+            return ConvertedAvailabilitySummary(
+                studentLine: "\(prefix) \(start)–\(end) (time zone not set)",
+                mentorLine: nil
+            )
+        }
+
+        var mentorCal = Calendar(identifier: .gregorian)
+        mentorCal.timeZone = mentorTz
+        var studentCal = Calendar(identifier: .gregorian)
+        studentCal.timeZone = studentTz
+
+        let allowedLower = Set(mentorDays.map { $0.lowercased() })
+        var studentDaysSet: Set<String> = []
+        var sampleWindow: (Date, Date)? = nil
+
+        for offset in 0..<7 {
+            guard let dayDate = mentorCal.date(byAdding: .day, value: offset, to: referenceDate) else { continue }
+            let mDay = weekdayAbbrev(dayDate, in: mentorTz)
+            if allowedLower.isEmpty || allowedLower.contains(mDay.lowercased()) {
+                guard let win = mentorWindowDates(on: dayDate, start: start, end: end, mentorTz: mentorTz) else { continue }
+                if sampleWindow == nil { sampleWindow = win }
+                if !allowedLower.isEmpty {
+                    studentDaysSet.insert(weekdayAbbrev(win.0, in: studentTz))
+                }
+            }
+        }
+
+        guard let (sStart, sEnd) = sampleWindow else { return nil }
+        let sStartStr = formatHHMM(sStart, in: studentTz)
+        let sEndStr = formatHHMM(sEnd, in: studentTz)
+        let crossesMidnight = !studentCal.isDate(sStart, inSameDayAs: sEnd)
+        let sWindow = crossesMidnight ? "\(sStartStr)–\(sEndStr) (+1d)" : "\(sStartStr)–\(sEndStr)"
+        let sAbbr = studentTz.abbreviation(for: sStart) ?? studentTz.identifier
+        let mAbbr = mentorTz.abbreviation(for: sStart) ?? mentorTz.identifier
+
+        let studentDaysText = orderedWeekdays(studentDaysSet).joined(separator: ", ")
+        let sPrefix = studentDaysText.isEmpty ? "Your time:" : "Your time: \(studentDaysText) ·"
+        let mPrefix = mentorDaysText.isEmpty ? "Mentor's time:" : "Mentor's time: \(mentorDaysText) ·"
+        return ConvertedAvailabilitySummary(
+            studentLine: "\(sPrefix) \(sWindow) \(sAbbr)",
+            mentorLine: "\(mPrefix) \(start)–\(end) \(mAbbr)"
+        )
+    }
+
+    static func convertedUpcomingSlots(
+        daysLabel: String?,
+        start: String?,
+        end: String?,
+        mentorTzId: String?,
+        studentTz: TimeZone = .current,
+        referenceDate: Date = Date(),
+        limit: Int = 2
+    ) -> [String] {
+        let allowedDays = Set(
+            (daysLabel ?? "")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        let hasWindow = (start?.isEmpty == false) && (end?.isEmpty == false)
+        let mentorTz: TimeZone? = {
+            guard let id = mentorTzId, !id.isEmpty else { return nil }
+            return TimeZone(identifier: id)
+        }()
+
+        var picked: [String] = []
+        if hasWindow, let start, let end, let mentorTz {
+            var mentorCal = Calendar(identifier: .gregorian)
+            mentorCal.timeZone = mentorTz
+            var studentCal = Calendar(identifier: .gregorian)
+            studentCal.timeZone = studentTz
+            for offset in 1...7 where picked.count < limit {
+                guard let dayDate = mentorCal.date(byAdding: .day, value: offset, to: referenceDate) else { continue }
+                let mDay = weekdayAbbrev(dayDate, in: mentorTz)
+                guard allowedDays.isEmpty || allowedDays.contains(mDay.lowercased()) else { continue }
+                guard let (sStart, sEnd) = mentorWindowDates(on: dayDate, start: start, end: end, mentorTz: mentorTz) else { continue }
+                let sStartDay = weekdayAbbrev(sStart, in: studentTz)
+                let sEndDay = weekdayAbbrev(sEnd, in: studentTz)
+                let sStartStr = formatHHMM(sStart, in: studentTz)
+                let sEndStr = formatHHMM(sEnd, in: studentTz)
+                let sAbbr = studentTz.abbreviation(for: sStart) ?? studentTz.identifier
+                let mAbbr = mentorTz.abbreviation(for: sStart) ?? mentorTz.identifier
+                let studentPart = studentCal.isDate(sStart, inSameDayAs: sEnd)
+                    ? "\(sStartDay) · \(sStartStr)–\(sEndStr) \(sAbbr)"
+                    : "\(sStartDay) \(sStartStr)–\(sEndDay) \(sEndStr) \(sAbbr)"
+                let mentorPart = sStartDay == mDay
+                    ? "\(start)–\(end) \(mAbbr)"
+                    : "\(mDay) \(start)–\(end) \(mAbbr)"
+                picked.append("\(studentPart) (Mentor: \(mentorPart))")
+            }
+        } else {
+            let cal = Calendar.current
+            let windowText: String
+            if hasWindow, let start, let end {
+                windowText = "\(start)–\(end) (time zone not set)"
+            } else {
+                windowText = "Flexible"
+            }
+            for offset in 1...7 where picked.count < limit {
+                guard let date = cal.date(byAdding: .day, value: offset, to: referenceDate) else { continue }
+                let dayName = weekdayAbbrev(date, in: studentTz)
+                if allowedDays.isEmpty || allowedDays.contains(dayName.lowercased()) {
+                    picked.append("\(dayName) · \(windowText)")
+                }
+            }
+        }
+        return picked
+    }
 
     private static let isoFracFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -571,8 +733,9 @@ final class BTDTStore: ObservableObject {
             acceptCalls: acceptCalls,
             acceptPickup: acceptPickup,
             availableDays: Self.orderedWeekdays(availableDays),
-            availableStart: Self.hhmmFormatter.string(from: mentorStartTime),
-            availableEnd: Self.hhmmFormatter.string(from: mentorEndTime),
+            availableStart: Self.formatHHMM(mentorStartTime),
+            availableEnd: Self.formatHHMM(mentorEndTime),
+            availableTz: TimeZone.current.identifier,
             calendarConnected: calendarConnected
         )
     }
@@ -631,8 +794,9 @@ final class BTDTStore: ObservableObject {
         if let aCalls = me.accept_calls { self.acceptCalls = aCalls }
         if let aPickup = me.accept_pickup { self.acceptPickup = aPickup }
         if let days = me.available_days, !days.isEmpty { self.availableDays = Set(days) }
-        if let sStr = me.available_start, let d = Self.hhmmFormatter.date(from: sStr) { self.mentorStartTime = d }
-        if let eStr = me.available_end, let d = Self.hhmmFormatter.date(from: eStr) { self.mentorEndTime = d }
+        let savedTz = me.available_tz.flatMap(TimeZone.init(identifier:)) ?? .current
+        if let sStr = me.available_start, let d = Self.parseHHMM(sStr, in: savedTz) { self.mentorStartTime = d }
+        if let eStr = me.available_end, let d = Self.parseHHMM(eStr, in: savedTz) { self.mentorEndTime = d }
         if let cal = me.calendar_connected { self.calendarConnected = cal }
     }
 
@@ -727,6 +891,7 @@ final class BTDTStore: ObservableObject {
                     acceptCalls: m.accept_calls ?? true,
                     acceptPickup: m.accept_pickup ?? true,
                     availableDaysLabel: days.isEmpty ? nil : days,
+                    availableTz: m.available_tz,
                     availableStart: m.available_start,
                     availableEnd: m.available_end,
                     calendarConnected: m.calendar_connected ?? true

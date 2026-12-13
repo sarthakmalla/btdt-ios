@@ -41,6 +41,7 @@ struct RemoteProfile: Codable, Identifiable {
     var available_days: [String]?
     var available_start: String?
     var available_end: String?
+    var available_tz: String?
     var calendar_connected: Bool?
 }
 
@@ -735,6 +736,7 @@ final class SupabaseService: ObservableObject {
         availableDays: [String]? = nil,
         availableStart: String? = nil,
         availableEnd: String? = nil,
+        availableTz: String? = nil,
         calendarConnected: Bool? = nil
     ) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
@@ -760,6 +762,7 @@ final class SupabaseService: ObservableObject {
         if let availableDays { payload["available_days"] = availableDays }
         if let availableStart { payload["available_start"] = availableStart }
         if let availableEnd { payload["available_end"] = availableEnd }
+        if let availableTz { payload["available_tz"] = availableTz }
         if let calendarConnected { payload["calendar_connected"] = calendarConnected }
         if let lastOnlineAt { payload["last_online_at"] = lastOnlineAt }
         guard !payload.isEmpty else { return }
