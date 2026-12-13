@@ -70,25 +70,6 @@ struct AuthView: View {
 
     private func submitSignIn() {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !SupabaseConfig.isConfigured {
-            if trimmedEmail == "1" && password == "1" {
-                errorMessage = nil
-                store.completeAuth(name: "Admin", email: "admin@btdt.app", admin: true)
-                return
-            }
-            let menteeAccounts: [String: (String, String)] = [
-                "2": ("Priya Deshmukh", "priya@btdt.app"),
-                "3": ("Karthik Nair", "karthik@btdt.app"),
-                "4": ("Riya Verma", "riya@btdt.app")
-            ]
-            if let mentee = menteeAccounts[trimmedEmail], password == trimmedEmail {
-                errorMessage = nil
-                store.userRole = "student"
-                store.studentOnboarded = true
-                store.completeAuth(name: mentee.0, email: mentee.1)
-                return
-            }
-        }
         if !isValidEmail(trimmedEmail) {
             errorMessage = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
             return
@@ -109,7 +90,7 @@ struct AuthView: View {
                     let displayName = profile.full_name.isEmpty ? (store.userName.isEmpty ? "Student" : store.userName) : profile.full_name
                     store.completeAuth(name: displayName, email: trimmedEmail, admin: profile.role == "admin")
                 } else {
-                    store.completeAuth(name: store.userName.isEmpty ? "Student" : store.userName, email: trimmedEmail)
+                    errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -567,35 +548,31 @@ struct AuthView: View {
                                     .compactMap { $0 }
                                     .joined(separator: " ")
                                 let emailAddr = cred.email ?? "\(cred.user)@privaterelay.appleid.com"
-                                if SupabaseConfig.isConfigured {
-                                    guard let tokenData = cred.identityToken,
-                                          let idToken = String(data: tokenData, encoding: .utf8),
-                                          !idToken.isEmpty else {
-                                        errorMessage = String(localized: "auth.error.apple_invalid_token", defaultValue: "Apple Sign-In did not return a valid identity token.")
-                                        return
-                                    }
-                                    isSubmitting = true
-                                    errorMessage = nil
-                                    Task {
-                                        defer { isSubmitting = false }
-                                        do {
-                                            if let profile = try await SupabaseService.shared.signInWithApple(idToken: idToken, fullName: fullName, email: emailAddr) {
-                                                store.applyRemoteProfile(profile)
-                                                let name = profile.full_name.isEmpty ? (fullName.isEmpty ? "Student" : fullName) : profile.full_name
-                                                store.completeAuth(name: name, email: profile.email, admin: profile.role == "admin")
-                                            }
-                                        } catch {
-                                            errorMessage = error.localizedDescription
+                                guard SupabaseConfig.isConfigured else {
+                                    errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
+                                    return
+                                }
+                                guard let tokenData = cred.identityToken,
+                                      let idToken = String(data: tokenData, encoding: .utf8),
+                                      !idToken.isEmpty else {
+                                    errorMessage = String(localized: "auth.error.apple_invalid_token", defaultValue: "Apple Sign-In did not return a valid identity token.")
+                                    return
+                                }
+                                isSubmitting = true
+                                errorMessage = nil
+                                Task {
+                                    defer { isSubmitting = false }
+                                    do {
+                                        if let profile = try await SupabaseService.shared.signInWithApple(idToken: idToken, fullName: fullName, email: emailAddr) {
+                                            store.applyRemoteProfile(profile)
+                                            let name = profile.full_name.isEmpty ? (fullName.isEmpty ? "Student" : fullName) : profile.full_name
+                                            store.completeAuth(name: name, email: profile.email, admin: profile.role == "admin")
+                                        } else {
+                                            errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                                         }
+                                    } catch {
+                                        errorMessage = error.localizedDescription
                                     }
-                                } else {
-                                    let isNew = !registeredEmails.contains(emailAddr.lowercased())
-                                    if isNew {
-                                        store.studentOnboarded = false
-                                        store.userRole = ""
-                                    }
-                                    markRegistered(emailAddr)
-                                    store.completeAuth(name: fullName.isEmpty ? "Apple User" : fullName, email: emailAddr)
                                 }
                             }
                         case .failure(let err):
