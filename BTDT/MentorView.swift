@@ -1098,7 +1098,35 @@ private struct MentorProfileTab: View {
     @FocusState private var aboutFocused: Bool
     @State private var showAvailabilitySheet = false
     @State private var showAuraReviews = false
+    @State private var mentorReviews: [RemoteMentorReview] = []
+    @State private var isLoadingReviews = false
+    @State private var reviewsError: String? = nil
     @State private var languageInput = ""
+
+    private func loadMentorReviews() async {
+        guard SupabaseConfig.isConfigured, let uid = SupabaseService.shared.currentUserId else { return }
+        isLoadingReviews = true
+        defer { isLoadingReviews = false }
+        do {
+            mentorReviews = try await SupabaseService.shared.fetchMentorReviews(mentorId: uid)
+            reviewsError = nil
+        } catch {
+            reviewsError = "Could not load reviews: \(error.localizedDescription)"
+        }
+    }
+
+    private func formatReviewDate(_ iso: String?) -> String {
+        guard let iso, !iso.isEmpty else { return "" }
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        guard let date = withFrac.date(from: iso) ?? plain.date(from: iso) else { return "" }
+        let out = DateFormatter()
+        out.dateStyle = .medium
+        out.timeStyle = .none
+        return out.string(from: date)
+    }
     @State private var profileSaveError: String? = nil
     @State private var availabilityError: String? = nil
     @State private var isSavingAvailability = false
@@ -1513,21 +1541,73 @@ private struct MentorProfileTab: View {
             .listSectionSpacing(8)
             .refreshable {
                 await store.loadFromSupabase()
+                await loadMentorReviews()
             }
             .scrollContentBackground(.hidden)
             .sheet(isPresented: $showAuraReviews) {
                 NavigationStack {
                     List {
-                        Section("Recent Mentee Reviews (Out of 10)") {
-                            Text("No mentee reviews yet.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                        Section {
+                            if isLoadingReviews && mentorReviews.isEmpty {
+                                HStack {
+                                    Spacer()
+                                    ProgressView()
+                                    Spacer()
+                                }
+                            } else if let reviewsError {
+                                Text(reviewsError)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            } else if mentorReviews.isEmpty {
+                                Text("No mentee reviews yet.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(mentorReviews) { review in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack {
+                                            Text(review.reviewerName)
+                                                .font(.subheadline.weight(.semibold))
+                                            Spacer()
+                                            Text("\(review.rating)/10")
+                                                .font(.caption.bold())
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Color.crimzon.opacity(0.14), in: Capsule())
+                                                .foregroundStyle(Color.crimzon)
+                                        }
+                                        if !review.trimmedComment.isEmpty {
+                                            Text(review.trimmedComment)
+                                                .font(.subheadline)
+                                                .foregroundStyle(.primary)
+                                        }
+                                        let dateText = formatReviewDate(review.created_at)
+                                        if !dateText.isEmpty {
+                                            Text(dateText)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                        } header: {
+                            Text("Recent Mentee Reviews (Out of 10)")
+                        } footer: {
+                            Text("Aura uses a damped average across completed-session reviews so consistent ratings build higher scores.")
                         }
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
                     .navigationTitle("Aura · \(store.mentorAura)/100")
                     .navigationBarTitleDisplayMode(.inline)
+                    .task {
+                        await loadMentorReviews()
+                    }
+                    .refreshable {
+                        await store.loadFromSupabase()
+                        await loadMentorReviews()
+                    }
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Done") { showAuraReviews = false }
@@ -1536,7 +1616,7 @@ private struct MentorProfileTab: View {
                         .hideGlassBackground()
                     }
                 }
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showAvailabilitySheet) {
                 NavigationStack {

@@ -151,6 +151,35 @@ struct RemotePeerGroupMessage: Codable, Identifiable {
     }
 }
 
+struct RemoteReviewerSummary: Codable {
+    let id: String
+    let full_name: String
+}
+
+struct RemoteMentorReview: Codable, Identifiable {
+    let id: String
+    let booking_id: String
+    let student_id: String
+    let mentor_id: String
+    let rating: Int
+    let comment: String?
+    let created_at: String?
+    let student: RemoteReviewerSummary?
+
+    var reviewerName: String {
+        let trimmed = student?.full_name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Student" : trimmed
+    }
+
+    var trimmedComment: String {
+        (comment ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+private struct RemoteReviewedBookingRef: Codable {
+    let booking_id: String
+}
+
 final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = WebAuthContextProvider()
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
@@ -1351,6 +1380,48 @@ final class SupabaseService: ObservableObject {
             return
         }
         try await perform(req)
+    }
+
+    func fetchMentorReviews(mentorId: String) async throws -> [RemoteMentorReview] {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(
+                path: "/rest/v1/mentor_reviews?mentor_id=eq.\(mentorId)&select=id,booking_id,student_id,mentor_id,rating,comment,created_at,student:profiles!student_id(id,full_name)&order=created_at.desc"
+              ) else {
+            return []
+        }
+        let data = try await perform(req)
+        return try JSONDecoder().decode([RemoteMentorReview].self, from: data)
+    }
+
+    func fetchMyReviewedBookingIds() async throws -> Set<String> {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/mentor_reviews?student_id=eq.\(uid)&select=booking_id") else {
+            return []
+        }
+        let data = try await perform(req)
+        let refs = try JSONDecoder().decode([RemoteReviewedBookingRef].self, from: data)
+        return Set(refs.map(\.booking_id))
+    }
+
+    func submitMentorReview(bookingId: String, mentorId: String, rating: Int, comment: String) async throws -> RemoteMentorReview? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        let clampedRating = min(10, max(1, rating))
+        let trimmedComment = String(comment.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+        let body = try JSONSerialization.data(withJSONObject: [
+            "booking_id": bookingId,
+            "student_id": uid,
+            "mentor_id": mentorId,
+            "rating": clampedRating,
+            "comment": trimmedComment
+        ])
+        guard var req = makeRequest(
+            path: "/rest/v1/mentor_reviews?select=id,booking_id,student_id,mentor_id,rating,comment,created_at,student:profiles!student_id(id,full_name)",
+            method: "POST",
+            body: body
+        ) else { return nil }
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        let data = try await perform(req)
+        return try JSONDecoder().decode([RemoteMentorReview].self, from: data).first
     }
 
     func fetchKitTasks() async throws -> [RemoteKitTask] {
