@@ -1207,33 +1207,85 @@ final class SupabaseService: ObservableObject {
         return publicURL
     }
 
+    static func validatedSupabaseURL(_ rawUrl: String, projectURLString: String = SupabaseConfig.url) throws -> URL {
+        let invalidError = NSError(
+            domain: "SupabaseStorage",
+            code: -1,
+            userInfo: [NSLocalizedDescriptionKey: "Invalid or untrusted Supabase URL"]
+        )
+        guard !rawUrl.isEmpty,
+              rawUrl == rawUrl.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawUrl.contains("\\"),
+              let baseComponents = URLComponents(string: projectURLString),
+              baseComponents.scheme?.lowercased() == "https",
+              let expectedHost = baseComponents.host?.lowercased(),
+              !expectedHost.isEmpty,
+              let components = URLComponents(string: rawUrl),
+              let componentURL = components.url,
+              let parsedURL = URL(string: rawUrl),
+              components.scheme?.lowercased() == "https",
+              componentURL.scheme?.lowercased() == "https",
+              parsedURL.scheme?.lowercased() == "https",
+              components.user == nil,
+              components.password == nil,
+              componentURL.user == nil,
+              componentURL.password == nil,
+              parsedURL.user == nil,
+              parsedURL.password == nil,
+              components.port == baseComponents.port,
+              componentURL.port == baseComponents.port,
+              parsedURL.port == baseComponents.port,
+              let host = components.host?.lowercased(),
+              host == expectedHost,
+              components.percentEncodedHost?.lowercased() == expectedHost,
+              componentURL.host?.lowercased() == expectedHost,
+              parsedURL.host?.lowercased() == expectedHost else {
+            throw invalidError
+        }
+        return parsedURL
+    }
+
     func signedStorageURL(from storageUrl: String) async -> URL? {
+        guard let validatedInputURL = try? Self.validatedSupabaseURL(storageUrl),
+              let inputComponents = URLComponents(url: validatedInputURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let pathOnly = inputComponents.percentEncodedPath
         let authMarker = "/storage/v1/object/authenticated/"
         let pubMarker = "/storage/v1/object/public/"
         let objectPath: String
-        if let range = storageUrl.range(of: authMarker) {
-            objectPath = String(storageUrl[range.upperBound...])
-        } else if let range = storageUrl.range(of: pubMarker) {
-            let sub = String(storageUrl[range.upperBound...])
+        if pathOnly.hasPrefix(authMarker) {
+            objectPath = String(pathOnly.dropFirst(authMarker.count))
+        } else if pathOnly.hasPrefix(pubMarker) {
+            let sub = String(pathOnly.dropFirst(pubMarker.count))
             if sub.hasPrefix("mentor-ids/") {
                 objectPath = sub
             } else {
-                return URL(string: storageUrl)
+                return validatedInputURL
             }
         } else {
-            return URL(string: storageUrl)
+            return validatedInputURL
         }
-        guard let body = try? JSONSerialization.data(withJSONObject: ["expiresIn": 3600]),
+        guard !objectPath.isEmpty,
+              !objectPath.contains(".."),
+              let body = try? JSONSerialization.data(withJSONObject: ["expiresIn": 3600]),
               let req = makeRequest(path: "/storage/v1/object/sign/\(objectPath)", method: "POST", body: body),
               let data = try? await perform(req),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let signedPath = json["signedURL"] as? String else {
             return nil
         }
-        if signedPath.hasPrefix("http") { return URL(string: signedPath) }
-        if signedPath.hasPrefix("/storage/v1") { return URL(string: "\(SupabaseConfig.url)\(signedPath)") }
-        let leading = signedPath.hasPrefix("/") ? signedPath : "/\(signedPath)"
-        return URL(string: "\(SupabaseConfig.url)/storage/v1\(leading)")
+        let baseURL = SupabaseConfig.url.hasSuffix("/") ? String(SupabaseConfig.url.dropLast()) : SupabaseConfig.url
+        let candidateSignedString: String
+        if signedPath.contains("://") {
+            candidateSignedString = signedPath
+        } else if signedPath.hasPrefix("/storage/v1") {
+            candidateSignedString = "\(baseURL)\(signedPath)"
+        } else {
+            let leading = signedPath.hasPrefix("/") ? signedPath : "/\(signedPath)"
+            candidateSignedString = "\(baseURL)/storage/v1\(leading)"
+        }
+        return try? Self.validatedSupabaseURL(candidateSignedString)
     }
 
     func signedChatAttachmentURL(from authenticatedUrl: String) async -> URL? {
@@ -1241,18 +1293,17 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchAuthenticatedData(from storageUrl: String) async throws -> Data {
-        if storageUrl.contains("/storage/v1/object/authenticated/") || storageUrl.contains("/storage/v1/object/public/mentor-ids/") {
-            if let signed = await signedStorageURL(from: storageUrl) {
+        let validatedURL = try Self.validatedSupabaseURL(storageUrl)
+        let pathOnly = URLComponents(url: validatedURL, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? validatedURL.path
+        if pathOnly.hasPrefix("/storage/v1/object/authenticated/") || pathOnly.hasPrefix("/storage/v1/object/public/mentor-ids/") {
+            if let signed = await signedStorageURL(from: validatedURL.absoluteString) {
                 let (data, res) = try await URLSession.shared.data(from: signed)
                 if let http = res as? HTTPURLResponse, http.statusCode < 400 {
                     return data
                 }
             }
         }
-        guard let url = URL(string: storageUrl) else {
-            throw NSError(domain: "SupabaseStorage", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid attachment URL"])
-        }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: validatedURL)
         req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
         if let token = accessToken, !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1261,15 +1312,17 @@ final class SupabaseService: ObservableObject {
     }
 
     func sendChatMessage(threadId: String, text: String, imageUrl: String? = nil, pdfName: String? = nil, pdfUrl: String? = nil) async throws {
+        let validatedImageUrl = try imageUrl.map { try Self.validatedSupabaseURL($0).absoluteString }
+        let validatedPdfUrl = try pdfUrl.map { try Self.validatedSupabaseURL($0).absoluteString }
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         var payload: [String: Any] = [
             "thread_id": threadId,
             "sender_id": uid,
             "text": text
         ]
-        if let imageUrl { payload["image_url"] = imageUrl }
+        if let validatedImageUrl { payload["image_url"] = validatedImageUrl }
         if let pdfName { payload["pdf_name"] = pdfName }
-        if let pdfUrl { payload["pdf_url"] = pdfUrl }
+        if let validatedPdfUrl { payload["pdf_url"] = validatedPdfUrl }
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/chat_messages", method: "POST", body: body) else { return }
         try await perform(req)
