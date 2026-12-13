@@ -72,6 +72,7 @@ struct RemoteBooking: Codable, Identifiable {
     let price_eur: Int
     var status: String
     let scheduled_at: String?
+    let slot_label: String?
     let notes: String?
     let created_at: String?
 }
@@ -1274,7 +1275,14 @@ final class SupabaseService: ObservableObject {
         try await perform(req)
     }
 
-    func createBooking(mentorId: String, tier: String, priceEur: Int, notes: String) async throws -> RemoteBooking? {
+    func createBooking(
+        mentorId: String,
+        tier: String,
+        priceEur: Int = 0,
+        scheduledAt: Date,
+        slotLabel: String,
+        notes: String
+    ) async throws -> RemoteBooking? {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
         guard uid != mentorId else {
             throw NSError(domain: "SupabaseBooking", code: 400, userInfo: [NSLocalizedDescriptionKey: "You cannot book a session with yourself."])
@@ -1285,6 +1293,8 @@ final class SupabaseService: ObservableObject {
             "tier": tier,
             "price_eur": priceEur,
             "status": "pending",
+            "scheduled_at": BTDTStore.iso8601String(from: scheduledAt),
+            "slot_label": slotLabel,
             "notes": notes
         ])
         guard var req = makeRequest(path: "/rest/v1/bookings", method: "POST", body: body) else { return nil }

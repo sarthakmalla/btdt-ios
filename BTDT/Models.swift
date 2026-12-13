@@ -256,6 +256,12 @@ enum UniversityCatalog {
     }
 }
 
+struct BookableSlotOption: Identifiable, Equatable {
+    var id: String { label }
+    let label: String
+    let startDate: Date
+}
+
 struct SessionBooking: Identifiable {
     var id = UUID()
     var remoteId: String? = nil
@@ -263,6 +269,9 @@ struct SessionBooking: Identifiable {
     let peerName: String
     let type: String
     let dateLabel: String
+    var scheduledAt: Date? = nil
+    var topic: String = ""
+    var priceEur: Int = 0
     var status: String
 }
 
@@ -274,6 +283,9 @@ struct MentorRequest: Identifiable {
     let route: String
     let tier: String
     let topic: String
+    var slotLabel: String = ""
+    var scheduledAt: Date? = nil
+    var priceEur: Int = 0
     var status: String = "pending"
 }
 
@@ -566,7 +578,20 @@ final class BTDTStore: ObservableObject {
         return remaining.filter { $0.duration >= minDuration }
     }
 
-    static func convertedUpcomingSlots(
+    static func formatScheduledSlot(_ date: Date, in tz: TimeZone = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "EEE, d MMM · HH:mm"
+        let abbr = tz.abbreviation(for: date) ?? tz.identifier
+        return "\(f.string(from: date)) \(abbr)"
+    }
+
+    static func formatTierWithPrice(tier: String, priceEur: Int) -> String {
+        priceEur > 0 ? "\(tier) (€\(priceEur))" : "\(tier) · Free (Beta)"
+    }
+
+    static func upcomingSlotOptions(
         daysLabel: String?,
         start: String?,
         end: String?,
@@ -575,7 +600,7 @@ final class BTDTStore: ObservableObject {
         referenceDate: Date = Date(),
         limit: Int = 2,
         busyIntervals: [DateInterval] = []
-    ) -> [String] {
+    ) -> [BookableSlotOption] {
         let allowedDays = Set(
             (daysLabel ?? "")
                 .split(separator: ",")
@@ -588,7 +613,7 @@ final class BTDTStore: ObservableObject {
             return TimeZone(identifier: id)
         }()
 
-        var picked: [String] = []
+        var picked: [BookableSlotOption] = []
         if hasWindow, let start, let end, let mentorTz {
             var mentorCal = Calendar(identifier: .gregorian)
             mentorCal.timeZone = mentorTz
@@ -617,25 +642,67 @@ final class BTDTStore: ObservableObject {
                 let mentorPart = sStartDay == mDay
                     ? "\(mStartStr)–\(mEndStr) \(mAbbr)"
                     : "\(mDay) \(mStartStr)–\(mEndStr) \(mAbbr)"
-                picked.append("\(studentPart) (Mentor: \(mentorPart))")
+                picked.append(BookableSlotOption(
+                    label: "\(studentPart) (Mentor: \(mentorPart))",
+                    startDate: sStart
+                ))
             }
         } else {
-            let cal = Calendar.current
-            let windowText: String
-            if hasWindow, let start, let end {
-                windowText = "\(start)–\(end) (time zone not set)"
-            } else {
-                windowText = "Flexible"
-            }
+            var studentCal = Calendar(identifier: .gregorian)
+            studentCal.timeZone = studentTz
             for offset in 1...7 where picked.count < limit {
-                guard let date = cal.date(byAdding: .day, value: offset, to: referenceDate) else { continue }
-                let dayName = weekdayAbbrev(date, in: studentTz)
-                if allowedDays.isEmpty || allowedDays.contains(dayName.lowercased()) {
-                    picked.append("\(dayName) · \(windowText)")
+                guard let dayDate = studentCal.date(byAdding: .day, value: offset, to: referenceDate) else { continue }
+                let dayName = weekdayAbbrev(dayDate, in: studentTz)
+                guard allowedDays.isEmpty || allowedDays.contains(dayName.lowercased()) else { continue }
+                let fallbackHHMM = (hasWindow ? start : nil) ?? (picked.isEmpty ? "10:00" : "17:00")
+                let slotStart = parseHHMM(fallbackHHMM, in: studentTz, referenceDate: dayDate) ?? dayDate
+                let label: String
+                if hasWindow, let start, let end {
+                    let sAbbr = studentTz.abbreviation(for: slotStart) ?? studentTz.identifier
+                    label = "\(dayName) · \(start)–\(end) \(sAbbr)"
+                } else {
+                    label = formatScheduledSlot(slotStart, in: studentTz)
+                }
+                picked.append(BookableSlotOption(label: label, startDate: slotStart))
+            }
+        }
+
+        if picked.isEmpty {
+            var studentCal = Calendar(identifier: .gregorian)
+            studentCal.timeZone = studentTz
+            for (offset, hhmm) in [(1, "10:00"), (2, "17:00")] {
+                if let dayDate = studentCal.date(byAdding: .day, value: offset, to: referenceDate) {
+                    let slotStart = parseHHMM(hhmm, in: studentTz, referenceDate: dayDate) ?? dayDate
+                    picked.append(BookableSlotOption(
+                        label: formatScheduledSlot(slotStart, in: studentTz),
+                        startDate: slotStart
+                    ))
                 }
             }
         }
         return picked
+    }
+
+    static func convertedUpcomingSlots(
+        daysLabel: String?,
+        start: String?,
+        end: String?,
+        mentorTzId: String?,
+        studentTz: TimeZone = .current,
+        referenceDate: Date = Date(),
+        limit: Int = 2,
+        busyIntervals: [DateInterval] = []
+    ) -> [String] {
+        upcomingSlotOptions(
+            daysLabel: daysLabel,
+            start: start,
+            end: end,
+            mentorTzId: mentorTzId,
+            studentTz: studentTz,
+            referenceDate: referenceDate,
+            limit: limit,
+            busyIntervals: busyIntervals
+        ).map(\.label)
     }
 
     private static let isoFracFormatter: ISO8601DateFormatter = {
@@ -1055,13 +1122,30 @@ final class BTDTStore: ObservableObject {
                 let otherProfile = profileMap[b.mentor_id]
                 let peerName = self.peers.first(where: { $0.remoteId == b.mentor_id })?.name
                     ?? (otherProfile?.full_name.isEmpty == false ? otherProfile!.full_name : (otherProfile?.email ?? "Peer"))
+                let parsedDate = Self.parseISO8601(b.scheduled_at)
+                let cleanSlot = b.slot_label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let cleanNotes = b.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let isStructuredRow = !cleanSlot.isEmpty || parsedDate != nil
+                let resolvedDateLabel: String
+                if let parsedDate, !cleanSlot.isEmpty, cleanSlot != Self.formatScheduledSlot(parsedDate) {
+                    resolvedDateLabel = "\(Self.formatScheduledSlot(parsedDate)) · \(cleanSlot)"
+                } else if let parsedDate {
+                    resolvedDateLabel = Self.formatScheduledSlot(parsedDate)
+                } else if !cleanSlot.isEmpty {
+                    resolvedDateLabel = cleanSlot
+                } else {
+                    resolvedDateLabel = cleanNotes.isEmpty ? "Scheduled" : cleanNotes
+                }
                 return SessionBooking(
                     id: UUID(uuidString: b.id) ?? Self.deterministicUUID(seed: "session:\(b.id)"),
                     remoteId: b.id,
                     mentorId: b.mentor_id,
                     peerName: peerName,
-                    type: "\(b.tier) (€\(b.price_eur))",
-                    dateLabel: (b.notes?.isEmpty == false ? b.notes : nil) ?? "Scheduled",
+                    type: Self.formatTierWithPrice(tier: b.tier, priceEur: b.price_eur),
+                    dateLabel: resolvedDateLabel,
+                    scheduledAt: parsedDate,
+                    topic: isStructuredRow ? cleanNotes : "",
+                    priceEur: b.price_eur,
                     status: b.status.capitalized
                 )
             }
@@ -1072,14 +1156,32 @@ final class BTDTStore: ObservableObject {
                 let sName = (student?.full_name.isEmpty == false ? student?.full_name : nil) ?? student?.email ?? "Student"
                 let sOrigin = (student?.home_country?.isEmpty == false ? student?.home_country : nil) ?? "Origin not set"
                 let sUni = (student?.target_university?.isEmpty == false ? student?.target_university : nil) ?? "Undecided"
+                let parsedDate = Self.parseISO8601(b.scheduled_at)
+                let cleanSlot = b.slot_label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let cleanNotes = b.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let isStructuredRow = !cleanSlot.isEmpty || parsedDate != nil
+                let resolvedSlot: String
+                if let parsedDate, !cleanSlot.isEmpty, cleanSlot != Self.formatScheduledSlot(parsedDate) {
+                    resolvedSlot = "\(Self.formatScheduledSlot(parsedDate)) · \(cleanSlot)"
+                } else if let parsedDate {
+                    resolvedSlot = Self.formatScheduledSlot(parsedDate)
+                } else {
+                    resolvedSlot = cleanSlot
+                }
+                let resolvedTopic = isStructuredRow
+                    ? (cleanNotes.isEmpty ? "No topic note provided" : cleanNotes)
+                    : (cleanNotes.isEmpty ? "Session request" : cleanNotes)
                 return MentorRequest(
                     id: UUID(uuidString: b.id) ?? Self.deterministicUUID(seed: "req:\(b.id)"),
                     remoteId: b.id,
                     studentId: b.student_id,
                     studentName: sName,
                     route: "\(sOrigin) → \(sUni)",
-                    tier: "\(b.tier) (€\(b.price_eur))",
-                    topic: b.notes ?? "Session request",
+                    tier: Self.formatTierWithPrice(tier: b.tier, priceEur: b.price_eur),
+                    topic: resolvedTopic,
+                    slotLabel: resolvedSlot,
+                    scheduledAt: parsedDate,
+                    priceEur: b.price_eur,
                     status: b.status == "confirmed" ? "accepted" : b.status
                 )
             }

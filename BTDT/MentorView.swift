@@ -117,7 +117,7 @@ struct MentorHeaderBar: View {
                                         Text("\(req.studentName) · \(req.tier)")
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.primary)
-                                        Text(req.topic)
+                                        Text(req.slotLabel.isEmpty ? req.topic : "\(req.slotLabel) · \(req.topic)")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
@@ -522,6 +522,11 @@ private struct MentorRequestsTab: View {
 
                             // Topic + Requested Slot
                             VStack(alignment: .leading, spacing: 6) {
+                                if !req.slotLabel.isEmpty {
+                                    Label(req.slotLabel, systemImage: "calendar.badge.clock")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.crimzon)
+                                }
                                 Text("“\(req.topic)”")
                                     .font(.subheadline)
                                     .foregroundStyle(.primary)
@@ -604,7 +609,7 @@ private struct MentorRequestsTab: View {
                                     Circle()
                                         .fill(req.status == "completed" ? Color.green : Color.secondary)
                                         .frame(width: 7, height: 7)
-                                    Text(req.status == "completed" ? "Completed · Added to Earnings" : req.status.capitalized)
+                                    Text(req.status == "completed" ? (req.priceEur > 0 ? "Completed · Added to Earnings" : "Completed · Verified Session") : req.status.capitalized)
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(req.status == "completed" ? .green : .secondary)
                                 }
@@ -874,19 +879,19 @@ private struct MentorEarningsTab: View {
 
     private var completedPayouts: [(String, String, String, String)] {
         store.mentorRequests
-            .filter { $0.status == "accepted" || $0.status == "completed" }
+            .filter { $0.status == "completed" }
             .map { req in
-                let price = req.tier.contains("80") ? "€80.00" : (req.tier.contains("15") ? "€15.00" : "€25.00")
-                let statusLabel = req.status == "completed" ? "Completed" : "Confirmed"
-                return (req.studentName, req.tier, statusLabel, price)
+                let price = req.priceEur > 0 ? "€\(req.priceEur).00" : "Free (Beta)"
+                let details = req.slotLabel.isEmpty ? req.tier : "\(req.tier) · \(req.slotLabel)"
+                return (req.studentName, details, "Completed", price)
             }
     }
 
     private var totalBalanceEur: Int {
         store.mentorRequests
-            .filter { $0.status == "accepted" || $0.status == "completed" }
+            .filter { $0.status == "completed" }
             .reduce(0) { sum, req in
-                sum + (req.tier.contains("80") ? 80 : (req.tier.contains("15") ? 15 : 25))
+                sum + max(req.priceEur, 0)
             }
     }
 
@@ -899,11 +904,11 @@ private struct MentorEarningsTab: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack {
-                                Text("BOOKING LEDGER")
+                                Text("BOOKING LEDGER · FREE BETA")
                                     .font(.caption2.monospaced().weight(.bold))
                                     .foregroundStyle(Color.crimzon)
                                 Spacer()
-                                Label("Tracked Sessions", systemImage: "checkmark.seal.fill")
+                                Label("Completed Only", systemImage: "checkmark.seal.fill")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.green)
                             }
@@ -914,12 +919,16 @@ private struct MentorEarningsTab: View {
                                     .foregroundStyle(.primary)
                                 Spacer()
                                 HStack(spacing: 4) {
-                                    Text("\(completedPayouts.count) sessions")
+                                    Text("\(completedPayouts.count) completed")
                                     Image(systemName: "chevron.right")
                                 }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             }
+
+                            Text("Payments and payouts are disabled during Free Beta. Sessions are free (€0) and only completed sessions appear here.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
                         .padding(18)
                         .background(
@@ -960,7 +969,7 @@ private struct MentorEarningsTab: View {
                         icon: "bubble.left.and.text.bubble.right.fill",
                         title: "Async Q&A",
                         subtitle: "Voice & text replies within 24h",
-                        price: "€15",
+                        price: "Free (Beta)",
                         isOn: store.acceptAsync,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptAsync) }
@@ -970,7 +979,7 @@ private struct MentorEarningsTab: View {
                         icon: "video.fill",
                         title: "1-on-1 Video Call",
                         subtitle: "30-min live screen-share session",
-                        price: "€25",
+                        price: "Free (Beta)",
                         isOn: store.acceptCalls,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptCalls) }
@@ -980,7 +989,7 @@ private struct MentorEarningsTab: View {
                         icon: "airplane.arrival",
                         title: "Airport Concierge",
                         subtitle: "Meet at arrivals & transit setup",
-                        price: "€80",
+                        price: "Free (Beta)",
                         isOn: store.acceptPickup,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptPickup) }
@@ -996,9 +1005,9 @@ private struct MentorEarningsTab: View {
         .sheet(isPresented: $showSessionsBreakdown) {
                 NavigationStack {
                     List {
-                        Section("Confirmed Sessions (\(completedPayouts.count) Total)") {
+                        Section("Completed Sessions (\(completedPayouts.count) Total)") {
                             if completedPayouts.isEmpty {
-                                Text("No confirmed sessions yet.")
+                                Text("No completed sessions yet.")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }

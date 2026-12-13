@@ -42,9 +42,20 @@ struct SessionsView: View {
                                         .foregroundStyle(session.status.lowercased() == "cancelled" ? .secondary : (session.status.lowercased() == "completed" ? .green : Color.crimzon))
                                 }
                                 HStack {
-                                    Text("\(session.type) · \(session.dateLabel)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(session.type)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Label(session.dateLabel, systemImage: "calendar")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        if !session.topic.isEmpty {
+                                            Text("“\(session.topic)”")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(2)
+                                        }
+                                    }
                                     Spacer()
                                     if ["pending", "confirmed"].contains(session.status.lowercased()) {
                                         Button("Cancel") {
