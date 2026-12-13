@@ -340,6 +340,18 @@ struct PeersView: View {
                                             .background(Color.orange.opacity(0.2), in: Capsule())
                                             .foregroundStyle(.orange)
                                     }
+                                } else if store.isAdmin || store.userRole == "admin" {
+                                    Button {
+                                        selectedGroup = group
+                                    } label: {
+                                        Text("Moderate")
+                                            .font(.caption2.bold())
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.crimzon.opacity(0.15), in: Capsule())
+                                            .foregroundStyle(Color.crimzon)
+                                    }
+                                    .buttonStyle(.plain)
                                 } else {
                                     Button("Request Join") {
                                         guard joiningGroupId == nil else { return }
@@ -442,44 +454,12 @@ struct PeersView: View {
                 }
             }
             .sheet(item: $selectedGroup) { group in
-                NavigationStack {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(group.name)
-                            .font(.title3.bold())
-                        Text("\(group.home_country) → \(group.university)")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.crimzon)
-                        Text("Your membership is approved. Message verified mentors matching \(group.university) in the Mentors tab to coordinate arrivals and housing.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Button {
-                            searchText = group.university
-                            selectedGroup = nil
-                        } label: {
-                            Text("Filter Mentors at \(group.university)")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(Color.crimzon)
-                                .foregroundStyle(.white)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        Spacer()
-                    }
-                    .padding(20)
-                    .background(AltiqBackground())
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { selectedGroup = nil }
-                                .foregroundStyle(Color.crimzon)
-                        }
-                        .hideGlassBackground()
-                    }
+                let isApprovedMember = store.myGroupMemberships.contains {
+                    $0.group_id == group.id && $0.status == "approved"
                 }
-            .presentationDetents([.medium])
-            .preferredColorScheme(.light)
-        }
+                let isAdmin = store.isAdmin || store.userRole == "admin"
+                PeerGroupChatSheet(group: group, canSend: isApprovedMember, isAdmin: isAdmin)
+            }
     }
 }
 
@@ -764,5 +744,441 @@ private struct BookSessionSheet: View {
         }
         .presentationDetents([.large])
         .preferredColorScheme(.light)
+    }
+}
+
+private enum PeerGroupTab: String, CaseIterable {
+    case chat = "Chat"
+    case members = "Members"
+}
+
+private struct PeerGroupChatSheet: View {
+    let group: RemotePeerGroup
+    let canSend: Bool
+    let isAdmin: Bool
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedTab: PeerGroupTab = .chat
+    @State private var messages: [RemotePeerGroupMessage] = []
+    @State private var members: [RemotePeerGroupMember] = []
+    @State private var draft = ""
+    @State private var isLoading = true
+    @State private var isSending = false
+    @State private var blockedWarning: String? = nil
+    @State private var errorMessage: String? = nil
+    @State private var infoBanner: String? = nil
+
+    private var currentUserId: String? {
+        SupabaseService.shared.currentUserId
+    }
+
+    private func formatTimestamp(_ iso: String?) -> String {
+        guard let iso, !iso.isEmpty else { return "" }
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        guard let date = withFrac.date(from: iso) ?? plain.date(from: iso) else { return "" }
+        let out = DateFormatter()
+        out.timeStyle = .short
+        out.dateStyle = Calendar.current.isDateInToday(date) ? .none : .short
+        return out.string(from: date)
+    }
+
+    private func loadAll(showSpinner: Bool = false) async {
+        if showSpinner { isLoading = true }
+        defer { isLoading = false }
+        do {
+            async let fetchedMessages = SupabaseService.shared.fetchPeerGroupMessages(groupId: group.id)
+            async let fetchedMembers = SupabaseService.shared.fetchPeerGroupMembers(groupId: group.id)
+            let (msgs, mems) = try await (fetchedMessages, fetchedMembers)
+            messages = msgs
+            members = mems
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func sendMessage() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isSending else { return }
+        if SafeChatFilter.containsPersonalContact(trimmed) {
+            blockedWarning = SafeChatFilter.sendBlockedWarning
+            return
+        }
+        blockedWarning = nil
+        errorMessage = nil
+        isSending = true
+        draft = ""
+        Task {
+            defer { isSending = false }
+            do {
+                if let created = try await SupabaseService.shared.sendPeerGroupMessage(groupId: group.id, content: trimmed) {
+                    if !messages.contains(where: { $0.id == created.id }) {
+                        messages.append(created)
+                    }
+                } else {
+                    await loadAll()
+                }
+            } catch {
+                draft = trimmed
+                errorMessage = "Could not send message: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func reportMessage(_ msg: RemotePeerGroupMessage) {
+        Task {
+            do {
+                try await SupabaseService.shared.reportPeerGroupMessage(messageId: msg.id)
+                infoBanner = "Message reported to admins."
+                await loadAll()
+            } catch {
+                errorMessage = "Could not report message: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func deleteMessage(_ msg: RemotePeerGroupMessage) {
+        Task {
+            do {
+                try await SupabaseService.shared.deletePeerGroupMessage(messageId: msg.id)
+                messages.removeAll { $0.id == msg.id }
+                infoBanner = "Message deleted."
+            } catch {
+                errorMessage = "Could not delete message: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func dismissReports(for msg: RemotePeerGroupMessage) {
+        Task {
+            do {
+                try await SupabaseService.shared.dismissPeerGroupMessageReports(messageId: msg.id)
+                infoBanner = "Reports cleared."
+                await loadAll()
+            } catch {
+                errorMessage = "Could not clear reports: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VStack(spacing: 8) {
+                    Text("\(group.home_country) → \(group.university)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.crimzon)
+
+                    Picker("View", selection: $selectedTab) {
+                        Text("Chat").tag(PeerGroupTab.chat)
+                        Text("Members (\(members.count))").tag(PeerGroupTab.members)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                }
+
+                if let infoBanner {
+                    HStack {
+                        Text(infoBanner)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("OK") { self.infoBanner = nil }
+                            .font(.caption2.bold())
+                            .foregroundStyle(Color.crimzon)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                }
+
+                if selectedTab == .chat {
+                    chatContent
+                } else {
+                    membersContent
+                }
+            }
+            .background(AltiqBackground())
+            .navigationTitle(group.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Task { await loadAll() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(Color.crimzon)
+                    }
+                }
+                .hideGlassBackground()
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(Color.crimzon)
+                }
+                .hideGlassBackground()
+            }
+            .task(id: group.id) {
+                await loadAll(showSpinner: true)
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    guard !Task.isCancelled else { break }
+                    await loadAll()
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .preferredColorScheme(.light)
+    }
+
+    private var chatContent: some View {
+        VStack(spacing: 0) {
+            Text("Safe-Chat active · Phone numbers, emails & links are blocked. Long-press a message to report.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if isLoading && messages.isEmpty {
+                        ProgressView()
+                            .padding(.top, 40)
+                    } else if messages.isEmpty {
+                        Text("No messages yet. Say hello to your campus peers.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 40)
+                            .padding(.horizontal, 24)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(messages) { msg in
+                                messageBubble(msg)
+                                    .id(msg.id)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
+                }
+                .onChange(of: messages.count) { _, _ in
+                    if let lastId = messages.last?.id {
+                        withAnimation { proxy.scrollTo(lastId, anchor: .bottom) }
+                    }
+                }
+            }
+
+            if let warning = blockedWarning {
+                HStack(spacing: 6) {
+                    Image(systemName: "shield.lefthalf.filled")
+                    Text(warning)
+                }
+                .font(.caption)
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.red.opacity(0.08))
+            }
+
+            if canSend {
+                HStack(spacing: 8) {
+                    TextField("Message \(group.name)...", text: $draft, axis: .vertical)
+                        .lineLimit(1...4)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Color.black.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .onChange(of: draft) { _, newValue in
+                            blockedWarning = SafeChatFilter.containsPersonalContact(newValue)
+                                ? SafeChatFilter.liveWarning
+                                : nil
+                        }
+
+                    Button(action: sendMessage) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(
+                                draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending
+                                ? Color.secondary.opacity(0.4)
+                                : Color.crimzon
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial)
+            } else if isAdmin {
+                Text("Admin moderation view · Long-press any message to delete or clear reports.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(12)
+                    .background(.ultraThinMaterial)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func messageBubble(_ msg: RemotePeerGroupMessage) -> some View {
+        let isMe = msg.sender_id == currentUserId
+        let reportedByMe = (msg.reports ?? []).contains { $0.reporter_id == currentUserId }
+
+        HStack {
+            if isMe { Spacer(minLength: 44) }
+
+            VStack(alignment: isMe ? .trailing : .leading, spacing: 4) {
+                if !isMe {
+                    HStack(spacing: 6) {
+                        Text(msg.senderName)
+                            .font(.caption2.bold())
+                            .foregroundStyle(.secondary)
+                        if let role = msg.sender?.role, role == "mentor" || role == "admin" {
+                            Text(role.capitalized)
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.crimzon.opacity(0.14), in: Capsule())
+                                .foregroundStyle(Color.crimzon)
+                        }
+                    }
+                }
+
+                Text(msg.content)
+                    .font(.subheadline)
+                    .foregroundStyle(isMe ? .white : .primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(isMe ? Color.crimzon : Color.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(
+                                isAdmin && msg.reportCount > 0 ? Color.orange : Color.black.opacity(0.06),
+                                lineWidth: isAdmin && msg.reportCount > 0 ? 1.5 : 0.5
+                            )
+                    )
+                    .contextMenu {
+                        if canSend && !isMe {
+                            Button {
+                                reportMessage(msg)
+                            } label: {
+                                Label(reportedByMe ? "Already Reported" : "Report Message", systemImage: "flag")
+                            }
+                            .disabled(reportedByMe)
+                        }
+                        if isAdmin && msg.reportCount > 0 {
+                            Button {
+                                dismissReports(for: msg)
+                            } label: {
+                                Label("Dismiss Reports (\(msg.reportCount))", systemImage: "checkmark.shield")
+                            }
+                        }
+                        if isAdmin {
+                            Button(role: .destructive) {
+                                deleteMessage(msg)
+                            } label: {
+                                Label("Delete Message", systemImage: "trash")
+                            }
+                        }
+                    }
+
+                HStack(spacing: 6) {
+                    let ts = formatTimestamp(msg.created_at)
+                    if !ts.isEmpty {
+                        Text(ts)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    if isAdmin && msg.reportCount > 0 {
+                        Label("Reported (\(msg.reportCount))", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.orange)
+                    } else if reportedByMe {
+                        Text("Reported")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+
+            if !isMe { Spacer(minLength: 44) }
+        }
+    }
+
+    private var membersContent: some View {
+        ScrollView {
+            if isLoading && members.isEmpty {
+                ProgressView()
+                    .padding(.top, 40)
+            } else if members.isEmpty {
+                Text("No approved members yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 40)
+            } else {
+                LazyVStack(spacing: 8) {
+                    ForEach(members) { item in
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(Color.crimzon.opacity(0.14))
+                                .frame(width: 36, height: 36)
+                                .overlay(
+                                    Text(String(item.displayName.prefix(1)).uppercased())
+                                        .font(.subheadline.bold())
+                                        .foregroundStyle(Color.crimzon)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.displayName)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    if item.user_id == currentUserId {
+                                        Text("You")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                if let country = item.member?.home_country, !country.isEmpty {
+                                    Text(country)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            Spacer()
+
+                            Text(item.roleLabel)
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color.black.opacity(0.06), in: Capsule())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .background(Color.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                }
+                .padding(14)
+            }
+        }
     }
 }

@@ -100,6 +100,57 @@ struct RemoteGroupMembership: Codable, Identifiable {
     var status: String     // "pending", "approved", "rejected"
 }
 
+struct RemotePeerGroupProfileSummary: Codable {
+    let id: String
+    let full_name: String
+    let role: String?
+    let home_country: String?
+    let target_university: String?
+}
+
+struct RemotePeerGroupMember: Codable, Identifiable {
+    let id: String
+    let group_id: String
+    let user_id: String
+    let status: String
+    let member: RemotePeerGroupProfileSummary?
+
+    var displayName: String {
+        let trimmed = member?.full_name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Campus Member" : trimmed
+    }
+
+    var roleLabel: String {
+        (member?.role ?? "student").capitalized
+    }
+}
+
+struct RemotePeerGroupMessageReport: Codable, Identifiable {
+    let id: String
+    let reporter_id: String
+    let reason: String?
+    let created_at: String?
+}
+
+struct RemotePeerGroupMessage: Codable, Identifiable {
+    let id: String
+    let group_id: String
+    let sender_id: String
+    let content: String
+    let created_at: String?
+    let sender: RemotePeerGroupProfileSummary?
+    let reports: [RemotePeerGroupMessageReport]?
+
+    var senderName: String {
+        let trimmed = sender?.full_name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Campus Member" : trimmed
+    }
+
+    var reportCount: Int {
+        reports?.count ?? 0
+    }
+}
+
 final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = WebAuthContextProvider()
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
@@ -1228,6 +1279,77 @@ final class SupabaseService: ObservableObject {
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard var req = makeRequest(path: "/rest/v1/group_memberships?on_conflict=group_id,user_id", method: "POST", body: body) else { return }
         req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
+        try await perform(req)
+    }
+
+    func fetchPeerGroupMessages(groupId: String) async throws -> [RemotePeerGroupMessage] {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(
+                path: "/rest/v1/peer_group_messages?group_id=eq.\(groupId)&select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)&order=created_at.asc"
+              ) else {
+            return []
+        }
+        let data = try await perform(req)
+        return try JSONDecoder().decode([RemotePeerGroupMessage].self, from: data)
+    }
+
+    func sendPeerGroupMessage(groupId: String, content: String) async throws -> RemotePeerGroupMessage? {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "group_id": groupId,
+            "sender_id": uid,
+            "content": content
+        ])
+        guard var req = makeRequest(
+            path: "/rest/v1/peer_group_messages?select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)",
+            method: "POST",
+            body: body
+        ) else { return nil }
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        let data = try await perform(req)
+        return try JSONDecoder().decode([RemotePeerGroupMessage].self, from: data).first
+    }
+
+    func fetchPeerGroupMembers(groupId: String) async throws -> [RemotePeerGroupMember] {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(
+                path: "/rest/v1/group_memberships?group_id=eq.\(groupId)&status=eq.approved&select=id,group_id,user_id,status,member:profiles!user_id(id,full_name,role,home_country,target_university)&order=created_at.asc"
+              ) else {
+            return []
+        }
+        let data = try await perform(req)
+        return try JSONDecoder().decode([RemotePeerGroupMember].self, from: data)
+    }
+
+    func reportPeerGroupMessage(messageId: String, reason: String = "Inappropriate or off-platform content") async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "message_id": messageId,
+            "reporter_id": uid,
+            "reason": reason
+        ])
+        guard var req = makeRequest(
+            path: "/rest/v1/peer_group_message_reports?on_conflict=message_id,reporter_id",
+            method: "POST",
+            body: body
+        ) else { return }
+        req.setValue("resolution=ignore-duplicates", forHTTPHeaderField: "Prefer")
+        try await perform(req)
+    }
+
+    func deletePeerGroupMessage(messageId: String) async throws {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(path: "/rest/v1/peer_group_messages?id=eq.\(messageId)", method: "DELETE") else {
+            return
+        }
+        try await perform(req)
+    }
+
+    func dismissPeerGroupMessageReports(messageId: String) async throws {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(path: "/rest/v1/peer_group_message_reports?message_id=eq.\(messageId)", method: "DELETE") else {
+            return
+        }
         try await perform(req)
     }
 
