@@ -517,12 +517,72 @@ final class SupabaseService: ObservableObject {
     }
 
     func resetPassword(email: String) async throws {
+        recoveryAccessToken = nil
+        recoveryError = nil
         guard SupabaseConfig.isConfigured else { return }
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let encodedRedirect = "btdt%3A%2F%2Freset-password"
         let body = try JSONSerialization.data(withJSONObject: ["email": clean])
-        guard let req = makeRequest(path: "/auth/v1/recover?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
+        guard let req = makeRequest(path: "/auth/v1/recover", method: "POST", body: body, useAuthHeader: false) else { return }
         try await perform(req, retryOnUnauthorized: false)
+    }
+
+    func verifyPasswordResetOTP(email: String, code: String) async throws {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanCode = code.filter(\.isNumber)
+        guard cleanCode.count == 6 else {
+            let msg = "Enter the 6-digit code from your email."
+            recoveryError = msg
+            throw NSError(domain: "SupabaseRecovery", code: 400, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+
+        recoveryAccessToken = nil
+        recoveryError = nil
+        passwordResetSuccessNotice = nil
+
+        guard SupabaseConfig.isConfigured else {
+            recoveryAccessToken = "offline-recovery-token"
+            return
+        }
+
+        isExchangingRecoveryToken = true
+        defer { isExchangingRecoveryToken = false }
+
+        let body = try JSONSerialization.data(withJSONObject: [
+            "email": cleanEmail,
+            "token": cleanCode,
+            "type": "recovery"
+        ])
+        guard let req = makeRequest(path: "/auth/v1/verify", method: "POST", body: body, useAuthHeader: false) else {
+            let msg = "Could not verify reset code."
+            recoveryError = msg
+            throw NSError(domain: "SupabaseRecovery", code: 400, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+
+        do {
+            let data = try await perform(req, retryOnUnauthorized: false)
+            let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+            if let token = auth.access_token, !token.isEmpty {
+                recoveryAccessToken = token
+                recoveryError = nil
+            } else {
+                let msg = "This reset code is invalid or expired. Request a new code."
+                recoveryError = msg
+                throw NSError(domain: "SupabaseRecovery", code: 401, userInfo: [NSLocalizedDescriptionKey: msg])
+            }
+        } catch let err as NSError {
+            recoveryAccessToken = nil
+            if err.domain == "SupabaseRecovery" {
+                throw err
+            }
+            let msg: String
+            if err.code == 400 || err.code == 401 || err.code == 403 || err.code == 422 {
+                msg = "This reset code is invalid or expired. Check the code or request a new one."
+            } else {
+                msg = err.localizedDescription
+            }
+            recoveryError = msg
+            throw NSError(domain: "SupabaseRecovery", code: err.code, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
     }
 
     func resendConfirmationEmail(email: String) async throws {
@@ -789,7 +849,7 @@ final class SupabaseService: ObservableObject {
 
     func completePasswordReset(newPassword: String) async throws {
         guard let recoveryToken = recoveryAccessToken, !recoveryToken.isEmpty else {
-            let msg = "Your reset session expired. Please request a new password reset link."
+            let msg = "Your reset session expired. Please request a new reset code."
             recoveryError = msg
             throw NSError(domain: "SupabaseRecovery", code: 401, userInfo: [NSLocalizedDescriptionKey: msg])
         }
@@ -806,7 +866,7 @@ final class SupabaseService: ObservableObject {
         } catch let err as NSError {
             if err.code == 401 || err.code == 403 {
                 recoveryAccessToken = nil
-                recoveryError = "Your reset link expired before saving. Request a new link below."
+                recoveryError = "Your reset session expired before saving. Request a new code."
             }
             throw err
         }

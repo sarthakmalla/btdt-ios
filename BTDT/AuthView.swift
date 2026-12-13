@@ -41,8 +41,6 @@ struct AuthView: View {
     @State private var isSubmitting = false
     @State private var showForgotPassword = false
     @State private var resetEmail = ""
-    @State private var resetMessage: String? = nil
-    @State private var resetSucceeded = false
     @AppStorage("btdt_registered_emails") private var registeredEmailsRaw = ""
 
     private var registeredEmails: Set<String> {
@@ -269,8 +267,6 @@ struct AuthView: View {
                             Spacer()
                             Button(String(localized: "auth.action.forgot_password", defaultValue: "Forgot password?")) {
                                 resetEmail = email
-                                resetMessage = nil
-                                resetSucceeded = false
                                 showForgotPassword = true
                             }
                             .font(.caption.weight(.semibold))
@@ -612,67 +608,12 @@ struct AuthView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AltiqBackground())
-        .sheet(isPresented: $showForgotPassword) {
-            NavigationStack {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(String(localized: "auth.reset.title", defaultValue: "Reset password"))
-                        .font(.title3.bold())
-                    Text(String(localized: "auth.reset.subtitle", defaultValue: "Enter your account email and we will send you a password reset link."))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    TextField(String(localized: "auth.field.email", defaultValue: "Email address"), text: $resetEmail)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(14)
-                        .background(Color.cardSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    if let resetMessage {
-                        Text(resetMessage)
-                            .font(.caption)
-                            .foregroundStyle(resetSucceeded ? .green : .red)
-                    }
-                    Button {
-                        let target = resetEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard isValidEmail(target) else {
-                            resetSucceeded = false
-                            resetMessage = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
-                            return
-                        }
-                        Task {
-                            do {
-                                try await SupabaseService.shared.resetPassword(email: target)
-                                resetSucceeded = true
-                                resetMessage = String(localized: "auth.reset.link_sent", defaultValue: "Reset link sent to \(target).")
-                            } catch {
-                                resetSucceeded = false
-                                resetMessage = error.localizedDescription
-                            }
-                        }
-                    } label: {
-                        Text(String(localized: "auth.reset.send_button", defaultValue: "Send Reset Link"))
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color.crimzon)
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    Spacer()
-                }
-                .padding(20)
-                .background(AltiqBackground())
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(String(localized: "common.done", defaultValue: "Done")) { showForgotPassword = false }
-                            .foregroundStyle(Color.crimzon)
-                    }
-                    .hideGlassBackground()
-                }
+        .sheet(isPresented: $showForgotPassword, onDismiss: {
+            SupabaseService.shared.dismissPasswordReset()
+        }) {
+            ForgotPasswordOTPSheet(initialEmail: resetEmail) {
+                showForgotPassword = false
             }
-            .presentationDetents([.medium])
-            .preferredColorScheme(.light)
         }
         .sheet(item: $activeLegalDoc) { doc in
             NavigationStack {
@@ -705,6 +646,413 @@ struct AuthView: View {
             .presentationDetents([.medium, .large])
             .preferredColorScheme(.light)
         }
+    }
+}
+
+struct ForgotPasswordOTPSheet: View {
+    let initialEmail: String
+    let onComplete: () -> Void
+
+    @ObservedObject private var supabase = SupabaseService.shared
+
+    private enum Step: Int {
+        case enterEmail = 1
+        case verifyCode = 2
+        case setNewPassword = 3
+    }
+
+    @State private var step: Step = .enterEmail
+    @State private var email: String = ""
+    @State private var otpCode: String = ""
+    @State private var newPassword: String = ""
+    @State private var confirmPassword: String = ""
+    @State private var showPassword: Bool = false
+    @State private var isLoading: Bool = false
+    @State private var isResending: Bool = false
+    @State private var errorMessage: String? = nil
+    @State private var infoMessage: String? = nil
+
+    private var cleanEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var passwordStrength: Int {
+        var score = 0
+        if newPassword.count >= 8 { score += 1 }
+        if newPassword.rangeOfCharacter(from: .uppercaseLetters) != nil { score += 1 }
+        if newPassword.rangeOfCharacter(from: .decimalDigits) != nil { score += 1 }
+        if newPassword.rangeOfCharacter(from: CharacterSet(charactersIn: "!@#$%^&*")) != nil { score += 1 }
+        return score
+    }
+
+    private func isValidEmail(_ value: String) -> Bool {
+        let pattern = #"^[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"#
+        return value.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private func sendResetCode(isResend: Bool = false) {
+        let target = cleanEmail
+        guard isValidEmail(target) else {
+            errorMessage = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
+            infoMessage = nil
+            return
+        }
+        guard !isLoading && !isResending else { return }
+        errorMessage = nil
+        infoMessage = nil
+        if isResend {
+            isResending = true
+        } else {
+            isLoading = true
+        }
+        Task {
+            defer {
+                isLoading = false
+                isResending = false
+            }
+            do {
+                try await supabase.resetPassword(email: target)
+                otpCode = ""
+                step = .verifyCode
+                infoMessage = isResend
+                    ? String(localized: "auth.reset.code_resent", defaultValue: "A new 6-digit code was sent to \(target).")
+                    : String(localized: "auth.reset.code_sent", defaultValue: "We sent a 6-digit code to \(target).")
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func verifyCode() {
+        let digits = otpCode.filter(\.isNumber)
+        guard digits.count == 6 else {
+            errorMessage = String(localized: "auth.reset.invalid_code", defaultValue: "Enter the 6-digit code from your email.")
+            return
+        }
+        guard !isLoading else { return }
+        errorMessage = nil
+        infoMessage = nil
+        isLoading = true
+        Task {
+            defer { isLoading = false }
+            do {
+                try await supabase.verifyPasswordResetOTP(email: cleanEmail, code: digits)
+                step = .setNewPassword
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func updatePassword() {
+        guard !isLoading else { return }
+        if newPassword.count < 8 || newPassword.rangeOfCharacter(from: .uppercaseLetters) == nil || newPassword.rangeOfCharacter(from: .decimalDigits) == nil {
+            errorMessage = String(localized: "auth.error.weak_password", defaultValue: "Password needs 8+ chars, 1 uppercase letter, and 1 number.")
+            return
+        }
+        if newPassword != confirmPassword {
+            errorMessage = String(localized: "auth.error.password_mismatch", defaultValue: "Passwords do not match.")
+            return
+        }
+        errorMessage = nil
+        infoMessage = nil
+        isLoading = true
+        Task {
+            defer { isLoading = false }
+            do {
+                try await supabase.completePasswordReset(newPassword: newPassword)
+                onComplete()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 6) {
+                        ForEach(1...3, id: \.self) { idx in
+                            Capsule()
+                                .fill(idx <= step.rawValue ? Color.crimzon : Color.black.opacity(0.10))
+                                .frame(height: 4)
+                        }
+                    }
+
+                    switch step {
+                    case .enterEmail:
+                        Text(String(localized: "auth.reset.title", defaultValue: "Reset password"))
+                            .font(.title3.bold())
+                        Text(String(localized: "auth.reset.otp_subtitle", defaultValue: "Enter your account email and we will send you a 6-digit verification code."))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        TextField(String(localized: "auth.field.email", defaultValue: "Email address"), text: $email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.continue)
+                            .onSubmit { sendResetCode() }
+                            .padding(14)
+                            .background(Color.cardSurface)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.9))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        if let errorMessage {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                Text(errorMessage)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                        }
+
+                        Button {
+                            sendResetCode()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isLoading {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text(String(localized: "auth.reset.send_code_button", defaultValue: "Send Reset Code"))
+                                        .font(.headline)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.crimzon.opacity(isLoading ? 0.6 : 1.0))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading)
+
+                    case .verifyCode:
+                        Text(String(localized: "auth.reset.verify_title", defaultValue: "Enter verification code"))
+                            .font(.title3.bold())
+                        Text(String(localized: "auth.reset.verify_subtitle", defaultValue: "Enter the 6-digit code sent to \(cleanEmail)."))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        TextField("000000", text: $otpCode)
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .multilineTextAlignment(.center)
+                            .font(.system(size: 26, weight: .bold, design: .monospaced))
+                            .onChange(of: otpCode) { _, newValue in
+                                let filtered = String(newValue.filter(\.isNumber).prefix(6))
+                                if filtered != newValue {
+                                    otpCode = filtered
+                                }
+                            }
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 16)
+                            .background(Color.cardSurface)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.9))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        if let infoMessage {
+                            HStack(spacing: 6) {
+                                Image(systemName: "envelope.badge.fill")
+                                Text(infoMessage)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                        }
+
+                        if let errorMessage {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                Text(errorMessage)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                        }
+
+                        Button {
+                            verifyCode()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isLoading {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text(String(localized: "auth.reset.verify_button", defaultValue: "Verify Code"))
+                                        .font(.headline)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.crimzon.opacity((isLoading || otpCode.count < 6) ? 0.55 : 1.0))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading || otpCode.count < 6)
+
+                        HStack {
+                            Button {
+                                sendResetCode(isResend: true)
+                            } label: {
+                                if isResending {
+                                    ProgressView().tint(Color.crimzon)
+                                } else {
+                                    Text(String(localized: "auth.reset.resend_code", defaultValue: "Resend code"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color.crimzon)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoading || isResending)
+
+                            Spacer()
+
+                            Button {
+                                supabase.dismissPasswordReset()
+                                errorMessage = nil
+                                infoMessage = nil
+                                otpCode = ""
+                                step = .enterEmail
+                            } label: {
+                                Text(String(localized: "auth.reset.change_email", defaultValue: "Change email"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoading)
+                        }
+                        .padding(.horizontal, 4)
+
+                    case .setNewPassword:
+                        Text(String(localized: "auth.reset.set_new_title", defaultValue: "Set a new password"))
+                            .font(.title3.bold())
+                        Text(String(localized: "auth.reset.set_new_subtitle", defaultValue: "Choose a strong password for your BTDT account."))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock")
+                                .foregroundStyle(.secondary)
+                            Group {
+                                if showPassword {
+                                    TextField(String(localized: "auth.field.new_password", defaultValue: "New password"), text: $newPassword)
+                                } else {
+                                    SecureField(String(localized: "auth.field.new_password", defaultValue: "New password"), text: $newPassword)
+                                }
+                            }
+                            .textContentType(.newPassword)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            Button { showPassword.toggle() } label: {
+                                Image(systemName: showPassword ? "eye" : "eye.slash")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
+                        .clipShape(Capsule())
+
+                        HStack(spacing: 6) {
+                            ForEach(0..<4, id: \.self) { idx in
+                                Capsule()
+                                    .fill(idx < passwordStrength ? Color.crimzon : Color.black.opacity(0.10))
+                                    .frame(height: 3)
+                            }
+                            Text(passwordStrength >= 3 ? String(localized: "auth.password.strong", defaultValue: "Strong") : (newPassword.isEmpty ? "" : String(localized: "auth.password.weak", defaultValue: "Weak")))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(passwordStrength >= 3 ? Color.crimzon : .secondary)
+                        }
+                        .padding(.horizontal, 6)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock.rotation")
+                                .foregroundStyle(.secondary)
+                            SecureField(String(localized: "auth.field.confirm_new_password", defaultValue: "Confirm new password"), text: $confirmPassword)
+                                .textContentType(.newPassword)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .submitLabel(.go)
+                                .onSubmit { updatePassword() }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(Color.cardSurface)
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
+                        .clipShape(Capsule())
+
+                        if let errorMessage {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                Text(errorMessage)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                        }
+
+                        Button {
+                            updatePassword()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isLoading {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text(String(localized: "auth.reset.update_button", defaultValue: "Update Password"))
+                                        .font(.headline)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.crimzon.opacity(isLoading ? 0.6 : 1.0))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading)
+
+                        if supabase.recoveryAccessToken == nil {
+                            Button {
+                                errorMessage = nil
+                                infoMessage = nil
+                                newPassword = ""
+                                confirmPassword = ""
+                                step = .enterEmail
+                            } label: {
+                                Text(String(localized: "auth.reset.request_new_code", defaultValue: "Request a new code"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.crimzon)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(AltiqBackground())
+            .navigationTitle(String(localized: "auth.reset.nav_title", defaultValue: "Reset Password"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
+                        supabase.dismissPasswordReset()
+                        onComplete()
+                    }
+                    .foregroundStyle(Color.crimzon)
+                }
+                .hideGlassBackground()
+            }
+            .onAppear {
+                if email.isEmpty {
+                    email = initialEmail
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
     }
 }
 
