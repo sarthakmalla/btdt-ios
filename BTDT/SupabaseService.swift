@@ -366,7 +366,7 @@ final class SupabaseService: ObservableObject {
             "password": password,
             "data": userData
         ])
-        let encodedRedirect = "btdt%3A%2F%2Fauth-callback"
+        let encodedRedirect = "https%3A%2F%2Fbtdt.study%2Fauth-callback"
         guard let req = makeRequest(path: "/auth/v1/signup?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
         let data = try await perform(req, retryOnUnauthorized: false)
         let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
@@ -404,7 +404,7 @@ final class SupabaseService: ObservableObject {
     func resendConfirmationEmail(email: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let encodedRedirect = "btdt%3A%2F%2Fauth-callback"
+        let encodedRedirect = "https%3A%2F%2Fbtdt.study%2Fauth-callback"
         let body = try JSONSerialization.data(withJSONObject: [
             "type": "signup",
             "email": clean
