@@ -922,6 +922,7 @@ private struct PeerGroupChatSheet: View {
     @State private var blockedWarning: String? = nil
     @State private var errorMessage: String? = nil
     @State private var infoBanner: String? = nil
+    @State private var lastGroupActivity = Date()
 
     private var currentUserId: String? {
         SupabaseService.shared.currentUserId
@@ -947,6 +948,9 @@ private struct PeerGroupChatSheet: View {
             async let fetchedMessages = SupabaseService.shared.fetchPeerGroupMessages(groupId: group.id)
             async let fetchedMembers = SupabaseService.shared.fetchPeerGroupMembers(groupId: group.id)
             let (msgs, mems) = try await (fetchedMessages, fetchedMembers)
+            if msgs.count != messages.count || msgs.last?.id != messages.last?.id {
+                lastGroupActivity = Date()
+            }
             messages = msgs
             members = mems
             errorMessage = nil
@@ -958,12 +962,13 @@ private struct PeerGroupChatSheet: View {
     private func sendMessage() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSending else { return }
-        if SafeChatFilter.containsPersonalContact(trimmed) {
-            blockedWarning = SafeChatFilter.sendBlockedWarning
+        if let warning = SafeChatFilter.sendBlockedWarning(for: trimmed) {
+            blockedWarning = warning
             return
         }
         blockedWarning = nil
         errorMessage = nil
+        lastGroupActivity = Date()
         isSending = true
         draft = ""
         Task {
@@ -1090,7 +1095,8 @@ private struct PeerGroupChatSheet: View {
             .task(id: group.id) {
                 await loadAll(showSpinner: true)
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    let isActive = !draft.isEmpty || Date().timeIntervalSince(lastGroupActivity) < 20
+                    try? await Task.sleep(for: .seconds(isActive ? 1 : 4))
                     guard !Task.isCancelled else { break }
                     await loadAll()
                 }
@@ -1160,9 +1166,7 @@ private struct PeerGroupChatSheet: View {
                         .background(Color.black.opacity(0.05))
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .onChange(of: draft) { _, newValue in
-                            blockedWarning = SafeChatFilter.containsPersonalContact(newValue)
-                                ? SafeChatFilter.liveWarning
-                                : nil
+                            blockedWarning = SafeChatFilter.liveWarning(for: newValue)
                         }
 
                     Button(action: sendMessage) {

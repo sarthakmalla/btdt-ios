@@ -135,6 +135,16 @@ struct BTDTApp: App {
                     Task { await store.loadFromSupabase() }
                 }
             }
+            .task(id: scenePhase == .active && store.isSignedIn) {
+                guard scenePhase == .active && store.isSignedIn else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled, scenePhase == .active, store.isSignedIn else { break }
+                    if !store.isInChatThread {
+                        await store.loadFromSupabase()
+                    }
+                }
+            }
             .onOpenURL { url in
                 if SupabaseService.isPasswordRecoveryURL(url) {
                     showSplash = false

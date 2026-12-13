@@ -157,7 +157,10 @@ create policy "Public can view approved profiles"
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
-  with check (id = auth.uid() or public.is_admin());
+  with check (
+    (id = auth.uid() and role = 'student' and status = 'pending')
+    or public.is_admin()
+  );
 
 drop policy if exists "Users can update own profile, admins can update any" on public.profiles;
 create policy "Users can update own profile, admins can update any"
@@ -408,13 +411,25 @@ create trigger on_auth_user_created
 
 -- Schema & table grants for Supabase anon/authenticated roles
 grant usage on schema public to anon, authenticated;
-grant select, insert, update on all tables in schema public to anon, authenticated;
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+grant select, insert, update on all tables in schema public to authenticated;
 grant delete on public.kit_tasks to authenticated;
 
 -- Private storage bucket policies (mentor-ids, chat-attachments) and public avatars
 insert into storage.buckets (id, name, public) values ('mentor-ids', 'mentor-ids', false) on conflict (id) do update set public = false;
-insert into storage.buckets (id, name, public) values ('chat-attachments', 'chat-attachments', false) on conflict (id) do update set public = false;
-insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true) on conflict (id) do update set public = true;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('chat-attachments', 'chat-attachments', false, 15728640, array['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set
+  public = true,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "Users upload own mentor ID, admins read all" on storage.objects;
 create policy "Users upload own mentor ID, admins read all"
@@ -465,9 +480,21 @@ create policy "Anyone reads avatars"
 drop policy if exists "Users upload own avatar" on storage.objects;
 create policy "Users upload own avatar"
   on storage.objects for insert
-  with check (bucket_id = 'avatars' and auth.uid()::text = split_part(name, '.', 1));
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and lower(auth.uid()::text) = lower(split_part(name, '.', 1))
+  );
 
 drop policy if exists "Users update own avatar" on storage.objects;
 create policy "Users update own avatar"
   on storage.objects for update
-  using (bucket_id = 'avatars' and auth.uid()::text = split_part(name, '.', 1));
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and lower(auth.uid()::text) = lower(split_part(name, '.', 1))
+  )
+  with check (
+    bucket_id = 'avatars'
+    and lower(auth.uid()::text) = lower(split_part(name, '.', 1))
+  );

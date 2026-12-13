@@ -1197,7 +1197,7 @@ final class SupabaseService: ObservableObject {
     }
 
     func uploadAvatar(imageData: Data) async throws -> String? {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        guard SupabaseConfig.isConfigured, let uid = currentUserId?.lowercased() else { return nil }
         let compressed = normalizedJPEGData(from: imageData, maxDimension: 600, quality: 0.78)
         guard var req = makeRequest(path: "/storage/v1/object/avatars/\(uid).jpg", method: "POST", body: compressed, contentType: "image/jpeg") else { return nil }
         req.setValue("true", forHTTPHeaderField: "x-upsert")
