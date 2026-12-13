@@ -87,14 +87,14 @@ struct ContentView: View {
 
     private var tabs: [TopTabItem] {
         var base: [TopTabItem] = [
-            TopTabItem(id: 0, title: "Home", icon: "house.fill"),
-            TopTabItem(id: 1, title: "Mentors", icon: "person.2.fill"),
-            TopTabItem(id: 2, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.threads.contains(where: \.unread)),
-            TopTabItem(id: 3, title: "Kit", icon: "briefcase.fill"),
-            TopTabItem(id: 4, title: "Sessions", icon: "calendar")
+            TopTabItem(id: 0, title: String(localized: "tab.home", defaultValue: "Home"), icon: "house.fill"),
+            TopTabItem(id: 1, title: String(localized: "tab.mentors", defaultValue: "Mentors"), icon: "person.2.fill"),
+            TopTabItem(id: 2, title: String(localized: "tab.chat", defaultValue: "Chat"), icon: "bubble.left.and.bubble.right.fill", showBadge: store.threads.contains(where: \.unread)),
+            TopTabItem(id: 3, title: String(localized: "tab.kit", defaultValue: "Kit"), icon: "briefcase.fill"),
+            TopTabItem(id: 4, title: String(localized: "tab.sessions", defaultValue: "Sessions"), icon: "calendar")
         ]
         if store.isAdmin || store.userRole == "admin" || supabase.currentRole == "admin" {
-            base.append(TopTabItem(id: 5, title: "Admin", icon: "shield.lefthalf.filled"))
+            base.append(TopTabItem(id: 5, title: String(localized: "tab.admin", defaultValue: "Admin"), icon: "shield.lefthalf.filled"))
         }
         return base
     }
@@ -141,7 +141,7 @@ struct ContentView: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         VStack(alignment: .trailing, spacing: 1) {
-                                            Text(store.userName.isEmpty ? "Student" : store.userName)
+                                            Text(store.userName.isEmpty ? String(localized: "role.student", defaultValue: "Student") : store.userName)
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
@@ -190,7 +190,7 @@ struct ContentView: View {
                 StudentOnboardingView(isEditingProfile: true)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { showProfileSheet = false }
+                            Button(String(localized: "common.done", defaultValue: "Done")) { showProfileSheet = false }
                                 .foregroundStyle(Color.crimzon)
                         }
                         .hideGlassBackground()

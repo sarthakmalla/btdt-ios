@@ -3,8 +3,12 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 enum SafeChatFilter {
-    static let liveWarning = "Sharing phone numbers, emails, or off-platform apps is blocked."
-    static let sendBlockedWarning = "Blocked: Do not share phone numbers, emails, or external apps."
+    static var liveWarning: String {
+        String(localized: "chat.safe.live_warning", defaultValue: "Sharing phone numbers, emails, or off-platform apps is blocked.")
+    }
+    static var sendBlockedWarning: String {
+        String(localized: "chat.safe.send_blocked", defaultValue: "Blocked: Do not share phone numbers, emails, or external apps.")
+    }
 
     static func containsPersonalContact(_ text: String) -> Bool {
         let lower = text.lowercased()
@@ -63,7 +67,7 @@ struct ChatView: View {
         List {
             Section {
                     if store.threads.isEmpty {
-                        Text("No messages yet. Message a mentor from the Mentors tab.")
+                        Text(String(localized: "chat.list.empty", defaultValue: "No messages yet. Message a mentor from the Mentors tab."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .listRowBackground(Color.clear)
@@ -98,9 +102,9 @@ struct ChatView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Messages")
+                        Text(String(localized: "chat.list.header", defaultValue: "Messages"))
                         Spacer()
-                        Label("Safe-Chat", systemImage: "shield.checkered")
+                        Label(String(localized: "chat.safe.badge", defaultValue: "Safe-Chat"), systemImage: "shield.checkered")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color.crimzon)
                             .textCase(nil)
@@ -184,7 +188,7 @@ private struct RemoteChatImage: View {
                     VStack(spacing: 6) {
                         Image(systemName: "arrow.clockwise.circle")
                             .font(.title3)
-                        Text("Tap to reload photo")
+                        Text(String(localized: "chat.photo.tap_reload", defaultValue: "Tap to reload photo"))
                             .font(.caption2)
                     }
                     .foregroundStyle(.secondary)
@@ -335,7 +339,9 @@ struct ChatThreadView: View {
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(msg.isFromMe ? .white : .primary)
                                                 .lineLimit(1)
-                                            Text(msg.pdfUrl == nil ? "Uploading PDF..." : "PDF Document")
+                                            Text(msg.pdfUrl == nil
+                                                 ? String(localized: "chat.pdf.uploading", defaultValue: "Uploading PDF...")
+                                                 : String(localized: "chat.pdf.document", defaultValue: "PDF Document"))
                                                 .font(.caption2)
                                                 .foregroundStyle(msg.isFromMe ? .white.opacity(0.75) : .secondary)
                                         }
@@ -349,17 +355,17 @@ struct ChatThreadView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .onTapGesture {
                                         guard let urlStr = msg.pdfUrl else {
-                                            blockedWarning = "PDF attachment URL is still syncing or unavailable."
+                                            blockedWarning = String(localized: "chat.pdf.error.syncing", defaultValue: "PDF attachment URL is still syncing or unavailable.")
                                             return
                                         }
                                         Task {
                                             if let signed = await SupabaseService.shared.signedChatAttachmentURL(from: urlStr) {
                                                 let opened = await UIApplication.shared.open(signed)
                                                 if !opened {
-                                                    blockedWarning = "Could not open PDF viewer."
+                                                    blockedWarning = String(localized: "chat.pdf.error.open_viewer", defaultValue: "Could not open PDF viewer.")
                                                 }
                                             } else {
-                                                blockedWarning = "Could not authorize PDF download link."
+                                                blockedWarning = String(localized: "chat.pdf.error.authorize", defaultValue: "Could not authorize PDF download link.")
                                             }
                                         }
                                     }
@@ -412,12 +418,12 @@ struct ChatThreadView: View {
                     Button {
                         showPhotoPicker = true
                     } label: {
-                        Label("Photo from Gallery", systemImage: "photo.on.rectangle")
+                        Label(String(localized: "chat.attach.photo", defaultValue: "Photo from Gallery"), systemImage: "photo.on.rectangle")
                     }
                     Button {
                         showPdfImporter = true
                     } label: {
-                        Label("Attach PDF", systemImage: "doc.fill")
+                        Label(String(localized: "chat.attach.pdf", defaultValue: "Attach PDF"), systemImage: "doc.fill")
                     }
                 } label: {
                     Image(systemName: "plus.circle.fill")
@@ -425,7 +431,7 @@ struct ChatThreadView: View {
                         .foregroundStyle(Color.crimzon)
                 }
 
-                TextField("Message \(thread.peer.name)...", text: $draft)
+                TextField(String(localized: "peers.group_chat.input_placeholder", defaultValue: "Message \(thread.peer.name)..."), text: $draft)
                     .focused($inputFocused)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
@@ -435,7 +441,7 @@ struct ChatThreadView: View {
                     .onTapGesture { inputFocused = true }
                     .onChange(of: draft) { _, newValue in
                         if containsPersonalContact(newValue) {
-                            blockedWarning = "Sharing phone numbers, emails, or off-platform apps is blocked."
+                            blockedWarning = SafeChatFilter.liveWarning
                         } else {
                             blockedWarning = nil
                         }
@@ -444,11 +450,11 @@ struct ChatThreadView: View {
                     let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
                     if containsPersonalContact(trimmed) {
-                        blockedWarning = "Blocked: Do not share phone numbers, emails, or external apps."
+                        blockedWarning = SafeChatFilter.sendBlockedWarning
                         return
                     }
                     blockedWarning = nil
-                    let localMsg = ChatMessage(text: trimmed, isFromMe: true, timestamp: "Now")
+                    let localMsg = ChatMessage(text: trimmed, isFromMe: true, timestamp: String(localized: "time.now", defaultValue: "Now"))
                     inFlightIds.insert(localMsg.id)
                     thread.messages.append(localMsg)
                     store.syncThread(thread)
@@ -456,14 +462,14 @@ struct ChatThreadView: View {
                     Task {
                         do {
                             guard let tid = try await ensureRemoteThreadId() else {
-                                failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
+                                failLocalMessage(localMsg.id, reason: String(localized: "chat.error.open_thread", defaultValue: "Unable to open chat thread."))
                                 return
                             }
                             try await SupabaseService.shared.sendChatMessage(threadId: tid, text: trimmed)
                             inFlightIds.remove(localMsg.id)
                             await refreshMessages()
                         } catch {
-                            failLocalMessage(localMsg.id, reason: "Failed to send message: \(error.localizedDescription)")
+                            failLocalMessage(localMsg.id, reason: String(localized: "chat.error.send_message", defaultValue: "Failed to send message: \(error.localizedDescription)"))
                         }
                     }
                 } label: {
@@ -526,17 +532,17 @@ struct ChatThreadView: View {
                 do {
                     if let raw = try await item.loadTransferable(type: Data.self) {
                         let compressed = SupabaseService.shared.normalizedJPEGData(from: raw)
-                        let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", imageData: compressed)
+                        let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: String(localized: "time.now", defaultValue: "Now"), imageData: compressed)
                         localId = localMsg.id
                         inFlightIds.insert(localMsg.id)
                         thread.messages.append(localMsg)
                         store.syncThread(thread)
                         guard let tid = try await ensureRemoteThreadId() else {
-                            failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
+                            failLocalMessage(localMsg.id, reason: String(localized: "chat.error.open_thread", defaultValue: "Unable to open chat thread."))
                             return
                         }
                         guard let imgUrl = try await SupabaseService.shared.uploadChatAttachment(data: compressed, filename: "photo.jpg", contentType: "image/jpeg") else {
-                            failLocalMessage(localMsg.id, reason: "Photo upload failed.")
+                            failLocalMessage(localMsg.id, reason: String(localized: "chat.photo.error.upload", defaultValue: "Photo upload failed."))
                             return
                         }
                         if let idx = thread.messages.firstIndex(where: { $0.id == localMsg.id }) {
@@ -548,9 +554,9 @@ struct ChatThreadView: View {
                     }
                 } catch {
                     if let localId {
-                        failLocalMessage(localId, reason: "Photo failed: \(error.localizedDescription)")
+                        failLocalMessage(localId, reason: String(localized: "chat.photo.error.failed", defaultValue: "Photo failed: \(error.localizedDescription)"))
                     } else {
-                        blockedWarning = "Photo failed: \(error.localizedDescription)"
+                        blockedWarning = String(localized: "chat.photo.error.failed", defaultValue: "Photo failed: \(error.localizedDescription)")
                     }
                 }
             }
@@ -558,17 +564,17 @@ struct ChatThreadView: View {
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
             switch result {
             case .failure(let error):
-                blockedWarning = "Could not select PDF: \(error.localizedDescription)"
+                blockedWarning = String(localized: "chat.pdf.error.select", defaultValue: "Could not select PDF: \(error.localizedDescription)")
             case .success(let url):
                 let name = url.lastPathComponent
-                let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: "Now", pdfName: name)
+                let localMsg = ChatMessage(text: "", isFromMe: true, timestamp: String(localized: "time.now", defaultValue: "Now"), pdfName: name)
                 inFlightIds.insert(localMsg.id)
                 thread.messages.append(localMsg)
                 store.syncThread(thread)
                 Task {
                     do {
                         guard let tid = try await ensureRemoteThreadId() else {
-                            failLocalMessage(localMsg.id, reason: "Unable to open chat thread.")
+                            failLocalMessage(localMsg.id, reason: String(localized: "chat.error.open_thread", defaultValue: "Unable to open chat thread."))
                             return
                         }
                         let pdfData: Data = try await Task.detached(priority: .userInitiated) {
@@ -576,12 +582,12 @@ struct ChatThreadView: View {
                             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                             let values = try? url.resourceValues(forKeys: [.fileSizeKey])
                             if let size = values?.fileSize, size > 20 * 1024 * 1024 {
-                                throw NSError(domain: "BTDTPDF", code: 413, userInfo: [NSLocalizedDescriptionKey: "PDF exceeds the 20 MB upload limit."])
+                                throw NSError(domain: "BTDTPDF", code: 413, userInfo: [NSLocalizedDescriptionKey: String(localized: "chat.pdf.error.too_large", defaultValue: "PDF exceeds the 20 MB upload limit.")])
                             }
                             return try Data(contentsOf: url)
                         }.value
                         guard let pdfUrl = try await SupabaseService.shared.uploadChatAttachment(data: pdfData, filename: name, contentType: "application/pdf") else {
-                            failLocalMessage(localMsg.id, reason: "PDF upload failed.")
+                            failLocalMessage(localMsg.id, reason: String(localized: "chat.pdf.error.upload", defaultValue: "PDF upload failed."))
                             return
                         }
                         if let idx = thread.messages.firstIndex(where: { $0.id == localMsg.id }) {
@@ -591,7 +597,7 @@ struct ChatThreadView: View {
                         inFlightIds.remove(localMsg.id)
                         await refreshMessages()
                     } catch {
-                        failLocalMessage(localMsg.id, reason: "PDF failed: \(error.localizedDescription)")
+                        failLocalMessage(localMsg.id, reason: String(localized: "chat.pdf.error.failed", defaultValue: "PDF failed: \(error.localizedDescription)"))
                     }
                 }
             }
@@ -615,15 +621,15 @@ struct ChatThreadView: View {
                 }
             }
         }
-        .alert("Safe Student Protocol", isPresented: $showSafetyPopup) {
-            Button("I Accept") {
+        .alert(String(localized: "chat.safe.alert_title", defaultValue: "Safe Student Protocol"), isPresented: $showSafetyPopup) {
+            Button(String(localized: "chat.safe.accept", defaultValue: "I Accept")) {
                 store.safeProtocolAccepted = true
             }
-            Button("No", role: .cancel) {
+            Button(String(localized: "common.no", defaultValue: "No"), role: .cancel) {
                 dismiss()
             }
         } message: {
-            Text("For your safety, neither mentors nor mentees may share personal phone numbers, emails, or move conversations outside BTDT. BTDT is not responsible for scams or issues that occur off-platform.")
+            Text(String(localized: "chat.safe.alert_message", defaultValue: "For your safety, neither mentors nor mentees may share personal phone numbers, emails, or move conversations outside BTDT. BTDT is not responsible for scams or issues that occur off-platform."))
         }
     }
 }

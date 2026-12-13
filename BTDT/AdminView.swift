@@ -28,7 +28,7 @@ private struct AdminSignedImage: View {
                     .frame(maxHeight: 160)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             } else if failed {
-                Button("Tap to retry Student ID preview") {
+                Button(String(localized: "admin.retry_id_preview", defaultValue: "Tap to retry Student ID preview")) {
                     Task { await load() }
                 }
                 .font(.caption)
@@ -64,7 +64,7 @@ struct AdminView: View {
         List {
             Section {
                     HStack {
-                        Text("Admin Console")
+                        Text(String(localized: "admin.console_title", defaultValue: "Admin Console"))
                             .font(.headline)
                         Spacer()
                         Button {
@@ -75,7 +75,7 @@ struct AdminView: View {
                                 .foregroundStyle(Color.crimzon)
                         }
                         .buttonStyle(.borderless)
-                        Button("Sign Out", role: .destructive) {
+                        Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
                             store.signOut()
                         }
                         .font(.caption.weight(.semibold))
@@ -87,7 +87,7 @@ struct AdminView: View {
 
                 if !SupabaseConfig.isConfigured {
                     Section {
-                        Label("Supabase keys not configured yet. See docs/SERVER_SETUP.md.", systemImage: "exclamationmark.triangle.fill")
+                        Label(String(localized: "admin.supabase_not_configured", defaultValue: "Supabase keys not configured yet. See docs/SERVER_SETUP.md."), systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .font(.footnote)
                     }
@@ -97,7 +97,7 @@ struct AdminView: View {
                     Section {
                         HStack(spacing: 10) {
                             ProgressView().tint(Color.crimzon)
-                            Text("Loading admin records...")
+                            Text(String(localized: "admin.loading_records", defaultValue: "Loading admin records..."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -112,9 +112,10 @@ struct AdminView: View {
                     }
                 }
 
-                Section("Pending Students & Mentors (\(pendingProfiles.count))") {
+                let pendingCount = pendingProfiles.count
+                Section(String(localized: "admin.section.pending_users", defaultValue: "Pending Students & Mentors (\(pendingCount))")) {
                     if pendingProfiles.isEmpty {
-                        Text("No pending approvals")
+                        Text(String(localized: "admin.empty.pending_approvals", defaultValue: "No pending approvals"))
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(pendingProfiles) { profile in
@@ -139,11 +140,11 @@ struct AdminView: View {
                                 }
                                 if let edu = profile.edu_email?.trimmingCharacters(in: .whitespacesAndNewlines), !edu.isEmpty {
                                     if profile.edu_verified == true {
-                                        Label("Academic Email (Admin Reviewed): \(edu)", systemImage: "checkmark.seal.fill")
+                                        Label(String(localized: "admin.edu_reviewed", defaultValue: "Academic Email (Admin Reviewed): \(edu)"), systemImage: "checkmark.seal.fill")
                                             .font(.caption2.bold())
                                             .foregroundStyle(.green)
                                     } else {
-                                        Label("Academic Email (Unverified — Admin Review): \(edu)", systemImage: "envelope.badge")
+                                        Label(String(localized: "admin.edu_unverified", defaultValue: "Academic Email (Unverified — Admin Review): \(edu)"), systemImage: "envelope.badge")
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.orange)
                                     }
@@ -152,20 +153,20 @@ struct AdminView: View {
                                     AdminSignedImage(urlString: idUrlStr)
                                 }
                                 HStack(spacing: 12) {
-                                    Button("Approve") {
+                                    Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
                                         Task { await approveProfile(profile, asMentor: false) }
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .tint(.green)
                                     .disabled(busyActionId == profile.id)
 
-                                    Button("Approve as Mentor") {
+                                    Button(String(localized: "admin.action.approve_mentor", defaultValue: "Approve as Mentor")) {
                                         Task { await approveProfile(profile, asMentor: true) }
                                     }
                                     .buttonStyle(.bordered)
                                     .disabled(busyActionId == profile.id)
 
-                                    Button("Reject") {
+                                    Button(String(localized: "admin.action.reject", defaultValue: "Reject")) {
                                         Task { await rejectProfile(profile) }
                                     }
                                     .buttonStyle(.bordered)
@@ -180,9 +181,10 @@ struct AdminView: View {
                     }
                 }
 
-                Section("Pending Group Join Requests (\(pendingGroups.count))") {
+                let pendingGroupCount = pendingGroups.count
+                Section(String(localized: "admin.section.pending_groups", defaultValue: "Pending Group Join Requests (\(pendingGroupCount))")) {
                     if pendingGroups.isEmpty {
-                        Text("No pending group requests")
+                        Text(String(localized: "admin.empty.pending_groups", defaultValue: "No pending group requests"))
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(pendingGroups) { req in
@@ -197,7 +199,7 @@ struct AdminView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("Approve") {
+                                Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
                                     Task { await updateGroup(req.id, status: "approved") }
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -205,7 +207,7 @@ struct AdminView: View {
                                 .font(.caption)
                                 .disabled(busyActionId == req.id)
 
-                                Button("Reject") {
+                                Button(String(localized: "admin.action.reject", defaultValue: "Reject")) {
                                     Task { await updateGroup(req.id, status: "rejected") }
                                 }
                                 .buttonStyle(.bordered)
@@ -221,7 +223,7 @@ struct AdminView: View {
                     Button {
                         showCreateGroup = true
                     } label: {
-                        Label("Create Campus Peer Group", systemImage: "plus.circle.fill")
+                        Label(String(localized: "admin.action.create_group", defaultValue: "Create Campus Peer Group"), systemImage: "plus.circle.fill")
                             .foregroundStyle(Color.crimzon)
                     }
                     ForEach(peerGroups) { grp in
@@ -233,10 +235,12 @@ struct AdminView: View {
                         }
                     }
                 } header: {
-                    Text("Peer Groups (\(peerGroups.count))")
+                    let groupCount = peerGroups.count
+                    Text(String(localized: "admin.section.peer_groups", defaultValue: "Peer Groups (\(groupCount))"))
                 }
 
-                Section("All Users (\(allProfiles.count))") {
+                let allUsersCount = allProfiles.count
+                Section(String(localized: "admin.section.all_users", defaultValue: "All Users (\(allUsersCount))")) {
                     ForEach(allProfiles) { user in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
@@ -252,7 +256,7 @@ struct AdminView: View {
                             if user.role != "admin" {
                                 HStack(spacing: 8) {
                                     if user.status != "approved" {
-                                        Button("Approve") {
+                                        Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
                                             Task { await approveProfile(user, asMentor: user.role == "mentor") }
                                         }
                                         .buttonStyle(.borderedProminent)
@@ -261,14 +265,14 @@ struct AdminView: View {
                                         .disabled(busyActionId == user.id)
                                     }
                                     if user.role == "student" {
-                                        Button("Make Mentor") {
+                                        Button(String(localized: "admin.action.make_mentor", defaultValue: "Make Mentor")) {
                                             Task { await approveProfile(user, asMentor: true) }
                                         }
                                         .buttonStyle(.bordered)
                                         .font(.caption)
                                         .disabled(busyActionId == user.id)
                                     } else if user.role == "mentor" {
-                                        Button("Set Student") {
+                                        Button(String(localized: "admin.action.set_student", defaultValue: "Set Student")) {
                                             Task { await demoteToStudent(user) }
                                         }
                                         .buttonStyle(.bordered)
@@ -276,7 +280,7 @@ struct AdminView: View {
                                         .disabled(busyActionId == user.id)
                                     }
                                     if user.status != "rejected" {
-                                        Button("Reject") {
+                                        Button(String(localized: "admin.action.reject", defaultValue: "Reject")) {
                                             Task { await rejectProfile(user) }
                                         }
                                         .buttonStyle(.bordered)
@@ -294,10 +298,10 @@ struct AdminView: View {
             .sheet(isPresented: $showCreateGroup) {
                 NavigationStack {
                     Form {
-                        Section("New Campus Peer Group") {
-                            TextField("Group Name (e.g. India → TU Munich Fall 26)", text: $newGroupName)
-                            TextField("Home Country", text: $newGroupHome)
-                            Picker("University", selection: $newGroupUni) {
+                        Section(String(localized: "admin.new_group.section", defaultValue: "New Campus Peer Group")) {
+                            TextField(String(localized: "admin.new_group.name_placeholder", defaultValue: "Group Name (e.g. India → TU Munich Fall 26)"), text: $newGroupName)
+                            TextField(String(localized: "mentor_verify.field.home_country", defaultValue: "Home Country"), text: $newGroupHome)
+                            Picker(String(localized: "admin.new_group.university", defaultValue: "University"), selection: $newGroupUni) {
                                 ForEach(UniversityCatalog.all.map(\.name), id: \.self) { Text($0).tag($0) }
                             }
                         }
@@ -309,7 +313,9 @@ struct AdminView: View {
                             }
                         }
                         Section {
-                            Button(busyActionId == "create_group" ? "Creating..." : "Create Group") {
+                            Button(busyActionId == "create_group"
+                                   ? String(localized: "admin.new_group.creating", defaultValue: "Creating...")
+                                   : String(localized: "admin.new_group.create_button", defaultValue: "Create Group")) {
                                 let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let home = newGroupHome.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !name.isEmpty, !home.isEmpty, busyActionId == nil else { return }
@@ -340,10 +346,10 @@ struct AdminView: View {
                     .onAppear { createGroupError = nil }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle("New Peer Group")
+                    .navigationTitle(String(localized: "admin.new_group.nav_title", defaultValue: "New Peer Group"))
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Cancel") {
+                            Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
                                 createGroupError = nil
                                 showCreateGroup = false
                             }
@@ -374,7 +380,7 @@ struct AdminView: View {
             peerGroups = try await supabase.fetchPeerGroups()
             pendingGroups = try await supabase.fetchPendingGroupMemberships()
         } catch {
-            statusMessage = "Failed to load: \(error.localizedDescription)"
+            statusMessage = String(localized: "admin.status.load_failed", defaultValue: "Failed to load: \(error.localizedDescription)")
         }
     }
 
@@ -392,11 +398,11 @@ struct AdminView: View {
                 eduVerified: verifyEdu
             )
             pendingProfiles.removeAll { $0.id == profile.id }
-            statusMessage = "Approved \(profile.email)"
+            statusMessage = String(localized: "admin.status.approved_user", defaultValue: "Approved \(profile.email)")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
-            statusMessage = "Error: \(error.localizedDescription)"
+            statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
         }
     }
 
@@ -405,11 +411,11 @@ struct AdminView: View {
         defer { busyActionId = nil }
         do {
             try await supabase.updateProfile(id: profile.id, role: "student", status: "approved", eduVerified: false)
-            statusMessage = "Switched \(profile.email) to student"
+            statusMessage = String(localized: "admin.status.switched_student", defaultValue: "Switched \(profile.email) to student")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
-            statusMessage = "Error: \(error.localizedDescription)"
+            statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
         }
     }
 
@@ -419,11 +425,11 @@ struct AdminView: View {
         do {
             try await supabase.updateProfile(id: profile.id, status: "rejected")
             pendingProfiles.removeAll { $0.id == profile.id }
-            statusMessage = "Rejected \(profile.email)"
+            statusMessage = String(localized: "admin.status.rejected_user", defaultValue: "Rejected \(profile.email)")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
-            statusMessage = "Error: \(error.localizedDescription)"
+            statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
         }
     }
 
@@ -433,11 +439,14 @@ struct AdminView: View {
         do {
             try await supabase.updateGroupMembership(id: id, status: status)
             pendingGroups.removeAll { $0.id == id }
-            statusMessage = "Group request \(status)"
+            let localizedGroupStatus = status == "approved"
+                ? String(localized: "peers.group.status.approved", defaultValue: "Approved")
+                : String(localized: "peers.group.status.rejected", defaultValue: "Rejected")
+            statusMessage = String(localized: "admin.status.group_updated", defaultValue: "Group request \(localizedGroupStatus)")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
-            statusMessage = "Error: \(error.localizedDescription)"
+            statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
         }
     }
 }

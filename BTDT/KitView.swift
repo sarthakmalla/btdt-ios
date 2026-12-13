@@ -6,13 +6,13 @@ struct KitView: View {
     private func zoneMeta(for phase: KitPhase) -> (icon: String, subtitle: String, color: Color) {
         switch phase {
         case .preArrival:
-            return ("doc.text.magnifyingglass", "Documents, Proof of Funds & Visa Interview", .crimzon)
+            return ("doc.text.magnifyingglass", String(localized: "kit.phase.pre_arrival_subtitle", defaultValue: "Documents, Proof of Funds & Visa Interview"), .crimzon)
         case .essentials:
-            return ("bag.fill", "Packing & Shopping List Before Departure", .blue)
+            return ("bag.fill", String(localized: "kit.phase.essentials_subtitle", defaultValue: "Packing & Shopping List Before Departure"), .blue)
         case .dayOne:
-            return ("airplane.arrival", "eSIM, Local Carrier & Airport Transit", .orange)
+            return ("airplane.arrival", String(localized: "kit.phase.day_one_subtitle", defaultValue: "eSIM, Local Carrier & Airport Transit"), .orange)
         case .postArrival:
-            return ("building.columns.fill", "Public Health Insurance, City Reg & Student ID", .green)
+            return ("building.columns.fill", String(localized: "kit.phase.post_arrival_subtitle", defaultValue: "Public Health Insurance, City Reg & Student ID"), .green)
         }
     }
 
@@ -24,9 +24,10 @@ struct KitView: View {
                             .foregroundStyle(Color.crimzon)
                             .font(.title3)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Personalized for \(store.homeCountry) → \(store.universityUndecided ? store.targetCountry : store.targetUniversity)")
+                            let dest = store.universityUndecided ? store.targetCountry : store.targetUniversity
+                            Text(String(localized: "kit.header.personalized", defaultValue: "Personalized for \(store.homeCountry) → \(dest)"))
                                 .font(.subheadline.weight(.semibold))
-                            Text("Tasks & notes are kept up to date by your matched mentors.")
+                            Text(String(localized: "kit.header.subtitle", defaultValue: "Tasks & notes are kept up to date by your matched mentors."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -51,7 +52,7 @@ struct KitView: View {
                                 .overlay(Image(systemName: meta.icon).font(.title3).foregroundStyle(meta.color))
 
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(phase.rawValue)
+                                Text(phase.localizedTitle)
                                     .font(.headline)
                                 Text(meta.subtitle)
                                     .font(.caption)
@@ -111,7 +112,7 @@ struct KitZoneDetailView: View {
                     store.kitTasks[rIdx].isDone.toggle()
                     store.saveCustomKitTasks(store.kitTasks, for: SupabaseService.shared.currentUserId)
                 }
-                syncError = "Could not save task: \(error.localizedDescription)"
+                syncError = String(localized: "kit.error.save_task", defaultValue: "Could not save task: \(error.localizedDescription)")
             }
         }
     }
@@ -126,7 +127,7 @@ struct KitZoneDetailView: View {
             } catch {
                 store.kitTasks.append(removed)
                 store.saveCustomKitTasks(store.kitTasks, for: SupabaseService.shared.currentUserId)
-                syncError = "Could not delete task: \(error.localizedDescription)"
+                syncError = String(localized: "kit.error.delete_task", defaultValue: "Could not delete task: \(error.localizedDescription)")
             }
         }
     }
@@ -141,9 +142,9 @@ struct KitZoneDetailView: View {
                 }
             }
 
-            Section(phase.rawValue) {
+            Section(phase.localizedTitle) {
                 if phaseTasks.isEmpty {
-                    Text("No tasks in this phase yet — add one below.")
+                    Text(String(localized: "kit.zone.empty", defaultValue: "No tasks in this phase yet — add one below."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -166,16 +167,17 @@ struct KitZoneDetailView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Text(task.updatedByMentor)
+                                let isDefaultItem = task.updatedByMentor == "Default checklist item"
+                                Text(isDefaultItem ? String(localized: "kit.default_item", defaultValue: "Default checklist item") : task.updatedByMentor)
                                     .font(.caption2.weight(.medium))
-                                    .foregroundStyle(task.updatedByMentor == "Default checklist item" ? Color.secondary : Color.crimzon)
+                                    .foregroundStyle(isDefaultItem ? Color.secondary : Color.crimzon)
                             }
                         }
                         .padding(.vertical, 4)
                     }
                     .swipeActions(edge: .trailing) {
                         if task.isCustom {
-                            Button("Delete", role: .destructive) {
+                            Button(String(localized: "common.delete", defaultValue: "Delete"), role: .destructive) {
                                 deleteTask(task)
                             }
                         }
@@ -183,10 +185,10 @@ struct KitZoneDetailView: View {
                 }
             }
 
-            Section("Add Custom Task") {
+            Section(String(localized: "kit.section.add_custom", defaultValue: "Add Custom Task")) {
                 HStack {
-                    TextField("e.g. Bring notarized birth certificate", text: $newTaskTitle)
-                    Button("Add") {
+                    TextField(String(localized: "kit.field.task_placeholder", defaultValue: "e.g. Bring notarized birth certificate"), text: $newTaskTitle)
+                    Button(String(localized: "common.add", defaultValue: "Add")) {
                         let trimmed = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty, !isAdding else { return }
                         isAdding = true
@@ -197,7 +199,7 @@ struct KitZoneDetailView: View {
                             do {
                                 try await store.addStudentCustomTask(phase: phase, title: trimmed)
                             } catch {
-                                syncError = "Could not sync new task: \(error.localizedDescription)"
+                                syncError = String(localized: "kit.error.sync_new_task", defaultValue: "Could not sync new task: \(error.localizedDescription)")
                             }
                         }
                     }
@@ -210,7 +212,7 @@ struct KitZoneDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollContentBackground(.hidden)
         .background(AltiqBackground())
-        .navigationTitle(phase.rawValue)
+        .navigationTitle(phase.localizedTitle)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { store.isInChatThread = true }
         .onDisappear { store.isInChatThread = false }

@@ -47,7 +47,7 @@ struct BTDTApp: App {
                         VStack(spacing: 12) {
                             ProgressView()
                                 .tint(Color.crimzon)
-                            Text("Loading your workspace...")
+                            Text(String(localized: "app.loading_workspace", defaultValue: "Loading your workspace..."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -88,7 +88,7 @@ struct BTDTApp: App {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
-                            Text("Email verified")
+                            Text(String(localized: "app.email_verified", defaultValue: "Email verified"))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                         }
@@ -162,14 +162,14 @@ struct BTDTApp: App {
                     .environmentObject(store)
             }
             .alert(
-                "Switch Account?",
+                String(localized: "app.switch_account.title", defaultValue: "Switch Account?"),
                 isPresented: Binding(
                     get: { supabase.pendingEmailConfirmation != nil },
                     set: { if !$0 { supabase.cancelPendingEmailConfirmation() } }
                 ),
                 presenting: supabase.pendingEmailConfirmation
             ) { pending in
-                Button("Sign Out & Verify", role: .destructive) {
+                Button(String(localized: "app.switch_account.confirm", defaultValue: "Sign Out & Verify"), role: .destructive) {
                     supabase.cancelPendingEmailConfirmation()
                     store.signOut()
                     Task {
@@ -178,13 +178,13 @@ struct BTDTApp: App {
                         }
                     }
                 }
-                Button("Keep Current Account", role: .cancel) {
+                Button(String(localized: "app.switch_account.keep", defaultValue: "Keep Current Account"), role: .cancel) {
                     supabase.cancelPendingEmailConfirmation()
                 }
             } message: { pending in
-                let currentEmail = store.userEmail.isEmpty ? "another account" : store.userEmail
-                let incomingEmail = (pending.user.email?.isEmpty == false) ? pending.user.email! : "this new account"
-                Text("You're currently signed in as \(currentEmail). Sign out and continue as \(incomingEmail)?")
+                let currentEmail = store.userEmail.isEmpty ? String(localized: "app.switch_account.another", defaultValue: "another account") : store.userEmail
+                let incomingEmail = (pending.user.email?.isEmpty == false) ? pending.user.email! : String(localized: "app.switch_account.new", defaultValue: "this new account")
+                Text(String(localized: "app.switch_account.message", defaultValue: "You're currently signed in as \(currentEmail). Sign out and continue as \(incomingEmail)?"))
             }
         }
     }
@@ -198,14 +198,14 @@ struct AccountRestrictedView: View {
             Image(systemName: "hand.raised.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(.red)
-            Text("Account Not Approved")
+            Text(String(localized: "app.restricted.title", defaultValue: "Account Not Approved"))
                 .font(.title2.bold())
-            Text("Your BTDT account was not approved by an administrator. Contact support or sign in with another account.")
+            Text(String(localized: "app.restricted.subtitle", defaultValue: "Your BTDT account was not approved by an administrator. Contact support or sign in with another account."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
-            Button("Sign Out", role: .destructive) {
+            Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
                 store.signOut()
             }
             .buttonStyle(.borderedProminent)
@@ -369,19 +369,19 @@ struct SplashView: View {
                 BTDTLogoMark(size: 46)
                     .shadow(color: Color.crimzon.opacity(0.22), radius: 18, y: 6)
 
-                Text("30+ GLOBAL CAMPUSES · VERIFIED SENIOR MENTORS")
+                Text(String(localized: "splash.badge", defaultValue: "30+ GLOBAL CAMPUSES · VERIFIED SENIOR MENTORS"))
                     .font(.caption2.monospaced().weight(.bold))
                     .tracking(1.4)
                     .foregroundStyle(Color.crimzon)
                     .multilineTextAlignment(.center)
 
-                Text("Find your student buddy before you move abroad.")
+                Text(String(localized: "splash.headline", defaultValue: "Find your student buddy before you move abroad."))
                     .font(.title2.bold())
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 28)
 
-                Text("Real seniors from your home country already at campus.")
+                Text(String(localized: "splash.subtitle", defaultValue: "Real seniors from your home country already at campus."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -391,7 +391,7 @@ struct SplashView: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .tint(Color.crimzon)
-                        Text("Loading your workspace...")
+                        Text(String(localized: "app.loading_workspace", defaultValue: "Loading your workspace..."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -17,12 +17,20 @@ struct AuthView: View {
         case terms = "Terms of Service"
         case privacy = "Privacy Policy"
         var id: String { rawValue }
+        var localizedTitle: String {
+            switch self {
+            case .terms:
+                return String(localized: "auth.legal.terms_title", defaultValue: "Terms of Service")
+            case .privacy:
+                return String(localized: "auth.legal.privacy_title", defaultValue: "Privacy Policy")
+            }
+        }
         var placeholderBody: String {
             switch self {
             case .terms:
-                return "[PLACEHOLDER — Replace with final BTDT Terms of Service before launch.]\n\nBy creating a BTDT account, you agree to provide accurate academic details and follow the Safe Student Protocol (no sharing of personal phone numbers, emails, external links, or off-platform payments)."
+                return String(localized: "auth.legal.terms_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Terms of Service before launch.]\n\nBy creating a BTDT account, you agree to provide accurate academic details and follow the Safe Student Protocol (no sharing of personal phone numbers, emails, external links, or off-platform payments).")
             case .privacy:
-                return "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety."
+                return String(localized: "auth.legal.privacy_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety.")
             }
         }
     }
@@ -34,6 +42,7 @@ struct AuthView: View {
     @State private var showForgotPassword = false
     @State private var resetEmail = ""
     @State private var resetMessage: String? = nil
+    @State private var resetSucceeded = false
     @AppStorage("btdt_registered_emails") private var registeredEmailsRaw = ""
 
     private var registeredEmails: Set<String> {
@@ -81,11 +90,11 @@ struct AuthView: View {
             }
         }
         if !isValidEmail(trimmedEmail) {
-            errorMessage = "Enter a valid email address."
+            errorMessage = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
             return
         }
         if password.isEmpty {
-            errorMessage = "Enter your password."
+            errorMessage = String(localized: "auth.error.empty_password", defaultValue: "Enter your password.")
             return
         }
         errorMessage = nil
@@ -114,23 +123,23 @@ struct AuthView: View {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if fName.count < 2 || lName.count < 1 {
-            errorMessage = "Enter your first and last name."
+            errorMessage = String(localized: "auth.error.empty_name", defaultValue: "Enter your first and last name.")
             return
         }
         if !isValidEmail(trimmedEmail) {
-            errorMessage = "Enter a valid email address."
+            errorMessage = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
             return
         }
         if password.count < 8 || password.rangeOfCharacter(from: .uppercaseLetters) == nil || password.rangeOfCharacter(from: .decimalDigits) == nil {
-            errorMessage = "Password needs 8+ chars, 1 uppercase letter, and 1 number."
+            errorMessage = String(localized: "auth.error.weak_password", defaultValue: "Password needs 8+ chars, 1 uppercase letter, and 1 number.")
             return
         }
         if password != confirmPassword {
-            errorMessage = "Passwords do not match."
+            errorMessage = String(localized: "auth.error.password_mismatch", defaultValue: "Passwords do not match.")
             return
         }
         if !acceptedTerms {
-            errorMessage = "Please accept the Terms & Privacy Policy."
+            errorMessage = String(localized: "auth.error.accept_terms", defaultValue: "Please accept the Terms & Privacy Policy.")
             return
         }
         errorMessage = nil
@@ -150,7 +159,7 @@ struct AuthView: View {
                 }
                 markRegistered(trimmedEmail)
                 if SupabaseConfig.isConfigured && SupabaseService.shared.accessToken == nil {
-                    infoMessage = "Verification link sent to \(trimmedEmail). Confirm your email, then log in."
+                    infoMessage = String(localized: "auth.info.verification_sent", defaultValue: "Verification link sent to \(trimmedEmail). Confirm your email, then log in.")
                     password = ""
                     confirmPassword = ""
                     firstName = ""
@@ -201,7 +210,7 @@ struct AuthView: View {
                         BTDTLogoMark(size: 20)
                     }
                     Spacer()
-                    Text(mode == .signIn ? "Log in" : "Sign up")
+                    Text(mode == .signIn ? String(localized: "auth.action.log_in", defaultValue: "Log in") : String(localized: "auth.action.sign_up", defaultValue: "Sign up"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -224,10 +233,10 @@ struct AuthView: View {
                     .padding(.top, 4)
 
                     VStack(spacing: 6) {
-                        Text("Welcome back!")
+                        Text(String(localized: "auth.welcome_back", defaultValue: "Welcome back!"))
                             .font(.system(size: 28, weight: .bold, design: .rounded))
                             .foregroundStyle(.primary)
-                        Text("Log in and pick up your move right where you left off.")
+                        Text(String(localized: "auth.welcome_back_subtitle", defaultValue: "Log in and pick up your move right where you left off."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -237,7 +246,7 @@ struct AuthView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "envelope")
                                 .foregroundStyle(.secondary)
-                            TextField("Email address", text: $email)
+                            TextField(String(localized: "auth.field.email", defaultValue: "Email address"), text: $email)
                                 .keyboardType(.emailAddress)
                                 .textContentType(.emailAddress)
                                 .textInputAutocapitalization(.never)
@@ -254,9 +263,9 @@ struct AuthView: View {
                                 .foregroundStyle(.secondary)
                             Group {
                                 if showPassword {
-                                    TextField("Password", text: $password)
+                                    TextField(String(localized: "auth.field.password", defaultValue: "Password"), text: $password)
                                 } else {
-                                    SecureField("Password", text: $password)
+                                    SecureField(String(localized: "auth.field.password", defaultValue: "Password"), text: $password)
                                 }
                             }
                             .textContentType(.password)
@@ -277,9 +286,10 @@ struct AuthView: View {
 
                         HStack {
                             Spacer()
-                            Button("Forgot password?") {
+                            Button(String(localized: "auth.action.forgot_password", defaultValue: "Forgot password?")) {
                                 resetEmail = email
                                 resetMessage = nil
+                                resetSucceeded = false
                                 showForgotPassword = true
                             }
                             .font(.caption.weight(.semibold))
@@ -289,10 +299,10 @@ struct AuthView: View {
                     }
                 } else {
                     VStack(spacing: 6) {
-                        Text("Create account")
+                        Text(String(localized: "auth.create_account", defaultValue: "Create account"))
                             .font(.system(size: 28, weight: .bold, design: .rounded))
                             .foregroundStyle(.primary)
-                        Text("Connect with verified seniors from home already at campus.")
+                        Text(String(localized: "auth.create_account_subtitle", defaultValue: "Connect with verified seniors from home already at campus."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -304,7 +314,7 @@ struct AuthView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "person")
                                     .foregroundStyle(.secondary)
-                                TextField("First name", text: $firstName)
+                                TextField(String(localized: "auth.field.first_name", defaultValue: "First name"), text: $firstName)
                                     .textContentType(.givenName)
                             }
                             .padding(.horizontal, 14)
@@ -313,7 +323,7 @@ struct AuthView: View {
                             .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
                             .clipShape(Capsule())
 
-                            TextField("Last name", text: $lastName)
+                            TextField(String(localized: "auth.field.last_name", defaultValue: "Last name"), text: $lastName)
                                 .textContentType(.familyName)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 13)
@@ -325,11 +335,11 @@ struct AuthView: View {
                         HStack {
                             Image(systemName: "globe")
                                 .foregroundStyle(.secondary)
-                            Text("From")
+                            Text(String(localized: "auth.field.from", defaultValue: "From"))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Picker("Country", selection: $store.homeCountry) {
+                            Picker(String(localized: "auth.field.country", defaultValue: "Country"), selection: $store.homeCountry) {
                                 ForEach(allCountries, id: \.self) { Text($0).tag($0) }
                             }
                             .tint(Color.crimzon)
@@ -343,7 +353,7 @@ struct AuthView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "envelope")
                                 .foregroundStyle(.secondary)
-                            TextField("Email address", text: $email)
+                            TextField(String(localized: "auth.field.email", defaultValue: "Email address"), text: $email)
                                 .keyboardType(.emailAddress)
                                 .textContentType(.emailAddress)
                                 .textInputAutocapitalization(.never)
@@ -360,9 +370,9 @@ struct AuthView: View {
                                 .foregroundStyle(.secondary)
                             Group {
                                 if showPassword {
-                                    TextField("Set password", text: $password)
+                                    TextField(String(localized: "auth.field.set_password", defaultValue: "Set password"), text: $password)
                                 } else {
-                                    SecureField("Set password", text: $password)
+                                    SecureField(String(localized: "auth.field.set_password", defaultValue: "Set password"), text: $password)
                                 }
                             }
                             .textContentType(.newPassword)
@@ -386,7 +396,7 @@ struct AuthView: View {
                                     .fill(idx < passwordStrength ? Color.crimzon : Color.black.opacity(0.10))
                                     .frame(height: 3)
                             }
-                            Text(passwordStrength >= 3 ? "Strong" : (password.isEmpty ? "" : "Weak"))
+                            Text(passwordStrength >= 3 ? String(localized: "auth.password.strong", defaultValue: "Strong") : (password.isEmpty ? "" : String(localized: "auth.password.weak", defaultValue: "Weak")))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(passwordStrength >= 3 ? Color.crimzon : .secondary)
                         }
@@ -395,7 +405,7 @@ struct AuthView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "lock.rotation")
                                 .foregroundStyle(.secondary)
-                            SecureField("Confirm password", text: $confirmPassword)
+                            SecureField(String(localized: "auth.field.confirm_password", defaultValue: "Confirm password"), text: $confirmPassword)
                                 .textContentType(.newPassword)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -415,7 +425,7 @@ struct AuthView: View {
                                 HStack(spacing: 8) {
                                     Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
                                         .foregroundStyle(acceptedTerms ? Color.crimzon : .secondary)
-                                    Text("I agree to the")
+                                    Text(String(localized: "auth.terms.agree_prefix", defaultValue: "I agree to the"))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -425,7 +435,7 @@ struct AuthView: View {
                             Button {
                                 activeLegalDoc = .terms
                             } label: {
-                                Text("Terms")
+                                Text(String(localized: "auth.terms.short", defaultValue: "Terms"))
                                     .font(.caption.weight(.bold))
                                     .underline()
                                     .foregroundStyle(Color.crimzon)
@@ -439,7 +449,7 @@ struct AuthView: View {
                             Button {
                                 activeLegalDoc = .privacy
                             } label: {
-                                Text("Privacy Policy")
+                                Text(String(localized: "auth.legal.privacy_title", defaultValue: "Privacy Policy"))
                                     .font(.caption.weight(.bold))
                                     .underline()
                                     .foregroundStyle(Color.crimzon)
@@ -490,7 +500,7 @@ struct AuthView: View {
                         if isSubmitting {
                             ProgressView().tint(.white)
                         } else {
-                            Text(mode == .signIn ? "Log in" : "Create account")
+                            Text(mode == .signIn ? String(localized: "auth.action.log_in", defaultValue: "Log in") : String(localized: "auth.create_account", defaultValue: "Create account"))
                                 .font(.headline)
                             Image(systemName: "arrow.right")
                                 .font(.subheadline.weight(.bold))
@@ -508,7 +518,7 @@ struct AuthView: View {
 
                 HStack(spacing: 10) {
                     Rectangle().fill(Color.surfaceBorder).frame(height: 0.8)
-                    Text("or continue with")
+                    Text(String(localized: "auth.or_continue_with", defaultValue: "or continue with"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Rectangle().fill(Color.surfaceBorder).frame(height: 0.8)
@@ -561,7 +571,7 @@ struct AuthView: View {
                                     guard let tokenData = cred.identityToken,
                                           let idToken = String(data: tokenData, encoding: .utf8),
                                           !idToken.isEmpty else {
-                                        errorMessage = "Apple Sign-In did not return a valid identity token."
+                                        errorMessage = String(localized: "auth.error.apple_invalid_token", defaultValue: "Apple Sign-In did not return a valid identity token.")
                                         return
                                     }
                                     isSubmitting = true
@@ -608,11 +618,11 @@ struct AuthView: View {
                     }
                 } label: {
                     if mode == .signIn {
-                        Text("Don't have an account? **Sign up**")
+                        Text(LocalizedStringKey("auth.switch_to_signup"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Already have an account? **Log in**")
+                        Text(LocalizedStringKey("auth.switch_to_login"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -628,12 +638,12 @@ struct AuthView: View {
         .sheet(isPresented: $showForgotPassword) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Reset password")
+                    Text(String(localized: "auth.reset.title", defaultValue: "Reset password"))
                         .font(.title3.bold())
-                    Text("Enter your account email and we will send you a password reset link.")
+                    Text(String(localized: "auth.reset.subtitle", defaultValue: "Enter your account email and we will send you a password reset link."))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    TextField("Email address", text: $resetEmail)
+                    TextField(String(localized: "auth.field.email", defaultValue: "Email address"), text: $resetEmail)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -643,24 +653,27 @@ struct AuthView: View {
                     if let resetMessage {
                         Text(resetMessage)
                             .font(.caption)
-                            .foregroundStyle(resetMessage.contains("sent") ? .green : .red)
+                            .foregroundStyle(resetSucceeded ? .green : .red)
                     }
                     Button {
                         let target = resetEmail.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard isValidEmail(target) else {
-                            resetMessage = "Enter a valid email address."
+                            resetSucceeded = false
+                            resetMessage = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
                             return
                         }
                         Task {
                             do {
                                 try await SupabaseService.shared.resetPassword(email: target)
-                                resetMessage = "Reset link sent to \(target)."
+                                resetSucceeded = true
+                                resetMessage = String(localized: "auth.reset.link_sent", defaultValue: "Reset link sent to \(target).")
                             } catch {
+                                resetSucceeded = false
                                 resetMessage = error.localizedDescription
                             }
                         }
                     } label: {
-                        Text("Send Reset Link")
+                        Text(String(localized: "auth.reset.send_button", defaultValue: "Send Reset Link"))
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -675,7 +688,7 @@ struct AuthView: View {
                 .background(AltiqBackground())
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { showForgotPassword = false }
+                        Button(String(localized: "common.done", defaultValue: "Done")) { showForgotPassword = false }
                             .foregroundStyle(Color.crimzon)
                     }
                     .hideGlassBackground()
@@ -688,7 +701,7 @@ struct AuthView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("PLACEHOLDER DOCUMENT")
+                        Text(String(localized: "auth.legal.placeholder_badge", defaultValue: "PLACEHOLDER DOCUMENT"))
                             .font(.caption2.monospaced().weight(.bold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -702,11 +715,11 @@ struct AuthView: View {
                     .padding(20)
                 }
                 .background(AltiqBackground())
-                .navigationTitle(doc.rawValue)
+                .navigationTitle(doc.localizedTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { activeLegalDoc = nil }
+                        Button(String(localized: "common.done", defaultValue: "Done")) { activeLegalDoc = nil }
                             .foregroundStyle(Color.crimzon)
                     }
                     .hideGlassBackground()
@@ -728,6 +741,7 @@ struct PasswordResetSheet: View {
     @State private var submitError: String? = nil
     @State private var resendEmail = ""
     @State private var resendStatus: String? = nil
+    @State private var resendSucceeded = false
     @State private var isResending = false
 
     private var passwordStrength: Int {
@@ -747,11 +761,11 @@ struct PasswordResetSheet: View {
     private func submitNewPassword() {
         guard !isUpdating else { return }
         if newPassword.count < 8 || newPassword.rangeOfCharacter(from: .uppercaseLetters) == nil || newPassword.rangeOfCharacter(from: .decimalDigits) == nil {
-            submitError = "Password needs 8+ chars, 1 uppercase letter, and 1 number."
+            submitError = String(localized: "auth.error.weak_password", defaultValue: "Password needs 8+ chars, 1 uppercase letter, and 1 number.")
             return
         }
         if newPassword != confirmPassword {
-            submitError = "Passwords do not match."
+            submitError = String(localized: "auth.error.password_mismatch", defaultValue: "Passwords do not match.")
             return
         }
         submitError = nil
@@ -776,15 +790,15 @@ struct PasswordResetSheet: View {
                     if supabase.isExchangingRecoveryToken {
                         HStack(spacing: 10) {
                             ProgressView().tint(Color.crimzon)
-                            Text("Verifying password reset link...")
+                            Text(String(localized: "auth.reset.verifying", defaultValue: "Verifying password reset link..."))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.top, 12)
                     } else if supabase.recoveryAccessToken != nil {
-                        Text("Set a new password")
+                        Text(String(localized: "auth.reset.set_new_title", defaultValue: "Set a new password"))
                             .font(.title3.bold())
-                        Text("Choose a strong password for your BTDT account.")
+                        Text(String(localized: "auth.reset.set_new_subtitle", defaultValue: "Choose a strong password for your BTDT account."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
@@ -793,9 +807,9 @@ struct PasswordResetSheet: View {
                                 .foregroundStyle(.secondary)
                             Group {
                                 if showPassword {
-                                    TextField("New password", text: $newPassword)
+                                    TextField(String(localized: "auth.field.new_password", defaultValue: "New password"), text: $newPassword)
                                 } else {
-                                    SecureField("New password", text: $newPassword)
+                                    SecureField(String(localized: "auth.field.new_password", defaultValue: "New password"), text: $newPassword)
                                 }
                             }
                             .textContentType(.newPassword)
@@ -818,7 +832,7 @@ struct PasswordResetSheet: View {
                                     .fill(idx < passwordStrength ? Color.crimzon : Color.black.opacity(0.10))
                                     .frame(height: 3)
                             }
-                            Text(passwordStrength >= 3 ? "Strong" : (newPassword.isEmpty ? "" : "Weak"))
+                            Text(passwordStrength >= 3 ? String(localized: "auth.password.strong", defaultValue: "Strong") : (newPassword.isEmpty ? "" : String(localized: "auth.password.weak", defaultValue: "Weak")))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(passwordStrength >= 3 ? Color.crimzon : .secondary)
                         }
@@ -827,7 +841,7 @@ struct PasswordResetSheet: View {
                         HStack(spacing: 10) {
                             Image(systemName: "lock.rotation")
                                 .foregroundStyle(.secondary)
-                            SecureField("Confirm new password", text: $confirmPassword)
+                            SecureField(String(localized: "auth.field.confirm_new_password", defaultValue: "Confirm new password"), text: $confirmPassword)
                                 .textContentType(.newPassword)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -856,7 +870,7 @@ struct PasswordResetSheet: View {
                                 if isUpdating {
                                     ProgressView().tint(.white)
                                 } else {
-                                    Text("Update Password")
+                                    Text(String(localized: "auth.reset.update_button", defaultValue: "Update Password"))
                                         .font(.headline)
                                 }
                             }
@@ -872,14 +886,14 @@ struct PasswordResetSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange)
-                            Text("Reset Link Expired or Invalid")
+                            Text(String(localized: "auth.reset.expired_title", defaultValue: "Reset Link Expired or Invalid"))
                                 .font(.title3.bold())
                         }
-                        Text(supabase.recoveryError ?? "This password reset link has expired or was already used. Enter your email to receive a new link.")
+                        Text(supabase.recoveryError ?? String(localized: "auth.reset.expired_subtitle", defaultValue: "This password reset link has expired or was already used. Enter your email to receive a new link."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        TextField("Account email address", text: $resendEmail)
+                        TextField(String(localized: "auth.field.account_email", defaultValue: "Account email address"), text: $resendEmail)
                             .keyboardType(.emailAddress)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -891,24 +905,28 @@ struct PasswordResetSheet: View {
                         if let resendStatus {
                             Text(resendStatus)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(resendStatus.contains("sent") ? .green : .red)
+                                .foregroundStyle(resendSucceeded ? .green : .red)
                         }
 
                         Button {
                             let target = resendEmail.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard isValidEmail(target) else {
-                                resendStatus = "Enter a valid email address."
+                                resendSucceeded = false
+                                resendStatus = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
                                 return
                             }
                             guard !isResending else { return }
                             isResending = true
                             resendStatus = nil
+                            resendSucceeded = false
                             Task {
                                 defer { isResending = false }
                                 do {
                                     try await supabase.resetPassword(email: target)
-                                    resendStatus = "New reset link sent to \(target)."
+                                    resendSucceeded = true
+                                    resendStatus = String(localized: "auth.reset.new_link_sent", defaultValue: "New reset link sent to \(target).")
                                 } catch {
+                                    resendSucceeded = false
                                     resendStatus = error.localizedDescription
                                 }
                             }
@@ -917,7 +935,7 @@ struct PasswordResetSheet: View {
                                 if isResending {
                                     ProgressView().tint(.white)
                                 } else {
-                                    Text("Send New Reset Link")
+                                    Text(String(localized: "auth.reset.send_new_button", defaultValue: "Send New Reset Link"))
                                         .font(.headline)
                                 }
                             }
@@ -935,11 +953,11 @@ struct PasswordResetSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(AltiqBackground())
-            .navigationTitle("Reset Password")
+            .navigationTitle(String(localized: "auth.reset.nav_title", defaultValue: "Reset Password"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { supabase.dismissPasswordReset() }
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { supabase.dismissPasswordReset() }
                         .foregroundStyle(Color.crimzon)
                 }
                 .hideGlassBackground()
@@ -960,6 +978,7 @@ struct EmailConfirmationErrorSheet: View {
     @ObservedObject private var supabase = SupabaseService.shared
     @State private var resendEmail = ""
     @State private var resendStatus: String? = nil
+    @State private var resendSucceeded = false
     @State private var isResending = false
 
     private func isValidEmail(_ value: String) -> Bool {
@@ -976,15 +995,15 @@ struct EmailConfirmationErrorSheet: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("Confirmation Link Expired or Invalid")
+                        Text(String(localized: "auth.confirm.expired_title", defaultValue: "Confirmation Link Expired or Invalid"))
                             .font(.title3.bold())
                     }
 
-                    Text(supabase.emailConfirmationError ?? "This confirmation link has expired or was already used. Enter your email to receive a new link.")
+                    Text(supabase.emailConfirmationError ?? String(localized: "auth.confirm.expired_subtitle", defaultValue: "This confirmation link has expired or was already used. Enter your email to receive a new link."))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    TextField("Account email address", text: $resendEmail)
+                    TextField(String(localized: "auth.field.account_email", defaultValue: "Account email address"), text: $resendEmail)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -996,24 +1015,28 @@ struct EmailConfirmationErrorSheet: View {
                     if let resendStatus {
                         Text(resendStatus)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(resendStatus.contains("sent") ? .green : .red)
+                            .foregroundStyle(resendSucceeded ? .green : .red)
                     }
 
                     Button {
                         let target = resendEmail.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard isValidEmail(target) else {
-                            resendStatus = "Enter a valid email address."
+                            resendSucceeded = false
+                            resendStatus = String(localized: "auth.error.invalid_email", defaultValue: "Enter a valid email address.")
                             return
                         }
                         guard !isResending else { return }
                         isResending = true
                         resendStatus = nil
+                        resendSucceeded = false
                         Task {
                             defer { isResending = false }
                             do {
                                 try await supabase.resendConfirmationEmail(email: target)
-                                resendStatus = "New confirmation email sent to \(target)."
+                                resendSucceeded = true
+                                resendStatus = String(localized: "auth.confirm.new_email_sent", defaultValue: "New confirmation email sent to \(target).")
                             } catch {
+                                resendSucceeded = false
                                 resendStatus = error.localizedDescription
                             }
                         }
@@ -1022,7 +1045,7 @@ struct EmailConfirmationErrorSheet: View {
                             if isResending {
                                 ProgressView().tint(.white)
                             } else {
-                                Text("Resend Confirmation Email")
+                                Text(String(localized: "auth.confirm.resend_button", defaultValue: "Resend Confirmation Email"))
                                     .font(.headline)
                             }
                         }
@@ -1039,11 +1062,11 @@ struct EmailConfirmationErrorSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(AltiqBackground())
-            .navigationTitle("Verify Email")
+            .navigationTitle(String(localized: "auth.confirm.nav_title", defaultValue: "Verify Email"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { supabase.dismissEmailConfirmationError() }
+                    Button(String(localized: "common.close", defaultValue: "Close")) { supabase.dismissEmailConfirmationError() }
                         .foregroundStyle(Color.crimzon)
                 }
                 .hideGlassBackground()
@@ -1083,16 +1106,16 @@ struct RoleGateView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     BTDTLogoMark(size: 20)
-                    Text("Choose Your Workspace")
+                    Text(String(localized: "role_gate.title", defaultValue: "Choose Your Workspace"))
                         .font(.headline)
                     Spacer()
-                    Button("Sign Out") { store.signOut() }
+                    Button(String(localized: "common.sign_out", defaultValue: "Sign Out")) { store.signOut() }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 12)
 
-                Text("Are you an incoming international student, or a BTDT mentor?")
+                Text(String(localized: "role_gate.prompt", defaultValue: "Are you an incoming international student, or a BTDT mentor?"))
                     .font(.title2.bold())
 
                 if let roleError {
@@ -1106,7 +1129,7 @@ struct RoleGateView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("INCOMING STUDENT")
+                            Text(String(localized: "role_gate.student_badge", defaultValue: "INCOMING STUDENT"))
                                 .font(.caption2.monospaced().weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -1117,10 +1140,10 @@ struct RoleGateView: View {
                             Image(systemName: "arrow.right")
                                 .foregroundStyle(Color.crimzon)
                         }
-                        Text("I am moving abroad to study")
+                        Text(String(localized: "role_gate.student_title", defaultValue: "I am moving abroad to study"))
                             .font(.headline)
                             .foregroundStyle(.primary)
-                        Text("Match with verified seniors from \(store.homeCountry) at \(store.targetUniversity).")
+                        Text(String(localized: "role_gate.student_subtitle", defaultValue: "Match with verified seniors from \(store.homeCountry) at \(store.targetUniversity)."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1142,7 +1165,7 @@ struct RoleGateView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("MENTOR")
+                            Text(String(localized: "role_gate.mentor_badge", defaultValue: "MENTOR"))
                                 .font(.caption2.monospaced().weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -1153,10 +1176,10 @@ struct RoleGateView: View {
                             Image(systemName: "arrow.right")
                                 .foregroundStyle(.secondary)
                         }
-                        Text("Been There, Done That Mentor")
+                        Text(String(localized: "role_gate.mentor_title", defaultValue: "Been There, Done That Mentor"))
                             .font(.headline)
                             .foregroundStyle(.primary)
-                        Text("Upload your Student ID for manual Admin review to guide incoming students.")
+                        Text(String(localized: "role_gate.mentor_subtitle", defaultValue: "Upload your Student ID for manual Admin review to guide incoming students."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1258,34 +1281,34 @@ struct MentorVerifyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Button("← Back") { store.userRole = "" }
+                    Button(String(localized: "common.back_arrow", defaultValue: "← Back")) { store.userRole = "" }
                         .foregroundStyle(Color.crimzon)
                     Spacer()
-                    Text("MENTOR VERIFICATION")
+                    Text(String(localized: "mentor_verify.badge", defaultValue: "MENTOR VERIFICATION"))
                         .font(.caption2.monospaced().weight(.bold))
                         .foregroundStyle(Color.crimzon)
                     Spacer()
-                    Button("Sign Out") { store.signOut() }
+                    Button(String(localized: "common.sign_out", defaultValue: "Sign Out")) { store.signOut() }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 12)
 
-                Text("Verify your campus status")
+                Text(String(localized: "mentor_verify.title", defaultValue: "Verify your campus status"))
                     .font(.title2.bold())
-                Text("Only enrolled seniors and alumni can mentor incoming students on BTDT.")
+                Text(String(localized: "mentor_verify.subtitle", defaultValue: "Only enrolled seniors and alumni can mentor incoming students on BTDT."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("COLLEGE / HOST UNIVERSITY & HOME COUNTRY")
+                    Text(String(localized: "mentor_verify.section.college", defaultValue: "COLLEGE / HOST UNIVERSITY & HOME COUNTRY"))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                     VStack(spacing: 0) {
                         HStack {
-                            Text("Home Country")
+                            Text(String(localized: "mentor_verify.field.home_country", defaultValue: "Home Country"))
                             Spacer()
-                            Picker("Home Country", selection: $store.mentorHomeCountry) {
+                            Picker(String(localized: "mentor_verify.field.home_country", defaultValue: "Home Country"), selection: $store.mentorHomeCountry) {
                                 ForEach(homeCountries, id: \.self) { Text($0).tag($0) }
                             }
                             .tint(.crimzon)
@@ -1294,9 +1317,9 @@ struct MentorVerifyView: View {
                         .padding(.vertical, 10)
                         Divider()
                         HStack {
-                            Text("Host University")
+                            Text(String(localized: "mentor_verify.field.host_university", defaultValue: "Host University"))
                             Spacer()
-                            Picker("Host University", selection: $store.mentorUniversity) {
+                            Picker(String(localized: "mentor_verify.field.host_university", defaultValue: "Host University"), selection: $store.mentorUniversity) {
                                 ForEach(universities, id: \.self) { Text($0).tag($0) }
                             }
                             .tint(.crimzon)
@@ -1314,15 +1337,15 @@ struct MentorVerifyView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("LANGUAGES YOU KNOW")
+                    Text(String(localized: "mentor_verify.section.languages", defaultValue: "LANGUAGES YOU KNOW"))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            TextField("Type a language (e.g. German)", text: $languageInput)
+                            TextField(String(localized: "mentor_verify.field.language_placeholder", defaultValue: "Type a language (e.g. German)"), text: $languageInput)
                                 .autocorrectionDisabled()
                                 .onSubmit { addLanguage(languageSuggestions.first ?? languageInput) }
-                            Button("Add") {
+                            Button(String(localized: "common.add", defaultValue: "Add")) {
                                 addLanguage(languageSuggestions.first ?? languageInput)
                             }
                             .buttonStyle(.borderedProminent)
@@ -1368,15 +1391,15 @@ struct MentorVerifyView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("DEGREE / PROGRAM & ABOUT YOU")
+                    Text(String(localized: "mentor_verify.section.degree", defaultValue: "DEGREE / PROGRAM & ABOUT YOU"))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                     VStack(spacing: 10) {
-                        TextField("e.g. M.Sc. Computer Science · Class of 2026", text: $store.mentorDegree)
+                        TextField(String(localized: "mentor_verify.field.degree_placeholder", defaultValue: "e.g. M.Sc. Computer Science · Class of 2026"), text: $store.mentorDegree)
                             .padding(14)
                             .background(Color.cardSurface)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        TextField("Short bio (how you can help incoming students...)", text: $store.mentorBio, axis: .vertical)
+                        TextField(String(localized: "mentor_verify.field.bio_placeholder", defaultValue: "Short bio (how you can help incoming students...)"), text: $store.mentorBio, axis: .vertical)
                             .lineLimit(2...4)
                             .padding(14)
                             .background(Color.cardSurface)
@@ -1385,10 +1408,10 @@ struct MentorVerifyView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("UNIVERSITY EMAIL (OPTIONAL IF USING STUDENT ID)")
+                    Text(String(localized: "mentor_verify.section.uni_email", defaultValue: "UNIVERSITY EMAIL (OPTIONAL IF USING STUDENT ID)"))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
-                    TextField("e.g. aarav@tum.de", text: $eduEmail)
+                    TextField(String(localized: "mentor_verify.field.uni_email_placeholder", defaultValue: "e.g. aarav@tum.de"), text: $eduEmail)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -1397,7 +1420,7 @@ struct MentorVerifyView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     let trimmedEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmedEdu.isEmpty && !Self.isAcademicEmail(trimmedEdu) {
-                        Text("Domain not on our academic list — you can still continue using your Student ID for Admin review.")
+                        Text(String(localized: "mentor_verify.warning.domain_not_listed", defaultValue: "Domain not on our academic list — you can still continue using your Student ID for Admin review."))
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     }
@@ -1412,7 +1435,11 @@ struct MentorVerifyView: View {
                                 .font(.largeTitle)
                                 .foregroundStyle(idUploaded ? .green : Color.crimzon)
                         }
-                        Text(isUploadingID ? "Uploading Student ID..." : (idUploaded ? "Student ID uploaded for review" : "Tap to upload Student ID or enrollment doc"))
+                        Text(isUploadingID
+                             ? String(localized: "mentor_verify.id.uploading", defaultValue: "Uploading Student ID...")
+                             : (idUploaded
+                                ? String(localized: "mentor_verify.id.uploaded", defaultValue: "Student ID uploaded for review")
+                                : String(localized: "mentor_verify.id.tap_upload", defaultValue: "Tap to upload Student ID or enrollment doc")))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                     }
@@ -1441,7 +1468,7 @@ struct MentorVerifyView: View {
                                         idUploaded = true
                                         errorMsg = nil
                                     } else {
-                                        errorMsg = "Could not upload Student ID. Please try again."
+                                        errorMsg = String(localized: "mentor_verify.error.id_upload_failed", defaultValue: "Could not upload Student ID. Please try again.")
                                     }
                                 } else {
                                     idUploaded = true
@@ -1455,7 +1482,7 @@ struct MentorVerifyView: View {
                 }
 
                 Toggle(isOn: $acceptedPolicy) {
-                    Text("I agree to the Safe Student Protocol (no off-platform phone numbers, WhatsApp, or private payments).")
+                    Text(String(localized: "mentor_verify.safe_protocol", defaultValue: "I agree to the Safe Student Protocol (no off-platform phone numbers, WhatsApp, or private payments)."))
                         .font(.caption)
                 }
                 .tint(.crimzon)
@@ -1468,23 +1495,23 @@ struct MentorVerifyView: View {
 
                 Button {
                     if store.mentorDegree.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        errorMsg = "Enter your degree or study program."
+                        errorMsg = String(localized: "mentor_verify.error.empty_degree", defaultValue: "Enter your degree or study program.")
                         return
                     }
                     if store.mentorLanguages.isEmpty {
-                        errorMsg = "Add at least one language you speak."
+                        errorMsg = String(localized: "mentor_verify.error.empty_languages", defaultValue: "Add at least one language you speak.")
                         return
                     }
                     if isUploadingID {
-                        errorMsg = "Please wait for Student ID upload to finish."
+                        errorMsg = String(localized: "mentor_verify.error.wait_upload", defaultValue: "Please wait for Student ID upload to finish.")
                         return
                     }
                     if !idUploaded {
-                        errorMsg = "Please attach your Student ID or enrollment document."
+                        errorMsg = String(localized: "mentor_verify.error.missing_id", defaultValue: "Please attach your Student ID or enrollment document.")
                         return
                     }
                     if !acceptedPolicy {
-                        errorMsg = "You must accept the Safe Student Protocol to continue."
+                        errorMsg = String(localized: "mentor_verify.error.accept_protocol", defaultValue: "You must accept the Safe Student Protocol to continue.")
                         return
                     }
                     errorMsg = nil
@@ -1504,7 +1531,7 @@ struct MentorVerifyView: View {
                 } label: {
                     HStack {
                         if isSubmitting { ProgressView().tint(.white) }
-                        Text(isSubmitting ? "Saving Mentor Profile..." : "Enter Mentor Studio →")
+                        Text(isSubmitting ? String(localized: "mentor_verify.saving", defaultValue: "Saving Mentor Profile...") : String(localized: "mentor_verify.enter_studio", defaultValue: "Enter Mentor Studio →"))
                             .font(.headline)
                     }
                     .frame(maxWidth: .infinity)
@@ -1557,11 +1584,26 @@ struct StudentOnboardingView: View {
             .compactMap { locale.localizedString(forRegionCode: $0.identifier) }
             .sorted()
     }()
-    private let stages = [
-        ("Offer Letter Received", "Offer Letter", "checkmark.seal.fill"),
-        ("Applying", "Applying", "doc.text.fill"),
-        ("Just Exploring", "Exploring", "sparkles")
-    ]
+    private var stages: [(String, String, String)] {
+        [
+            ("Offer Letter Received", String(localized: "onboarding.stage.offer_letter", defaultValue: "Offer Letter"), "checkmark.seal.fill"),
+            ("Applying", String(localized: "onboarding.stage.applying", defaultValue: "Applying"), "doc.text.fill"),
+            ("Just Exploring", String(localized: "onboarding.stage.exploring", defaultValue: "Exploring"), "sparkles")
+        ]
+    }
+
+    private func localizedStageLabel(for rawValue: String) -> String {
+        switch rawValue {
+        case "Offer Letter Received":
+            return String(localized: "onboarding.stage.offer_letter_full", defaultValue: "Offer Letter Received")
+        case "Applying":
+            return String(localized: "onboarding.stage.applying", defaultValue: "Applying")
+        case "Just Exploring":
+            return String(localized: "onboarding.stage.exploring_full", defaultValue: "Just Exploring")
+        default:
+            return rawValue
+        }
+    }
 
     private var unisInCountry: [UniversityOption] {
         UniversityCatalog.universities(in: draftCountry)
@@ -1578,14 +1620,14 @@ struct StudentOnboardingView: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "chevron.left")
-                                Text("Back")
+                                Text(String(localized: "common.back", defaultValue: "Back"))
                             }
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
-                    Text(isEditingProfile ? "MY PROFILE" : "ONBOARDING")
+                    Text(isEditingProfile ? String(localized: "onboarding.badge.profile", defaultValue: "MY PROFILE") : String(localized: "onboarding.badge.onboarding", defaultValue: "ONBOARDING"))
                         .font(.caption2.monospaced().weight(.bold))
                         .tracking(1.2)
                         .padding(.horizontal, 10)
@@ -1630,7 +1672,7 @@ struct StudentOnboardingView: View {
                                                 .foregroundStyle(Color.crimzon)
                                         )
                                 }
-                                Text("Edit")
+                                Text(String(localized: "common.edit", defaultValue: "Edit"))
                                     .font(.system(size: 9, weight: .bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
@@ -1650,23 +1692,23 @@ struct StudentOnboardingView: View {
                                         if let uploadedUrl = try await SupabaseService.shared.uploadAvatar(imageData: compressed) {
                                             store.avatarUrl = uploadedUrl
                                         } else if SupabaseConfig.isConfigured {
-                                            saveError = "Could not upload profile photo. Please try again."
+                                            saveError = String(localized: "onboarding.error.photo_upload_failed", defaultValue: "Could not upload profile photo. Please try again.")
                                             return
                                         }
                                         store.saveStudentPhoto(compressed)
                                         saveError = nil
                                     }
                                 } catch {
-                                    saveError = "Photo upload failed: \(error.localizedDescription)"
+                                    saveError = String(localized: "onboarding.error.photo_upload_detail", defaultValue: "Photo upload failed: \(error.localizedDescription)")
                                 }
                             }
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(store.userName.isEmpty ? "Student" : store.userName)
+                            Text(store.userName.isEmpty ? String(localized: "role.student", defaultValue: "Student") : store.userName)
                                 .font(.headline)
                                 .foregroundStyle(.primary)
-                            Text(draftStage)
+                            Text(localizedStageLabel(for: draftStage))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
                         }
@@ -1675,7 +1717,7 @@ struct StudentOnboardingView: View {
 
                     Divider().overlay(Color.surfaceBorder)
 
-                    TextField("About you (e.g. M.Sc. CS, Fall 2026 — looking for dorm & visa tips...)", text: $draftBio, axis: .vertical)
+                    TextField(String(localized: "onboarding.field.bio_placeholder", defaultValue: "About you (e.g. M.Sc. CS, Fall 2026 — looking for dorm & visa tips...)"), text: $draftBio, axis: .vertical)
                         .font(.subheadline)
                         .lineLimit(2...4)
                 }
@@ -1687,7 +1729,7 @@ struct StudentOnboardingView: View {
                 VStack(spacing: 12) {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("FROM")
+                            Text(String(localized: "onboarding.label.from", defaultValue: "FROM"))
                                 .font(.caption2.monospaced().weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Menu {
@@ -1719,7 +1761,7 @@ struct StudentOnboardingView: View {
                             .padding(.top, 28)
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("PLANNING TO GO")
+                            Text(String(localized: "onboarding.label.planning_to_go", defaultValue: "PLANNING TO GO"))
                                 .font(.caption2.monospaced().weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Menu {
@@ -1755,11 +1797,11 @@ struct StudentOnboardingView: View {
 
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("UNIVERSITY")
+                            Text(String(localized: "onboarding.label.university", defaultValue: "UNIVERSITY"))
                                 .font(.caption2.monospaced().weight(.semibold))
                                 .foregroundStyle(.secondary)
                             if draftUndecided {
-                                Text("Undecided · Exploring \(draftCountry)")
+                                Text(String(localized: "onboarding.undecided_exploring", defaultValue: "Undecided · Exploring \(draftCountry)"))
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -1792,7 +1834,7 @@ struct StudentOnboardingView: View {
                                 }
                             }
                         } label: {
-                            Text(draftUndecided ? "Pick Uni" : "Undecided")
+                            Text(draftUndecided ? String(localized: "onboarding.action.pick_uni", defaultValue: "Pick Uni") : String(localized: "onboarding.action.undecided", defaultValue: "Undecided"))
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
@@ -1809,7 +1851,7 @@ struct StudentOnboardingView: View {
 
                 // Stage Horizontal Pills
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("CURRENT STAGE")
+                    Text(String(localized: "onboarding.label.current_stage", defaultValue: "CURRENT STAGE"))
                         .font(.caption2.monospaced().weight(.semibold))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
@@ -1874,7 +1916,7 @@ struct StudentOnboardingView: View {
                         if isSaving {
                             ProgressView().tint(.white)
                         } else {
-                            Text(isEditingProfile ? "Save Profile" : "Continue")
+                            Text(isEditingProfile ? String(localized: "onboarding.action.save_profile", defaultValue: "Save Profile") : String(localized: "common.continue", defaultValue: "Continue"))
                                 .font(.headline)
                             Image(systemName: "arrow.right")
                                 .font(.subheadline.weight(.bold))
@@ -1892,7 +1934,7 @@ struct StudentOnboardingView: View {
                 .padding(.top, 4)
 
                 if isEditingProfile {
-                    Button("Sign Out", role: .destructive) {
+                    Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
                         dismiss()
                         store.signOut()
                     }
