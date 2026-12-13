@@ -91,7 +91,6 @@ struct RemoteKitTask: Codable, Identifiable {
     let subtitle: String?
     let mentor_note: String?
     var is_done: Bool
-    var decision: String
 }
 
 struct RemoteGroupMembership: Codable, Identifiable {

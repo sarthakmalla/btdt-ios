@@ -65,13 +65,12 @@ struct KitTask: Identifiable, Codable {
     var updatedByMentor: String
     var mentorNote: String
     var isDone: Bool = false
-    var decision: String = "pending" // "pending", "accepted", "declined"
     var recipientEmail: String = ""
     var mentorId: String? = nil
     var isCustom: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case id, phase, title, subtitle, updatedByMentor, mentorNote, isDone, decision, recipientEmail, mentorId, isCustom
+        case id, phase, title, subtitle, updatedByMentor, mentorNote, isDone, recipientEmail, mentorId, isCustom
     }
 
     init(
@@ -82,7 +81,6 @@ struct KitTask: Identifiable, Codable {
         updatedByMentor: String,
         mentorNote: String,
         isDone: Bool = false,
-        decision: String = "pending",
         recipientEmail: String = "",
         mentorId: String? = nil,
         isCustom: Bool = false
@@ -94,7 +92,6 @@ struct KitTask: Identifiable, Codable {
         self.updatedByMentor = updatedByMentor
         self.mentorNote = mentorNote
         self.isDone = isDone
-        self.decision = decision
         self.recipientEmail = recipientEmail
         self.mentorId = mentorId
         self.isCustom = isCustom
@@ -109,7 +106,6 @@ struct KitTask: Identifiable, Codable {
         updatedByMentor = try c.decode(String.self, forKey: .updatedByMentor)
         mentorNote = try c.decode(String.self, forKey: .mentorNote)
         isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
-        decision = try c.decodeIfPresent(String.self, forKey: .decision) ?? "pending"
         recipientEmail = try c.decodeIfPresent(String.self, forKey: .recipientEmail) ?? ""
         mentorId = try c.decodeIfPresent(String.self, forKey: .mentorId)
         isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
@@ -323,11 +319,11 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_student_bio") var studentBio = ""
     @AppStorage("btdt_student_onboarded") var studentOnboarded = false
     @Published var studentPhotoData: Data? = nil
-    /// One-shot request to push a specific ChatThreadView; consumed (cleared) by ActiveThreadPush.
-    @Published var activeThreadId: UUID? = nil
     @AppStorage("btdt_student_tab") var selectedTab = 0
     @AppStorage("btdt_mentor_tab") var mentorTab = 0
     @Published var isInChatThread = false
+    /// One-shot request to push a specific ChatThreadView; consumed (cleared) by ActiveThreadPush.
+    @Published var activeThreadId: UUID? = nil
 
     @Published var mentorRequests: [MentorRequest] = []
     @AppStorage("btdt_accept_async") var acceptAsync = true
@@ -444,8 +440,10 @@ final class BTDTStore: ObservableObject {
         return "\(fmt.string(from: mentorStartTime))–\(fmt.string(from: mentorEndTime)) (\(fmt.timeZone.abbreviation() ?? tzId))"
     }
 
-    private static let hhmmFormatter: DateFormatter = {
+    static func formatHHMM(_ date: Date, in tz: TimeZone = .current) -> String {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
         f.dateFormat = "HH:mm"
         return f.string(from: date)
     }
@@ -706,7 +704,7 @@ final class BTDTStore: ObservableObject {
         self.targetUniversity = uniPayload
         self.studentStage = nextStage
         self.studentBio = nextBio
-        let customized = kitTasks.filter { $0.isDone || $0.isCustom || $0.updatedByMentor != "Not updated by mentor yet" }
+        let customized = kitTasks.filter { $0.isDone || $0.isCustom || $0.mentorId != nil }
         self.kitTasks = Self.mergeKitTasks(existing: customized, origin: nextHome, destination: nextCountry, userId: SupabaseService.shared.currentUserId ?? "local")
         self.studentOnboarded = true
     }
@@ -891,9 +889,9 @@ final class BTDTStore: ObservableObject {
                     acceptCalls: m.accept_calls ?? true,
                     acceptPickup: m.accept_pickup ?? true,
                     availableDaysLabel: days.isEmpty ? nil : days,
-                    availableTz: m.available_tz,
                     availableStart: m.available_start,
                     availableEnd: m.available_end,
+                    availableTz: m.available_tz,
                     calendarConnected: m.calendar_connected ?? true
                 )
             }
@@ -902,17 +900,16 @@ final class BTDTStore: ObservableObject {
         let fetchedTasks = try? await SupabaseService.shared.fetchKitTasks()
         guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         let defaultTitles = Set(Self.defaultKitTasks(from: self.homeCountry, to: self.targetCountry, userId: uid ?? "local").map { $0.title.lowercased() })
+        let anyDefaultIds = Self.allDefaultKitTaskIds(userId: uid ?? "local")
         let mappedRemote = (fetchedTasks ?? []).map { t -> KitTask in
             let isCustomTask = !defaultTitles.contains(t.title.lowercased()) && !anyDefaultIds.contains(UUID(uuidString: t.id) ?? UUID())
             let originLabel: String
             if t.mentor_id?.isEmpty == false {
-                originLabel = "Mentor task"
-            } else if t.mentor_note?.isEmpty == false {
-                originLabel = "Updated by mentor"
+                originLabel = "Added by mentor"
             } else if isCustomTask {
                 originLabel = "Added by you"
             } else {
-                originLabel = "Not updated by mentor yet"
+                originLabel = "Default checklist item"
             }
             return KitTask(
                 id: UUID(uuidString: t.id) ?? Self.deterministicUUID(seed: "kit:\(t.id)"),
@@ -922,7 +919,6 @@ final class BTDTStore: ObservableObject {
                 updatedByMentor: originLabel,
                 mentorNote: t.mentor_note ?? "",
                 isDone: t.is_done,
-                decision: t.decision,
                 mentorId: t.mentor_id,
                 isCustom: isCustomTask
             )
@@ -933,7 +929,7 @@ final class BTDTStore: ObservableObject {
             saveCustomKitTasks(self.kitTasks, for: uid)
         } else if !self.homeCountry.isEmpty {
             let localCustom = Self.loadCustomKitTasks(for: uid)
-            self.kitTasks = Self.mergeKitTasks(existing: mappedRemote + localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
+            self.kitTasks = Self.mergeKitTasks(existing: localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
         }
         let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
         let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
@@ -1069,8 +1065,6 @@ final class BTDTStore: ObservableObject {
                 updatedByMentor: "Assigned to \(sName)",
                 mentorNote: t.mentor_note ?? "",
                 isDone: t.is_done,
-        let anyDefaultIds = Self.allDefaultKitTaskIds(userId: uid ?? "local")
-                decision: t.decision,
                 recipientEmail: sName,
                 mentorId: t.mentor_id,
                 isCustom: true
@@ -1211,7 +1205,7 @@ final class BTDTStore: ObservableObject {
             title: title,
             subtitle: "Custom checklist item",
             updatedByMentor: "Added by you · Just now",
-            mentorNote: "Shared with your matched mentor for review.",
+            mentorNote: "Custom item added by you.",
             isCustom: true
         )
         try await SupabaseService.shared.createKitTask(
@@ -1235,7 +1229,6 @@ final class BTDTStore: ObservableObject {
             updatedByMentor: "Added by \(userName.isEmpty ? "Mentor" : userName) · Just now",
             mentorNote: note,
             isDone: false,
-            decision: "pending",
             recipientEmail: recipientEmail,
             mentorId: uid,
             isCustom: true
@@ -1355,13 +1348,13 @@ final class BTDTStore: ObservableObject {
         }
 
         return [
-            KitTask(id: stable("docs"), phase: .preArrival, title: "Documents to Bring from \(origin)", subtitle: "Passport, offer letter, apostilled transcripts & visa docs", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will confirm exact originals & copies needed for \(destination).", isDone: false),
-            KitTask(id: stable("essentials"), phase: .essentials, title: "Essentials & Packing Shopping List", subtitle: "Universal adapter, weather-ready coat, basic meds, unlocked phone", updatedByMentor: "Not updated by mentor yet", mentorNote: "Tailored to \(destination) weather & your budget after your mentor talk.", isDone: false),
-            KitTask(id: stable("sim"), phase: .dayOne, title: "eSIM & Local SIM Network", subtitle: "Best local carrier & student data plan in \(destination)", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will recommend the best SIM & plan for \(destination) after your talk.", isDone: false),
-            KitTask(id: stable("transit"), phase: .dayOne, title: "Airport to Campus Transit", subtitle: "Best train/bus pass from airport to campus", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will share the cheapest transit pass for \(destination).", isDone: false),
-            KitTask(id: stable("insurance"), phase: .postArrival, title: insurance, subtitle: "Mandatory student coverage in \(destination)", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will guide you through \(destination) enrollment.", isDone: false),
-            KitTask(id: stable("registration"), phase: .postArrival, title: registration, subtitle: "Local address & student permit setup", updatedByMentor: "Not updated by mentor yet", mentorNote: "Required within your first 14 days in \(destination).", isDone: false),
-            KitTask(id: stable("bank"), phase: .postArrival, title: localBank, subtitle: "Opening your local student bank account", updatedByMentor: "Not updated by mentor yet", mentorNote: "Your mentor will share which bank has zero student fees in \(destination).", isDone: false)
+            KitTask(id: stable("docs"), phase: .preArrival, title: "Documents to Bring from \(origin)", subtitle: "Passport, offer letter, apostilled transcripts & visa docs", updatedByMentor: "Default checklist item", mentorNote: "Check exact originals & certified copies required for \(destination).", isDone: false),
+            KitTask(id: stable("essentials"), phase: .essentials, title: "Essentials & Packing Shopping List", subtitle: "Universal adapter, weather-ready coat, basic meds, unlocked phone", updatedByMentor: "Default checklist item", mentorNote: "Pack for \(destination) weather, power plugs, and first-week essentials.", isDone: false),
+            KitTask(id: stable("sim"), phase: .dayOne, title: "eSIM & Local SIM Network", subtitle: "Best local carrier & student data plan in \(destination)", updatedByMentor: "Default checklist item", mentorNote: "Compare local student SIM & eSIM data plans for \(destination).", isDone: false),
+            KitTask(id: stable("transit"), phase: .dayOne, title: "Airport to Campus Transit", subtitle: "Best train/bus pass from airport to campus", updatedByMentor: "Default checklist item", mentorNote: "Look up airport-to-campus routes & student transit passes in \(destination).", isDone: false),
+            KitTask(id: stable("insurance"), phase: .postArrival, title: insurance, subtitle: "Mandatory student coverage in \(destination)", updatedByMentor: "Default checklist item", mentorNote: "Review mandatory student health insurance enrollment for \(destination).", isDone: false),
+            KitTask(id: stable("registration"), phase: .postArrival, title: registration, subtitle: "Local address & student permit setup", updatedByMentor: "Default checklist item", mentorNote: "Required within your first 14 days in \(destination).", isDone: false),
+            KitTask(id: stable("bank"), phase: .postArrival, title: localBank, subtitle: "Opening your local student bank account", updatedByMentor: "Default checklist item", mentorNote: "Compare low- or zero-fee student bank accounts in \(destination).", isDone: false)
         ]
     }
 }
