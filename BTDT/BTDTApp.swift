@@ -7,12 +7,32 @@ struct BTDTApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
     @State private var splashMinElapsed = false
+    @State private var showEmailVerifiedBanner = false
+    @State private var bannerDismissTask: Task<Void, Never>? = nil
 
     private func dismissSplashIfReady() {
         guard showSplash, splashMinElapsed else { return }
         if !store.isSignedIn || store.isProfileLoaded {
             withAnimation(.easeOut(duration: 0.4)) {
                 showSplash = false
+            }
+        }
+    }
+
+    private func finishEmailVerification(with profile: RemoteProfile) {
+        store.applyRemoteProfile(profile)
+        let displayName = profile.full_name.isEmpty ? (store.userName.isEmpty ? "Student" : store.userName) : profile.full_name
+        let displayEmail = profile.email.isEmpty ? store.userEmail : profile.email
+        store.completeAuth(name: displayName, email: displayEmail, admin: profile.role == "admin")
+        bannerDismissTask?.cancel()
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            showEmailVerifiedBanner = true
+        }
+        bannerDismissTask = Task {
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) {
+                showEmailVerifiedBanner = false
             }
         }
     }
@@ -62,6 +82,34 @@ struct BTDTApp: App {
                     }
                     .transition(.opacity)
                 }
+
+                if showEmailVerifiedBanner {
+                    VStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Email verified")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.cardSurface)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.9))
+                        .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
+                        .padding(.top, 12)
+                        .onTapGesture {
+                            bannerDismissTask?.cancel()
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                showEmailVerifiedBanner = false
+                            }
+                        }
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(20)
+                }
             }
             .preferredColorScheme(.light)
             .tint(Color.crimzon)
@@ -91,6 +139,14 @@ struct BTDTApp: App {
                 if SupabaseService.isPasswordRecoveryURL(url) {
                     showSplash = false
                     Task { await supabase.handlePasswordRecoveryURL(url) }
+                } else if SupabaseService.isAuthCallbackURL(url) {
+                    showSplash = false
+                    Task {
+                        let outcome = await supabase.handleAuthCallbackURL(url)
+                        if case .verified(let profile) = outcome {
+                            finishEmailVerification(with: profile)
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $supabase.showPasswordResetSheet, onDismiss: {
@@ -98,6 +154,37 @@ struct BTDTApp: App {
             }) {
                 PasswordResetSheet()
                     .environmentObject(store)
+            }
+            .sheet(isPresented: $supabase.showEmailConfirmationErrorSheet, onDismiss: {
+                supabase.dismissEmailConfirmationError()
+            }) {
+                EmailConfirmationErrorSheet()
+                    .environmentObject(store)
+            }
+            .alert(
+                "Switch Account?",
+                isPresented: Binding(
+                    get: { supabase.pendingEmailConfirmation != nil },
+                    set: { if !$0 { supabase.cancelPendingEmailConfirmation() } }
+                ),
+                presenting: supabase.pendingEmailConfirmation
+            ) { pending in
+                Button("Sign Out & Verify", role: .destructive) {
+                    supabase.cancelPendingEmailConfirmation()
+                    store.signOut()
+                    Task {
+                        if let profile = await supabase.completePendingEmailConfirmation(pending) {
+                            finishEmailVerification(with: profile)
+                        }
+                    }
+                }
+                Button("Keep Current Account", role: .cancel) {
+                    supabase.cancelPendingEmailConfirmation()
+                }
+            } message: { pending in
+                let currentEmail = store.userEmail.isEmpty ? "another account" : store.userEmail
+                let incomingEmail = (pending.user.email?.isEmpty == false) ? pending.user.email! : "this new account"
+                Text("You're currently signed in as \(currentEmail). Sign out and continue as \(incomingEmail)?")
             }
         }
     }

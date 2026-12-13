@@ -955,6 +955,110 @@ struct PasswordResetSheet: View {
     }
 }
 
+struct EmailConfirmationErrorSheet: View {
+    @EnvironmentObject var store: BTDTStore
+    @ObservedObject private var supabase = SupabaseService.shared
+    @State private var resendEmail = ""
+    @State private var resendStatus: String? = nil
+    @State private var isResending = false
+
+    private func isValidEmail(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let at = trimmed.firstIndex(of: "@") else { return false }
+        let afterAt = trimmed[trimmed.index(after: at)...]
+        return !trimmed.hasPrefix("@") && afterAt.contains(".") && !trimmed.contains(" ")
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("Confirmation Link Expired or Invalid")
+                            .font(.title3.bold())
+                    }
+
+                    Text(supabase.emailConfirmationError ?? "This confirmation link has expired or was already used. Enter your email to receive a new link.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    TextField("Account email address", text: $resendEmail)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(14)
+                        .background(Color.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+
+                    if let resendStatus {
+                        Text(resendStatus)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(resendStatus.contains("sent") ? .green : .red)
+                    }
+
+                    Button {
+                        let target = resendEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard isValidEmail(target) else {
+                            resendStatus = "Enter a valid email address."
+                            return
+                        }
+                        guard !isResending else { return }
+                        isResending = true
+                        resendStatus = nil
+                        Task {
+                            defer { isResending = false }
+                            do {
+                                try await supabase.resendConfirmationEmail(email: target)
+                                resendStatus = "New confirmation email sent to \(target)."
+                            } catch {
+                                resendStatus = error.localizedDescription
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isResending {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text("Resend Confirmation Email")
+                                    .font(.headline)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.crimzon.opacity(isResending ? 0.6 : 1.0))
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isResending)
+                }
+                .padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(AltiqBackground())
+            .navigationTitle("Verify Email")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") { supabase.dismissEmailConfirmationError() }
+                        .foregroundStyle(Color.crimzon)
+                }
+                .hideGlassBackground()
+            }
+            .onAppear {
+                if resendEmail.isEmpty, !store.userEmail.isEmpty {
+                    resendEmail = store.userEmail
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
+    }
+}
+
 struct RoleGateView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var isSavingRole = false
