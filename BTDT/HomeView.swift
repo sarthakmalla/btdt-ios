@@ -7,38 +7,60 @@ struct HomeView: View {
         store.universityUndecided ? store.targetCountry : store.targetUniversity
     }
 
+    private var localizedStage: String {
+        switch store.studentStage {
+        case "Offer Letter Received":
+            return String(localized: "onboarding.stage.offer_letter_full", defaultValue: "Offer Letter Received")
+        case "Applying":
+            return String(localized: "onboarding.stage.applying", defaultValue: "Applying")
+        case "Just Exploring":
+            return String(localized: "onboarding.stage.exploring_full", defaultValue: "Just Exploring")
+        default:
+            return store.studentStage
+        }
+    }
+
     private var nextMilestoneTitle: String {
         switch store.studentStage {
-        case "Offer Letter Received": return "Lock in housing, health cover & visa slot"
+        case "Offer Letter Received":
+            return String(localized: "home.milestone.offer_title", defaultValue: "Lock in housing, health cover & visa slot")
         case "Applying":
             return store.targetCountry == "Germany"
-                ? "Finalize VPD, Uni-Assist & statement of purpose"
-                : "Finalize transcripts, test scores & statement of purpose"
-        default: return "Shortlist 3 target universities & compare living costs"
+                ? String(localized: "home.milestone.applying_de_title", defaultValue: "Finalize VPD, Uni-Assist & statement of purpose")
+                : String(localized: "home.milestone.applying_title", defaultValue: "Finalize transcripts, test scores & statement of purpose")
+        default:
+            return String(localized: "home.milestone.exploring_title", defaultValue: "Shortlist 3 target universities & compare living costs")
         }
     }
 
     private var nextMilestoneSubtitle: String {
         switch store.studentStage {
-        case "Offer Letter Received": return "Talk to a senior on campus before paying any deposit."
-        case "Applying": return "Get your documents reviewed by someone admitted to your course."
-        default: return "Ask mentors about part-time jobs, language & campus life."
+        case "Offer Letter Received":
+            return String(localized: "home.milestone.offer_subtitle", defaultValue: "Talk to a senior on campus before paying any deposit.")
+        case "Applying":
+            return String(localized: "home.milestone.applying_subtitle", defaultValue: "Get your documents reviewed by someone admitted to your course.")
+        default:
+            return String(localized: "home.milestone.exploring_subtitle", defaultValue: "Ask mentors about part-time jobs, language & campus life.")
         }
+    }
+
+    private func weeksPrior(_ weeks: Int) -> String {
+        String(localized: "home.fact.weeks_prior", defaultValue: "\(weeks)w prior")
     }
 
     private var quickFacts: (living: String, intake: String, housing: String, currencyIcon: String) {
         switch store.targetCountry {
-        case "United States": return ("$1,600/mo", "Aug / Jan", "12w prior", "dollarsign.circle.fill")
-        case "United Kingdom": return ("£1,200/mo", "Sep / Jan", "10w prior", "sterlingsign.circle.fill")
-        case "Canada": return ("C$1,500/mo", "Sep / Jan", "10w prior", "dollarsign.circle.fill")
-        case "Australia": return ("A$1,700/mo", "Feb / Jul", "8w prior", "dollarsign.circle.fill")
-        case "Poland": return ("2,800 PLN/mo", "Oct / Feb", "6w prior", "banknote.fill")
-        case "Switzerland": return ("CHF 1,850/mo", "Sep / Feb", "10w prior", "francsign.circle.fill")
-        case "Netherlands": return ("€1,150/mo", "Sep / Feb", "12w prior", "eurosign.circle.fill")
-        case "Italy": return ("€850/mo", "Sep / Feb", "8w prior", "eurosign.circle.fill")
-        case "Ireland": return ("€1,350/mo", "Sep / Jan", "10w prior", "eurosign.circle.fill")
-        case "Belgium": return ("€1,000/mo", "Sep / Feb", "8w prior", "eurosign.circle.fill")
-        default: return ("€950/mo", "Oct / Apr", "8w prior", "eurosign.circle.fill")
+        case "United States": return ("$1,600/mo", "Aug / Jan", weeksPrior(12), "dollarsign.circle.fill")
+        case "United Kingdom": return ("£1,200/mo", "Sep / Jan", weeksPrior(10), "sterlingsign.circle.fill")
+        case "Canada": return ("C$1,500/mo", "Sep / Jan", weeksPrior(10), "dollarsign.circle.fill")
+        case "Australia": return ("A$1,700/mo", "Feb / Jul", weeksPrior(8), "dollarsign.circle.fill")
+        case "Poland": return ("2,800 PLN/mo", "Oct / Feb", weeksPrior(6), "banknote.fill")
+        case "Switzerland": return ("CHF 1,850/mo", "Sep / Feb", weeksPrior(10), "francsign.circle.fill")
+        case "Netherlands": return ("€1,150/mo", "Sep / Feb", weeksPrior(12), "eurosign.circle.fill")
+        case "Italy": return ("€850/mo", "Sep / Feb", weeksPrior(8), "eurosign.circle.fill")
+        case "Ireland": return ("€1,350/mo", "Sep / Jan", weeksPrior(10), "eurosign.circle.fill")
+        case "Belgium": return ("€1,000/mo", "Sep / Feb", weeksPrior(8), "eurosign.circle.fill")
+        default: return ("€950/mo", "Oct / Apr", weeksPrior(8), "eurosign.circle.fill")
         }
     }
 
@@ -48,7 +70,7 @@ struct HomeView: View {
                     // Route & Move Hero Card (inspired by reference)
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Text(store.studentStage.uppercased())
+                            Text(localizedStage.uppercased())
                                 .font(.caption2.monospaced().weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -58,7 +80,8 @@ struct HomeView: View {
                             Spacer()
                             HStack(spacing: 4) {
                                 Circle().fill(Color.green).frame(width: 6, height: 6)
-                                Text("\(store.peers.filter(\.isOnline).count) Mentors Online")
+                                let onlineCount = store.peers.filter(\.isOnline).count
+                                Text(String(localized: "home.mentors_online", defaultValue: "\(onlineCount) Mentors Online"))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.green)
                             }
@@ -66,7 +89,7 @@ struct HomeView: View {
 
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("FROM")
+                                Text(String(localized: "onboarding.label.from", defaultValue: "FROM"))
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                                 Text(store.homeCountry)
@@ -79,10 +102,10 @@ struct HomeView: View {
                                 .foregroundStyle(Color.crimzon)
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text("DESTINATION")
+                                Text(String(localized: "home.label.destination", defaultValue: "DESTINATION"))
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
-                                Text(store.universityUndecided ? "Undecided" : store.targetUniversity)
+                                Text(store.universityUndecided ? String(localized: "onboarding.action.undecided", defaultValue: "Undecided") : store.targetUniversity)
                                     .font(.subheadline.bold())
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
@@ -106,7 +129,7 @@ struct HomeView: View {
 
                         HStack(spacing: 10) {
                             Button { store.selectedTab = 2 } label: {
-                                Label("Ask a Senior", systemImage: "bubble.left.and.bubble.right.fill")
+                                Label(String(localized: "home.action.ask_senior", defaultValue: "Ask a Senior"), systemImage: "bubble.left.and.bubble.right.fill")
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
@@ -117,7 +140,8 @@ struct HomeView: View {
                             .buttonStyle(.plain)
 
                             Button { store.selectedTab = 4 } label: {
-                                Label("My Sessions (\(store.sessions.count))", systemImage: "calendar")
+                                let sessionCount = store.sessions.count
+                                Label(String(localized: "home.action.my_sessions", defaultValue: "My Sessions (\(sessionCount))"), systemImage: "calendar")
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
@@ -143,11 +167,11 @@ struct HomeView: View {
                     // 1. Stage-Aware Next Milestone
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("NEXT MILESTONE")
+                            Text(String(localized: "home.milestone.badge", defaultValue: "NEXT MILESTONE"))
                                 .font(.caption2.monospaced().weight(.bold))
                                 .foregroundStyle(Color.crimzon)
                             Spacer()
-                            Text(store.studentStage)
+                            Text(localizedStage)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -159,7 +183,7 @@ struct HomeView: View {
                         Button {
                             store.selectedTab = 1
                         } label: {
-                            Text("Browse Verified Mentors →")
+                            Text(String(localized: "home.action.browse_mentors", defaultValue: "Browse Verified Mentors →"))
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -178,15 +202,15 @@ struct HomeView: View {
                     // 2. Recent Mentor Activity
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("Recent Mentor Activity")
+                            Text(String(localized: "home.recent_activity.title", defaultValue: "Recent Mentor Activity"))
                                 .font(.headline)
                             Spacer()
-                            Button("Open Chat") { store.selectedTab = 2 }
+                            Button(String(localized: "home.recent_activity.open_chat", defaultValue: "Open Chat")) { store.selectedTab = 2 }
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
                         }
                         if store.threads.isEmpty {
-                            Text("No active conversations yet. Message a mentor in the Mentors tab.")
+                            Text(String(localized: "home.recent_activity.empty", defaultValue: "No active conversations yet. Message a mentor in the Mentors tab."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,12 +249,12 @@ struct HomeView: View {
 
                     // 3. Campus Quick Facts
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("\(store.targetCountry) Quick Facts")
+                        Text(String(localized: "home.quick_facts.title", defaultValue: "\(store.targetCountry) Quick Facts"))
                             .font(.headline)
                         HStack(spacing: 10) {
-                            QuickFactCard(label: "LIVING", value: quickFacts.living, icon: quickFacts.currencyIcon)
-                            QuickFactCard(label: "INTAKE", value: quickFacts.intake, icon: "calendar")
-                            QuickFactCard(label: "HOUSING", value: quickFacts.housing, icon: "house.fill")
+                            QuickFactCard(label: String(localized: "home.fact.living", defaultValue: "LIVING"), value: quickFacts.living, icon: quickFacts.currencyIcon)
+                            QuickFactCard(label: String(localized: "home.fact.intake", defaultValue: "INTAKE"), value: quickFacts.intake, icon: "calendar")
+                            QuickFactCard(label: String(localized: "home.fact.housing", defaultValue: "HOUSING"), value: quickFacts.housing, icon: "house.fill")
                         }
                     }
 
@@ -240,9 +264,9 @@ struct HomeView: View {
                             .font(.title2)
                             .foregroundStyle(Color.crimzon)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Protected Safe-Chat")
+                            Text(String(localized: "home.safe_chat.title", defaultValue: "Protected Safe-Chat"))
                                 .font(.subheadline.weight(.semibold))
-                            Text("Phone numbers, emails, and off-platform links are automatically blocked.")
+                            Text(String(localized: "home.safe_chat.subtitle", defaultValue: "Phone numbers, emails, and off-platform links are automatically blocked."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

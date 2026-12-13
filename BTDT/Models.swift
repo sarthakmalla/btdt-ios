@@ -49,10 +49,10 @@ struct ChatThread: Identifiable, Hashable {
     var isMentorThread: Bool = false
 
     var lastPreviewText: String {
-        guard let last = messages.last else { return "No messages yet" }
+        guard let last = messages.last else { return String(localized: "chat.preview.no_messages", defaultValue: "No messages yet") }
         if !last.text.isEmpty { return last.text }
         if let pdf = last.pdfName { return "📄 \(pdf)" }
-        if last.imageData != nil || last.imageUrl != nil { return "📷 Photo" }
+        if last.imageData != nil || last.imageUrl != nil { return String(localized: "chat.preview.photo", defaultValue: "📷 Photo") }
         return ""
     }
 }
@@ -117,6 +117,19 @@ enum KitPhase: String, CaseIterable, Codable {
     case essentials = "2. Essentials & Packing"
     case dayOne = "3. Post-Landing Setup"
     case postArrival = "4. Post-Arrival Essentials"
+
+    var localizedTitle: String {
+        switch self {
+        case .preArrival:
+            return String(localized: "kit.phase.pre_arrival", defaultValue: "1. Pre-Arrival & Applying")
+        case .essentials:
+            return String(localized: "kit.phase.essentials", defaultValue: "2. Essentials & Packing")
+        case .dayOne:
+            return String(localized: "kit.phase.day_one", defaultValue: "3. Post-Landing Setup")
+        case .postArrival:
+            return String(localized: "kit.phase.post_arrival", defaultValue: "4. Post-Arrival Essentials")
+        }
+    }
 }
 
 struct UniversityOption: Identifiable, Hashable {
@@ -412,13 +425,13 @@ final class BTDTStore: ObservableObject {
     }
 
     var lastSeenLabel: String? {
-        if isMentorOnline { return "Online now" }
+        if isMentorOnline { return String(localized: "presence.online_now", defaultValue: "Online now") }
         guard let lastOnlineDate else { return nil }
         let mins = max(1, Int(Date().timeIntervalSince(lastOnlineDate) / 60))
-        if mins < 60 { return "Last online \(mins)m ago" }
+        if mins < 60 { return String(localized: "presence.last_online_minutes", defaultValue: "Last online \(mins)m ago") }
         let hours = mins / 60
-        if hours < 24 { return "Last online \(hours)h ago" }
-        return "Last online \(hours / 24)d ago"
+        if hours < 24 { return String(localized: "presence.last_online_hours", defaultValue: "Last online \(hours)h ago") }
+        return String(localized: "presence.last_online_days", defaultValue: "Last online \(hours / 24)d ago")
     }
 
     func formattedAvailabilityForMentee(homeCountry: String) -> String {
@@ -511,9 +524,11 @@ final class BTDTStore: ObservableObject {
         let mentorDaysText = mentorDays.joined(separator: ", ")
 
         guard let mentorTzId, !mentorTzId.isEmpty, let mentorTz = TimeZone(identifier: mentorTzId) else {
-            let prefix = mentorDaysText.isEmpty ? "Available" : "Available \(mentorDaysText) ·"
+            let line = mentorDaysText.isEmpty
+                ? String(localized: "availability.available_no_tz", defaultValue: "Available \(start)–\(end) (time zone not set)")
+                : String(localized: "availability.available_days_no_tz", defaultValue: "Available \(mentorDaysText) · \(start)–\(end) (time zone not set)")
             return ConvertedAvailabilitySummary(
-                studentLine: "\(prefix) \(start)–\(end) (time zone not set)",
+                studentLine: line,
                 mentorLine: nil
             )
         }
@@ -543,16 +558,21 @@ final class BTDTStore: ObservableObject {
         let sStartStr = formatHHMM(sStart, in: studentTz)
         let sEndStr = formatHHMM(sEnd, in: studentTz)
         let crossesMidnight = !studentCal.isDate(sStart, inSameDayAs: sEnd)
-        let sWindow = crossesMidnight ? "\(sStartStr)–\(sEndStr) (+1d)" : "\(sStartStr)–\(sEndStr)"
+        let nextDaySuffix = String(localized: "availability.next_day_suffix", defaultValue: "(+1d)")
+        let sWindow = crossesMidnight ? "\(sStartStr)–\(sEndStr) \(nextDaySuffix)" : "\(sStartStr)–\(sEndStr)"
         let sAbbr = studentTz.abbreviation(for: sStart) ?? studentTz.identifier
         let mAbbr = mentorTz.abbreviation(for: sStart) ?? mentorTz.identifier
 
         let studentDaysText = orderedWeekdays(studentDaysSet).joined(separator: ", ")
-        let sPrefix = studentDaysText.isEmpty ? "Your time:" : "Your time: \(studentDaysText) ·"
-        let mPrefix = mentorDaysText.isEmpty ? "Mentor's time:" : "Mentor's time: \(mentorDaysText) ·"
+        let studentLine = studentDaysText.isEmpty
+            ? String(localized: "availability.your_time", defaultValue: "Your time: \(sWindow) \(sAbbr)")
+            : String(localized: "availability.your_time_days", defaultValue: "Your time: \(studentDaysText) · \(sWindow) \(sAbbr)")
+        let mentorLine = mentorDaysText.isEmpty
+            ? String(localized: "availability.mentor_time", defaultValue: "Mentor's time: \(start)–\(end) \(mAbbr)")
+            : String(localized: "availability.mentor_time_days", defaultValue: "Mentor's time: \(mentorDaysText) · \(start)–\(end) \(mAbbr)")
         return ConvertedAvailabilitySummary(
-            studentLine: "\(sPrefix) \(sWindow) \(sAbbr)",
-            mentorLine: "\(mPrefix) \(start)–\(end) \(mAbbr)"
+            studentLine: studentLine,
+            mentorLine: mentorLine
         )
     }
 
@@ -588,7 +608,7 @@ final class BTDTStore: ObservableObject {
     }
 
     static func formatTierWithPrice(tier: String, priceEur: Int) -> String {
-        priceEur > 0 ? "\(tier) (€\(priceEur))" : "\(tier) · Free (Beta)"
+        priceEur > 0 ? "\(tier) (€\(priceEur))" : String(localized: "booking.tier_free_beta", defaultValue: "\(tier) · Free (Beta)")
     }
 
     static func upcomingSlotOptions(
@@ -734,11 +754,11 @@ final class BTDTStore: ObservableObject {
     }
 
     static func formatMessageTimestamp(_ iso: String?) -> String {
-        guard let iso, !iso.isEmpty else { return "Now" }
+        guard let iso, !iso.isEmpty else { return String(localized: "time.now", defaultValue: "Now") }
         if let d = parseISO8601(iso) {
             return displayTimeFormatter.string(from: d)
         }
-        return "Live"
+        return String(localized: "time.live", defaultValue: "Live")
     }
 
     static func deterministicUUID(seed: String) -> UUID {

@@ -23,7 +23,7 @@ struct MentorHeaderBar: View {
                     Text("BTDT")
                         .font(.title3.bold())
                         .foregroundStyle(.primary)
-                    Text("MENTOR")
+                    Text(String(localized: "role_gate.mentor_badge", defaultValue: "MENTOR"))
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.crimzon)
                 }
@@ -55,7 +55,7 @@ struct MentorHeaderBar: View {
                             store.isMentorOnline = previous
                             store.lastOnlineDate = prevLastOnline
                         }
-                        statusToggleError = "Could not update online status: \(error.localizedDescription)"
+                        statusToggleError = String(localized: "mentor.error.status_update", defaultValue: "Could not update online status: \(error.localizedDescription)")
                     }
                 }
             } label: {
@@ -63,7 +63,7 @@ struct MentorHeaderBar: View {
                     Circle()
                         .fill(store.isMentorOnline ? Color.green : Color.red)
                         .frame(width: 7, height: 7)
-                    Text(store.isMentorOnline ? "Online" : "Offline")
+                    Text(store.isMentorOnline ? String(localized: "mentor.status.online", defaultValue: "Online") : String(localized: "mentor.status.offline", defaultValue: "Offline"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(store.isMentorOnline ? .green : .red)
                 }
@@ -87,7 +87,7 @@ struct MentorHeaderBar: View {
             .buttonStyle(.plain)
 
             if store.mentorTab == 3 {
-                Button("Sign Out", role: .destructive) { store.signOut() }
+                Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) { store.signOut() }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.red)
                     .buttonStyle(.plain)
@@ -99,9 +99,9 @@ struct MentorHeaderBar: View {
         .sheet(isPresented: $showNotifications) {
             NavigationStack {
                 List {
-                    Section("Notifications") {
+                    Section(String(localized: "mentor.notifications.title", defaultValue: "Notifications")) {
                         if store.mentorRequests.isEmpty {
-                            Text("No notifications yet.")
+                            Text(String(localized: "mentor.notifications.empty", defaultValue: "No notifications yet."))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -130,11 +130,11 @@ struct MentorHeaderBar: View {
                 }
                 .scrollContentBackground(.hidden)
                 .background(AltiqBackground())
-                .navigationTitle("Notifications")
+                .navigationTitle(String(localized: "mentor.notifications.title", defaultValue: "Notifications"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { showNotifications = false }
+                        Button(String(localized: "common.done", defaultValue: "Done")) { showNotifications = false }
                             .foregroundStyle(Color.crimzon)
                     }
                     .hideGlassBackground()
@@ -143,8 +143,8 @@ struct MentorHeaderBar: View {
             .presentationDetents([.medium])
             .preferredColorScheme(.light)
         }
-        .alert("Status Update Failed", isPresented: Binding(get: { statusToggleError != nil }, set: { if !$0 { statusToggleError = nil } })) {
-            Button("OK", role: .cancel) { statusToggleError = nil }
+        .alert(String(localized: "mentor.alert.status_failed", defaultValue: "Status Update Failed"), isPresented: Binding(get: { statusToggleError != nil }, set: { if !$0 { statusToggleError = nil } })) {
+            Button(String(localized: "common.ok", defaultValue: "OK"), role: .cancel) { statusToggleError = nil }
         } message: {
             Text(statusToggleError ?? "")
         }
@@ -167,21 +167,25 @@ struct MentorVerificationCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label(
-                    isAdminApproved ? "Verified Mentor" : (idUploaded ? "Student ID Under Admin Review" : "Verify via Student ID"),
+                    isAdminApproved
+                        ? String(localized: "mentor.verify_card.verified", defaultValue: "Verified Mentor")
+                        : (idUploaded
+                           ? String(localized: "mentor.verify_card.under_review", defaultValue: "Student ID Under Admin Review")
+                           : String(localized: "mentor.verify_card.verify_prompt", defaultValue: "Verify via Student ID")),
                     systemImage: isAdminApproved ? "checkmark.seal.fill" : (idUploaded ? "clock.badge.checkmark" : "shield.checkerboard")
                 )
                 .font(.headline)
                 .foregroundStyle(isAdminApproved ? .green : Color.crimzon)
                 Spacer()
                 if isAdminApproved {
-                    Text("ACTIVE")
+                    Text(String(localized: "mentor.verify_card.active_badge", defaultValue: "ACTIVE"))
                         .font(.caption2.bold())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(Color.green.opacity(0.2), in: Capsule())
                         .foregroundStyle(.green)
                 } else if idUploaded {
-                    Text("IN REVIEW")
+                    Text(String(localized: "mentor.verify_card.in_review_badge", defaultValue: "IN REVIEW"))
                         .font(.caption2.bold())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -191,14 +195,16 @@ struct MentorVerificationCard: View {
             }
 
             if !isAdminApproved {
-                Text("Upload your Student ID card for manual Admin review to unlock your Verified Mentor badge. Optionally save your university email below to assist review (email is not verified automatically).")
+                Text(String(localized: "mentor.verify_card.instructions", defaultValue: "Upload your Student ID card for manual Admin review to unlock your Verified Mentor badge. Optionally save your university email below to assist review (email is not verified automatically)."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 PhotosPicker(selection: $selectedIDItem, matching: .images) {
                     HStack {
                         Image(systemName: idUploaded ? "checkmark.circle.fill" : "doc.badge.plus")
-                        Text(idUploaded ? "Student ID Uploaded — Pending Admin Review" : "Upload Student ID Card for Admin Review")
+                        Text(idUploaded
+                             ? String(localized: "mentor.verify_card.id_uploaded_pending", defaultValue: "Student ID Uploaded — Pending Admin Review")
+                             : String(localized: "mentor.verify_card.upload_cta", defaultValue: "Upload Student ID Card for Admin Review"))
                     }
                     .font(.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -216,13 +222,13 @@ struct MentorVerificationCard: View {
                                     if let uploadedUrl = try await SupabaseService.shared.uploadStudentID(imageData: data) {
                                         store.studentIdUrl = uploadedUrl
                                         idUploaded = true
-                                        statusText = "Student ID uploaded for manual Admin review."
+                                        statusText = String(localized: "mentor.verify_card.status_uploaded", defaultValue: "Student ID uploaded for manual Admin review.")
                                     } else {
-                                        statusText = "Could not upload Student ID. Please try again."
+                                        statusText = String(localized: "mentor_verify.error.id_upload_failed", defaultValue: "Could not upload Student ID. Please try again.")
                                     }
                                 } else {
                                     idUploaded = true
-                                    statusText = "Student ID staged for manual Admin review."
+                                    statusText = String(localized: "mentor.verify_card.status_staged", defaultValue: "Student ID staged for manual Admin review.")
                                 }
                             }
                         } catch {
@@ -232,17 +238,17 @@ struct MentorVerificationCard: View {
                 }
 
                 HStack(spacing: 8) {
-                    TextField("University email (optional, for Admin review)", text: $eduEmail)
+                    TextField(String(localized: "mentor.verify_card.uni_email_placeholder", defaultValue: "University email (optional, for Admin review)"), text: $eduEmail)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
                         .padding(10)
                         .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
 
-                    Button(isSavingEmail ? "Saving..." : "Save Email") {
+                    Button(isSavingEmail ? String(localized: "common.saving", defaultValue: "Saving...") : String(localized: "mentor.verify_card.save_email", defaultValue: "Save Email")) {
                         let cleanEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard MentorVerifyView.isAcademicEmail(cleanEdu) else {
-                            statusText = "Unrecognized academic domain — upload your Student ID above for manual Admin review."
+                            statusText = String(localized: "mentor.verify_card.unrecognized_domain", defaultValue: "Unrecognized academic domain — upload your Student ID above for manual Admin review.")
                             return
                         }
                         guard !isSavingEmail else { return }
@@ -252,7 +258,7 @@ struct MentorVerificationCard: View {
                             do {
                                 try await SupabaseService.shared.saveAcademicEmailForReview(eduEmail: cleanEdu)
                                 store.mentorEduEmail = cleanEdu
-                                statusText = "University email saved for manual Admin review (not email-verified)."
+                                statusText = String(localized: "mentor.verify_card.email_saved", defaultValue: "University email saved for manual Admin review (not email-verified).")
                             } catch {
                                 statusText = error.localizedDescription
                             }
@@ -294,10 +300,10 @@ struct MentorView: View {
 
     private var tabs: [TopTabItem] {
         [
-            TopTabItem(id: 0, title: "Chat", icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
-            TopTabItem(id: 1, title: "Requests", icon: "tray.full.fill"),
-            TopTabItem(id: 2, title: "Earnings", icon: "eurosign.circle.fill"),
-            TopTabItem(id: 3, title: "Profile", icon: "person.crop.circle.fill")
+            TopTabItem(id: 0, title: String(localized: "tab.chat", defaultValue: "Chat"), icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
+            TopTabItem(id: 1, title: String(localized: "mentor.tab.requests", defaultValue: "Requests"), icon: "tray.full.fill"),
+            TopTabItem(id: 2, title: String(localized: "mentor.tab.earnings", defaultValue: "Earnings"), icon: "eurosign.circle.fill"),
+            TopTabItem(id: 3, title: String(localized: "mentor.tab.profile", defaultValue: "Profile"), icon: "person.crop.circle.fill")
         ]
     }
 
@@ -360,6 +366,27 @@ private struct MentorRequestsTab: View {
         }
     }
 
+    private func localizedFilterLabel(_ item: String) -> String {
+        switch item {
+        case "All": return String(localized: "common.filter.all", defaultValue: "All")
+        case "Pending": return String(localized: "booking.status.pending", defaultValue: "Pending")
+        case "Accepted": return String(localized: "booking.status.accepted", defaultValue: "Accepted")
+        case "Completed": return String(localized: "booking.status.completed", defaultValue: "Completed")
+        default: return item
+        }
+    }
+
+    private func localizedStatusLabel(_ status: String) -> String {
+        switch status.lowercased() {
+        case "pending": return String(localized: "booking.status.pending", defaultValue: "Pending")
+        case "accepted", "confirmed": return String(localized: "booking.status.accepted", defaultValue: "Accepted")
+        case "completed": return String(localized: "booking.status.completed", defaultValue: "Completed")
+        case "declined": return String(localized: "booking.status.declined", defaultValue: "Declined")
+        case "cancelled": return String(localized: "booking.status.cancelled", defaultValue: "Cancelled")
+        default: return status.capitalized
+        }
+    }
+
     private func iconForStatus(_ status: String) -> String {
         switch status {
         case "accepted", "completed": return "checkmark.circle.fill"
@@ -378,7 +405,7 @@ private struct MentorRequestsTab: View {
             return
         }
         guard let sId = req.studentId, let mId = SupabaseService.shared.currentUserId else {
-            requestError = "Could not open chat: student profile unavailable."
+            requestError = String(localized: "mentor.requests.error.student_unavailable", defaultValue: "Could not open chat: student profile unavailable.")
             return
         }
         requestError = nil
@@ -390,10 +417,10 @@ private struct MentorRequestsTab: View {
                     store.activeThreadId = t.id
                     store.mentorTab = 0
                 } else {
-                    requestError = "Could not open chat. Please try again."
+                    requestError = String(localized: "mentor.requests.error.open_chat_retry", defaultValue: "Could not open chat. Please try again.")
                 }
             } catch {
-                requestError = "Could not open chat: \(error.localizedDescription)"
+                requestError = String(localized: "mentor.requests.error.open_chat_detail", defaultValue: "Could not open chat: \(error.localizedDescription)")
             }
         }
     }
@@ -420,7 +447,7 @@ private struct MentorRequestsTab: View {
                 if let rIdx = store.mentorRequests.firstIndex(where: { $0.id == req.id }) {
                     store.mentorRequests[rIdx].status = prev
                 }
-                requestError = "Could not update booking: \(error.localizedDescription)"
+                requestError = String(localized: "mentor.requests.error.update_booking", defaultValue: "Could not update booking: \(error.localizedDescription)")
             }
         }
     }
@@ -432,7 +459,7 @@ private struct MentorRequestsTab: View {
                         HStack(spacing: 8) {
                             Image(systemName: "clock.badge.exclamationmark")
                                 .foregroundStyle(.orange)
-                            Text("Pending Admin Review — your mentor profile becomes visible to students once approved.")
+                            Text(String(localized: "mentor.pending_banner", defaultValue: "Pending Admin Review — your mentor profile becomes visible to students once approved."))
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
@@ -445,7 +472,7 @@ private struct MentorRequestsTab: View {
                     HStack(spacing: 8) {
                         ForEach(filters, id: \.self) { item in
                             let active = filter == item
-                            Button(item) {
+                            Button(localizedFilterLabel(item)) {
                                 withAnimation(.easeInOut(duration: 0.18)) { filter = item }
                             }
                             .font(.caption.weight(.semibold))
@@ -467,7 +494,7 @@ private struct MentorRequestsTab: View {
                     }
 
                     if visibleRequests.isEmpty {
-                        Text("No booking requests yet.")
+                        Text(String(localized: "mentor.requests.empty", defaultValue: "No booking requests yet."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -530,7 +557,7 @@ private struct MentorRequestsTab: View {
                                 Text("“\(req.topic)”")
                                     .font(.subheadline)
                                     .foregroundStyle(.primary)
-                                Label(req.status.capitalized, systemImage: iconForStatus(req.status))
+                                Label(localizedStatusLabel(req.status), systemImage: iconForStatus(req.status))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -541,7 +568,7 @@ private struct MentorRequestsTab: View {
                                     Button {
                                         updateRequestStatus(req, newLocal: "declined", newRemote: "cancelled")
                                     } label: {
-                                        Text("Decline")
+                                        Text(String(localized: "mentor.requests.action.decline", defaultValue: "Decline"))
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(.secondary)
                                             .padding(.horizontal, 14)
@@ -556,7 +583,7 @@ private struct MentorRequestsTab: View {
                                         updateRequestStatus(req, newLocal: "accepted", newRemote: "confirmed", createThread: true)
                                     } label: {
                                         HStack(spacing: 4) {
-                                            Text("Accept")
+                                            Text(String(localized: "mentor.requests.action.accept", defaultValue: "Accept"))
                                             Image(systemName: "arrow.right")
                                                 .font(.caption2.weight(.bold))
                                         }
@@ -576,12 +603,12 @@ private struct MentorRequestsTab: View {
                                         Circle()
                                             .fill(Color.green)
                                             .frame(width: 7, height: 7)
-                                        Text("Accepted")
+                                        Text(String(localized: "booking.status.accepted", defaultValue: "Accepted"))
                                             .font(.caption.weight(.semibold))
                                             .foregroundStyle(.green)
                                     }
                                     Spacer()
-                                    Button("Open Chat") {
+                                    Button(String(localized: "home.recent_activity.open_chat", defaultValue: "Open Chat")) {
                                         openChat(for: req)
                                     }
                                     .font(.caption.weight(.semibold))
@@ -592,7 +619,7 @@ private struct MentorRequestsTab: View {
                                     .clipShape(Capsule())
                                     .buttonStyle(.plain)
 
-                                    Button("Mark Completed") {
+                                    Button(String(localized: "mentor.requests.action.mark_completed", defaultValue: "Mark Completed")) {
                                         updateRequestStatus(req, newLocal: "completed", newRemote: "completed")
                                     }
                                     .font(.caption.weight(.semibold))
@@ -609,7 +636,11 @@ private struct MentorRequestsTab: View {
                                     Circle()
                                         .fill(req.status == "completed" ? Color.green : Color.secondary)
                                         .frame(width: 7, height: 7)
-                                    Text(req.status == "completed" ? (req.priceEur > 0 ? "Completed · Added to Earnings" : "Completed · Verified Session") : req.status.capitalized)
+                                    Text(req.status == "completed"
+                                         ? (req.priceEur > 0
+                                            ? String(localized: "mentor.requests.completed_earnings", defaultValue: "Completed · Added to Earnings")
+                                            : String(localized: "mentor.requests.completed_verified", defaultValue: "Completed · Verified Session"))
+                                         : localizedStatusLabel(req.status))
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(req.status == "completed" ? .green : .secondary)
                                 }
@@ -669,14 +700,14 @@ private struct MentorMenteesTab: View {
                 try await SupabaseService.shared.deleteKitTask(id: removed.id.uuidString.lowercased())
             } catch {
                 store.mentorAssignedTasks.insert(removed, at: 0)
-                checklistError = "Could not delete checklist item: \(error.localizedDescription)"
+                checklistError = String(localized: "mentor.checklist.error.delete", defaultValue: "Could not delete checklist item: \(error.localizedDescription)")
             }
         }
     }
 
     var body: some View {
         List {
-            Section("Mentee Checklist") {
+            Section(String(localized: "mentor.checklist.section", defaultValue: "Mentee Checklist")) {
                     Button {
                         showChecklistSheet = true
                     } label: {
@@ -684,10 +715,10 @@ private struct MentorMenteesTab: View {
                             Image(systemName: "checklist")
                                 .foregroundStyle(Color.crimzon)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Add Custom Checklist Item")
+                                Text(String(localized: "mentor.checklist.add_title", defaultValue: "Add Custom Checklist Item"))
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                Text("Send tailored docs, flight, or eSIM plan to mentee")
+                                Text(String(localized: "mentor.checklist.add_subtitle", defaultValue: "Send tailored docs, flight, or eSIM plan to mentee"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -700,12 +731,12 @@ private struct MentorMenteesTab: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(task.title)
                                     .font(.subheadline.weight(.semibold))
-                                Text("\(task.updatedByMentor) · \(task.phase.rawValue)")
+                                Text("\(task.updatedByMentor) · \(task.phase.localizedTitle)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(task.isDone ? "Done" : "Pending")
+                            Text(task.isDone ? String(localized: "common.done", defaultValue: "Done") : String(localized: "booking.status.pending", defaultValue: "Pending"))
                                 .font(.caption2.bold())
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -713,16 +744,16 @@ private struct MentorMenteesTab: View {
                                 .foregroundStyle(task.isDone ? .green : .orange)
                         }
                         .swipeActions(edge: .trailing) {
-                            Button("Delete", role: .destructive) {
+                            Button(String(localized: "common.delete", defaultValue: "Delete"), role: .destructive) {
                                 deleteAssignedTask(task)
                             }
                         }
                     }
                 }
 
-                Section("Active Mentee Conversations") {
+                Section(String(localized: "mentor.mentees.conversations_section", defaultValue: "Active Mentee Conversations")) {
                     if store.mentorThreads.isEmpty {
-                        Text("No active mentee conversations yet.")
+                        Text(String(localized: "mentor.mentees.conversations_empty", defaultValue: "No active mentee conversations yet."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -764,29 +795,29 @@ private struct MentorMenteesTab: View {
             .sheet(isPresented: $showChecklistSheet) {
                 NavigationStack {
                     Form {
-                        Section("For Mentee") {
+                        Section(String(localized: "mentor.checklist.for_mentee", defaultValue: "For Mentee")) {
                             if menteeOptions.isEmpty {
-                                Text("No mentees in active chats yet.")
+                                Text(String(localized: "mentor.checklist.no_mentees", defaultValue: "No mentees in active chats yet."))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             } else {
-                                Picker("Mentee", selection: $checklistRecipient) {
+                                Picker(String(localized: "mentor.checklist.mentee_picker", defaultValue: "Mentee"), selection: $checklistRecipient) {
                                     ForEach(menteeOptions, id: \.1) { name, uid in
                                         Text(name).tag(uid)
                                     }
                                 }
                             }
                         }
-                        Section("Phase") {
-                            Picker("Phase", selection: $checklistPhase) {
+                        Section(String(localized: "mentor.checklist.phase", defaultValue: "Phase")) {
+                            Picker(String(localized: "mentor.checklist.phase", defaultValue: "Phase"), selection: $checklistPhase) {
                                 ForEach(KitPhase.allCases, id: \.self) { phase in
-                                    Text(phase.rawValue).tag(phase)
+                                    Text(phase.localizedTitle).tag(phase)
                                 }
                             }
                         }
-                        Section("Item Details") {
-                            TextField("Title (e.g. Best eSIM Plan / Apostille Docs)", text: $checklistTitle)
-                            TextField("Personalized recommendation & budget note...", text: $checklistNote, axis: .vertical)
+                        Section(String(localized: "mentor.checklist.item_details", defaultValue: "Item Details")) {
+                            TextField(String(localized: "mentor.checklist.title_placeholder", defaultValue: "Title (e.g. Best eSIM Plan / Apostille Docs)"), text: $checklistTitle)
+                            TextField(String(localized: "mentor.checklist.note_placeholder", defaultValue: "Personalized recommendation & budget note..."), text: $checklistNote, axis: .vertical)
                                 .lineLimit(3...5)
                         }
                         if let checklistError {
@@ -797,7 +828,7 @@ private struct MentorMenteesTab: View {
                             }
                         }
                         Section {
-                            Button(isSendingChecklist ? "Sending..." : "Send to Mentee Checklist") {
+                            Button(isSendingChecklist ? String(localized: "common.sending", defaultValue: "Sending...") : String(localized: "mentor.checklist.send_button", defaultValue: "Send to Mentee Checklist")) {
                                 let t = checklistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let n = checklistNote.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !t.isEmpty, !isSendingChecklist else { return }
@@ -809,15 +840,15 @@ private struct MentorMenteesTab: View {
                                         try await store.addMentorChecklistTask(
                                             phase: checklistPhase,
                                             title: t,
-                                            subtitle: "Customized by your mentor",
-                                            note: n.isEmpty ? "Tailored to your move & budget." : n,
+                                            subtitle: String(localized: "mentor.checklist.default_subtitle", defaultValue: "Customized by your mentor"),
+                                            note: n.isEmpty ? String(localized: "mentor.checklist.default_note", defaultValue: "Tailored to your move & budget.") : n,
                                             recipientEmail: checklistRecipient
                                         )
                                         checklistTitle = ""
                                         checklistNote = ""
                                         showChecklistSheet = false
                                     } catch {
-                                        checklistError = "Could not send item: \(error.localizedDescription)"
+                                        checklistError = String(localized: "mentor.checklist.error.send", defaultValue: "Could not send item: \(error.localizedDescription)")
                                     }
                                 }
                             }
@@ -834,11 +865,11 @@ private struct MentorMenteesTab: View {
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle("New Checklist Item")
+                    .navigationTitle(String(localized: "mentor.checklist.nav_title", defaultValue: "New Checklist Item"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Cancel") { showChecklistSheet = false }
+                            Button(String(localized: "common.cancel", defaultValue: "Cancel")) { showChecklistSheet = false }
                                 .foregroundStyle(Color.crimzon)
                         }
                         .hideGlassBackground()
@@ -904,11 +935,11 @@ private struct MentorEarningsTab: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack {
-                                Text("BOOKING LEDGER · FREE BETA")
+                                Text(String(localized: "mentor.earnings.ledger_badge", defaultValue: "BOOKING LEDGER · FREE BETA"))
                                     .font(.caption2.monospaced().weight(.bold))
                                     .foregroundStyle(Color.crimzon)
                                 Spacer()
-                                Label("Completed Only", systemImage: "checkmark.seal.fill")
+                                Label(String(localized: "mentor.earnings.completed_only", defaultValue: "Completed Only"), systemImage: "checkmark.seal.fill")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.green)
                             }
@@ -919,14 +950,15 @@ private struct MentorEarningsTab: View {
                                     .foregroundStyle(.primary)
                                 Spacer()
                                 HStack(spacing: 4) {
-                                    Text("\(completedPayouts.count) completed")
+                                    let completedCount = completedPayouts.count
+                                    Text(String(localized: "mentor.earnings.completed_count", defaultValue: "\(completedCount) completed"))
                                     Image(systemName: "chevron.right")
                                 }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             }
 
-                            Text("Payments and payouts are disabled during Free Beta. Sessions are free (€0) and only completed sessions appear here.")
+                            Text(String(localized: "mentor.earnings.beta_notice", defaultValue: "Payments and payouts are disabled during Free Beta. Sessions are free (€0) and only completed sessions appear here."))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -947,10 +979,10 @@ private struct MentorEarningsTab: View {
                     .buttonStyle(.plain)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("BOOKABLE SERVICES")
+                        Text(String(localized: "mentor.services.header", defaultValue: "BOOKABLE SERVICES"))
                             .font(.caption2.monospaced().weight(.bold))
                             .foregroundStyle(.secondary)
-                        Text("Control which tiers students can book on your profile.")
+                        Text(String(localized: "mentor.services.subtitle", defaultValue: "Control which tiers students can book on your profile."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -967,9 +999,9 @@ private struct MentorEarningsTab: View {
                     // Chic Minimal Service Cards
                     ServiceToggleCard(
                         icon: "bubble.left.and.text.bubble.right.fill",
-                        title: "Async Q&A",
-                        subtitle: "Voice & text replies within 24h",
-                        price: "Free (Beta)",
+                        title: String(localized: "service.async.title", defaultValue: "Async Q&A"),
+                        subtitle: String(localized: "service.async.subtitle", defaultValue: "Voice & text replies within 24h"),
+                        price: String(localized: "service.free_beta", defaultValue: "Free (Beta)"),
                         isOn: store.acceptAsync,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptAsync) }
@@ -977,9 +1009,9 @@ private struct MentorEarningsTab: View {
 
                     ServiceToggleCard(
                         icon: "video.fill",
-                        title: "1-on-1 Video Call",
-                        subtitle: "30-min live screen-share session",
-                        price: "Free (Beta)",
+                        title: String(localized: "service.call.title", defaultValue: "1-on-1 Video Call"),
+                        subtitle: String(localized: "service.call.subtitle", defaultValue: "30-min live screen-share session"),
+                        price: String(localized: "service.free_beta", defaultValue: "Free (Beta)"),
                         isOn: store.acceptCalls,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptCalls) }
@@ -987,9 +1019,9 @@ private struct MentorEarningsTab: View {
 
                     ServiceToggleCard(
                         icon: "airplane.arrival",
-                        title: "Airport Concierge",
-                        subtitle: "Meet at arrivals & transit setup",
-                        price: "Free (Beta)",
+                        title: String(localized: "service.concierge.title", defaultValue: "Airport Concierge"),
+                        subtitle: String(localized: "service.concierge.subtitle", defaultValue: "Meet at arrivals & transit setup"),
+                        price: String(localized: "service.free_beta", defaultValue: "Free (Beta)"),
                         isOn: store.acceptPickup,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptPickup) }
@@ -1005,9 +1037,10 @@ private struct MentorEarningsTab: View {
         .sheet(isPresented: $showSessionsBreakdown) {
                 NavigationStack {
                     List {
-                        Section("Completed Sessions (\(completedPayouts.count) Total)") {
+                        let totalCompleted = completedPayouts.count
+                        Section(String(localized: "mentor.earnings.sessions_section", defaultValue: "Completed Sessions (\(totalCompleted) Total)")) {
                             if completedPayouts.isEmpty {
-                                Text("No completed sessions yet.")
+                                Text(String(localized: "mentor.earnings.no_completed", defaultValue: "No completed sessions yet."))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
@@ -1029,11 +1062,11 @@ private struct MentorEarningsTab: View {
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle("Verified Sessions")
+                    .navigationTitle(String(localized: "mentor.earnings.verified_sessions_title", defaultValue: "Verified Sessions"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { showSessionsBreakdown = false }
+                            Button(String(localized: "common.done", defaultValue: "Done")) { showSessionsBreakdown = false }
                                 .foregroundStyle(Color.crimzon)
                         }
                         .hideGlassBackground()
@@ -1120,7 +1153,7 @@ private struct MentorProfileTab: View {
             mentorReviews = try await SupabaseService.shared.fetchMentorReviews(mentorId: uid)
             reviewsError = nil
         } catch {
-            reviewsError = "Could not load reviews: \(error.localizedDescription)"
+            reviewsError = String(localized: "mentor.reviews.error.load", defaultValue: "Could not load reviews: \(error.localizedDescription)")
         }
     }
 
@@ -1230,7 +1263,7 @@ private struct MentorProfileTab: View {
                                                 .foregroundStyle(Color.crimzon)
                                         )
                                 }
-                                Text("Edit")
+                                Text(String(localized: "common.edit", defaultValue: "Edit"))
                                     .font(.system(size: 9, weight: .bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
@@ -1250,21 +1283,21 @@ private struct MentorProfileTab: View {
                                         if let uploadedUrl = try await SupabaseService.shared.uploadAvatar(imageData: compressed) {
                                             store.avatarUrl = uploadedUrl
                                         } else if SupabaseConfig.isConfigured {
-                                            profileSaveError = "Could not upload profile photo. Please try again."
+                                            profileSaveError = String(localized: "onboarding.error.photo_upload_failed", defaultValue: "Could not upload profile photo. Please try again.")
                                             return
                                         }
                                         store.saveMentorPhoto(compressed)
                                         profileSaveError = nil
                                     }
                                 } catch {
-                                    profileSaveError = "Photo upload failed: \(error.localizedDescription)"
+                                    profileSaveError = String(localized: "onboarding.error.photo_upload_detail", defaultValue: "Photo upload failed: \(error.localizedDescription)")
                                 }
                             }
                         }
 
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Text(store.userName.isEmpty ? "Mentor" : store.userName)
+                                Text(store.userName.isEmpty ? String(localized: "role.mentor", defaultValue: "Mentor") : store.userName)
                                     .font(.headline)
                                 Image(systemName: "lock.fill")
                                     .font(.caption2)
@@ -1291,7 +1324,9 @@ private struct MentorProfileTab: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "sparkles")
                                         .font(.caption2)
-                                    Text(store.mentorAura > 0 ? "Aura \(store.mentorAura)/100" : "New Mentor · Aura 0")
+                                    Text(store.mentorAura > 0
+                                         ? String(localized: "mentor.profile.aura_score", defaultValue: "Aura \(store.mentorAura)/100")
+                                         : String(localized: "mentor.profile.new_aura", defaultValue: "New Mentor · Aura 0"))
                                         .font(.caption.weight(.semibold))
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 9, weight: .bold))
@@ -1323,21 +1358,21 @@ private struct MentorProfileTab: View {
                     .padding(.vertical, 2)
 
                     if isEditingAbout {
-                        TextField("About me", text: $store.mentorBio, axis: .vertical)
+                        TextField(String(localized: "mentor.profile.about_placeholder", defaultValue: "About me"), text: $store.mentorBio, axis: .vertical)
                             .font(.caption)
                             .lineLimit(2...5)
                             .focused($aboutFocused)
                     } else {
-                        Text(store.mentorBio.isEmpty ? "Tap Edit to add a short bio for incoming students." : store.mentorBio)
+                        Text(store.mentorBio.isEmpty ? String(localized: "mentor.profile.about_empty", defaultValue: "Tap Edit to add a short bio for incoming students.") : store.mentorBio)
                             .font(.caption)
                             .foregroundStyle(store.mentorBio.isEmpty ? Color.secondary : .primary)
                             .lineLimit(3)
                     }
                 } header: {
                     HStack {
-                        Text("Profile & About Me")
+                        Text(String(localized: "mentor.profile.section.about", defaultValue: "Profile & About Me"))
                         Spacer()
-                        Button(isEditingAbout ? "Save" : "Edit") {
+                        Button(isEditingAbout ? String(localized: "common.save", defaultValue: "Save") : String(localized: "common.edit", defaultValue: "Edit")) {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 if isEditingAbout {
                                     profileSaveError = nil
@@ -1362,10 +1397,10 @@ private struct MentorProfileTab: View {
                 // Origin, Campus & Course (Compact by default; expands on Edit, shrinks on Save)
                 Section {
                     if isEditingOrigin {
-                        Picker("Home Country", selection: $store.mentorHomeCountry) {
+                        Picker(String(localized: "mentor_verify.field.home_country", defaultValue: "Home Country"), selection: $store.mentorHomeCountry) {
                             ForEach(homeCountries, id: \.self) { Text($0).tag($0) }
                         }
-                        Picker("Study Country", selection: $store.mentorHostCountry) {
+                        Picker(String(localized: "mentor.profile.field.study_country", defaultValue: "Study Country"), selection: $store.mentorHostCountry) {
                             ForEach(UniversityCatalog.countries, id: \.self) { Text($0).tag($0) }
                         }
                         .onChange(of: store.mentorHostCountry) { _, newCountry in
@@ -1373,12 +1408,12 @@ private struct MentorProfileTab: View {
                                 store.mentorUniversity = first.name
                             }
                         }
-                        Picker("Host University", selection: $store.mentorUniversity) {
+                        Picker(String(localized: "mentor_verify.field.host_university", defaultValue: "Host University"), selection: $store.mentorUniversity) {
                             ForEach(UniversityCatalog.universities(in: store.mentorHostCountry)) { u in
                                 Text(u.name).tag(u.name)
                             }
                         }
-                        TextField("Course / Degree & Year", text: $store.mentorDegree)
+                        TextField(String(localized: "mentor.profile.field.degree", defaultValue: "Course / Degree & Year"), text: $store.mentorDegree)
                     } else {
                         HStack(spacing: 12) {
                             Image(UniversityCatalog.assetName(for: store.mentorUniversity))
@@ -1397,9 +1432,9 @@ private struct MentorProfileTab: View {
                     }
                 } header: {
                     HStack {
-                        Text("Origin & Campus")
+                        Text(String(localized: "mentor.profile.section.origin", defaultValue: "Origin & Campus"))
                         Spacer()
-                        Button(isEditingOrigin ? "Save" : "Edit") {
+                        Button(isEditingOrigin ? String(localized: "common.save", defaultValue: "Save") : String(localized: "common.edit", defaultValue: "Edit")) {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 if isEditingOrigin {
                                     profileSaveError = nil
@@ -1424,10 +1459,10 @@ private struct MentorProfileTab: View {
                 Section {
                     if isEditingLanguages {
                         HStack {
-                            TextField("Type a language (e.g. Spanish)", text: $languageInput)
+                            TextField(String(localized: "mentor.profile.field.language_placeholder", defaultValue: "Type a language (e.g. Spanish)"), text: $languageInput)
                                 .autocorrectionDisabled()
                                 .onSubmit { addLanguage(languageSuggestions.first ?? languageInput) }
-                            Button("Add") {
+                            Button(String(localized: "common.add", defaultValue: "Add")) {
                                 addLanguage(languageSuggestions.first ?? languageInput)
                             }
                             .buttonStyle(.borderedProminent)
@@ -1480,9 +1515,9 @@ private struct MentorProfileTab: View {
                     }
                 } header: {
                     HStack {
-                        Text("Languages Known")
+                        Text(String(localized: "mentor.profile.section.languages", defaultValue: "Languages Known"))
                         Spacer()
-                        Button(isEditingLanguages ? "Save" : "Edit") {
+                        Button(isEditingLanguages ? String(localized: "common.save", defaultValue: "Save") : String(localized: "common.edit", defaultValue: "Edit")) {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 if isEditingLanguages {
                                     if !languageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1539,9 +1574,9 @@ private struct MentorProfileTab: View {
                     .buttonStyle(.plain)
                 } header: {
                     HStack {
-                        Text("Availability & Calendar")
+                        Text(String(localized: "mentor.profile.section.availability", defaultValue: "Availability & Calendar"))
                         Spacer()
-                        Button("Edit") { showAvailabilitySheet = true }
+                        Button(String(localized: "common.edit", defaultValue: "Edit")) { showAvailabilitySheet = true }
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.crimzon)
                             .textCase(nil)
@@ -1569,7 +1604,7 @@ private struct MentorProfileTab: View {
                                     .font(.caption)
                                     .foregroundStyle(.red)
                             } else if mentorReviews.isEmpty {
-                                Text("No mentee reviews yet.")
+                                Text(String(localized: "mentor.reviews.empty", defaultValue: "No mentee reviews yet."))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             } else {
@@ -1602,14 +1637,14 @@ private struct MentorProfileTab: View {
                                 }
                             }
                         } header: {
-                            Text("Recent Mentee Reviews (Out of 10)")
+                            Text(String(localized: "mentor.reviews.section_header", defaultValue: "Recent Mentee Reviews (Out of 10)"))
                         } footer: {
-                            Text("Aura uses a damped average across completed-session reviews so consistent ratings build higher scores.")
+                            Text(String(localized: "mentor.reviews.section_footer", defaultValue: "Aura uses a damped average across completed-session reviews so consistent ratings build higher scores."))
                         }
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle("Aura · \(store.mentorAura)/100")
+                    .navigationTitle(String(localized: "mentor.reviews.nav_title", defaultValue: "Aura · \(store.mentorAura)/100"))
                     .navigationBarTitleDisplayMode(.inline)
                     .task {
                         await loadMentorReviews()
@@ -1620,7 +1655,7 @@ private struct MentorProfileTab: View {
                     }
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { showAuraReviews = false }
+                            Button(String(localized: "common.done", defaultValue: "Done")) { showAuraReviews = false }
                                 .foregroundStyle(Color.crimzon)
                         }
                         .hideGlassBackground()
@@ -1631,7 +1666,7 @@ private struct MentorProfileTab: View {
             .sheet(isPresented: $showAvailabilitySheet) {
                 NavigationStack {
                     Form {
-                        Section("Available Days") {
+                        Section(String(localized: "mentor.availability.days_section", defaultValue: "Available Days")) {
                             HStack(spacing: 6) {
                                 ForEach(weekDays, id: \.self) { day in
                                     let active = store.availableDays.contains(day)
@@ -1652,13 +1687,14 @@ private struct MentorProfileTab: View {
                             }
                         }
 
-                        Section("Available Hours (Your Local Time · \(TimeZone.current.abbreviation() ?? "Local"))") {
-                            DatePicker("From", selection: $store.mentorStartTime, displayedComponents: .hourAndMinute)
-                            DatePicker("To", selection: $store.mentorEndTime, displayedComponents: .hourAndMinute)
+                        let localTz = TimeZone.current.abbreviation() ?? String(localized: "mentor.availability.local_tz", defaultValue: "Local")
+                        Section(String(localized: "mentor.availability.hours_section", defaultValue: "Available Hours (Your Local Time · \(localTz))")) {
+                            DatePicker(String(localized: "mentor.availability.from", defaultValue: "From"), selection: $store.mentorStartTime, displayedComponents: .hourAndMinute)
+                            DatePicker(String(localized: "mentor.availability.to", defaultValue: "To"), selection: $store.mentorEndTime, displayedComponents: .hourAndMinute)
                         }
 
                         Section {
-                            Toggle("Show as Online", isOn: Binding(
+                            Toggle(String(localized: "mentor.availability.show_online", defaultValue: "Show as Online"), isOn: Binding(
                                 get: { store.isMentorOnline },
                                 set: { next in
                                     let prev = store.isMentorOnline
@@ -1681,7 +1717,7 @@ private struct MentorProfileTab: View {
                                 }
                             ))
                             .tint(.green)
-                            Toggle("Sync Apple Calendar", isOn: Binding(
+                            Toggle(String(localized: "mentor.availability.sync_calendar", defaultValue: "Sync Apple Calendar"), isOn: Binding(
                                 get: { store.calendarConnected },
                                 set: { next in
                                     guard !isSyncingCalendar else { return }
@@ -1714,9 +1750,9 @@ private struct MentorProfileTab: View {
                             .tint(.crimzon)
                             .disabled(isSyncingCalendar)
                         } header: {
-                            Text("Status & Calendar")
+                            Text(String(localized: "mentor.availability.status_calendar_header", defaultValue: "Status & Calendar"))
                         } footer: {
-                            Text("When enabled, BTDT hides your busy Apple Calendar times from student booking slots for the next 14 days. Event titles are never stored.")
+                            Text(String(localized: "mentor.availability.status_calendar_footer", defaultValue: "When enabled, BTDT hides your busy Apple Calendar times from student booking slots for the next 14 days. Event titles are never stored."))
                         }
 
                         if let availabilityError {
@@ -1730,14 +1766,14 @@ private struct MentorProfileTab: View {
                     .onAppear { availabilityError = nil }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle("Availability")
+                    .navigationTitle(String(localized: "mentor.availability.nav_title", defaultValue: "Availability"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button(isSavingAvailability ? "Saving..." : "Done") {
+                            Button(isSavingAvailability ? String(localized: "common.saving", defaultValue: "Saving...") : String(localized: "common.done", defaultValue: "Done")) {
                                 guard !isSavingAvailability else { return }
                                 if minutesSinceMidnight(store.mentorEndTime) <= minutesSinceMidnight(store.mentorStartTime) {
-                                    availabilityError = "End time must be later than start time."
+                                    availabilityError = String(localized: "mentor.availability.error.end_before_start", defaultValue: "End time must be later than start time.")
                                     return
                                 }
                                 availabilityError = nil

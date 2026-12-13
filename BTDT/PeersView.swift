@@ -3,6 +3,15 @@ import SwiftUI
 enum PeerFilter: String, CaseIterable {
     case all = "All"
     case topAura = "Top Aura"
+
+    var localizedTitle: String {
+        switch self {
+        case .all:
+            return String(localized: "common.filter.all", defaultValue: "All")
+        case .topAura:
+            return String(localized: "peers.filter.top_aura", defaultValue: "Top Aura")
+        }
+    }
 }
 
 private enum ActivePeerSheet: Identifiable {
@@ -107,8 +116,17 @@ struct PeersView: View {
                     store.selectedTab = 2
                 }
             } catch {
-                actionError = "Could not start chat: \(error.localizedDescription)"
+                actionError = String(localized: "peers.error.start_chat", defaultValue: "Could not start chat: \(error.localizedDescription)")
             }
+        }
+    }
+
+    private func localizedMembershipStatus(_ status: String) -> String {
+        switch status.lowercased() {
+        case "pending": return String(localized: "booking.status.pending", defaultValue: "Pending")
+        case "approved": return String(localized: "peers.group.status.approved", defaultValue: "Approved")
+        case "rejected": return String(localized: "peers.group.status.rejected", defaultValue: "Rejected")
+        default: return status.capitalized
         }
     }
 
@@ -119,7 +137,7 @@ struct PeersView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    TextField("Search mentors, uni, country or language", text: $searchText)
+                    TextField(String(localized: "peers.search.placeholder", defaultValue: "Search mentors, uni, country or language"), text: $searchText)
                         .font(.subheadline)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -137,9 +155,9 @@ struct PeersView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Picker("Filter", selection: $filter) {
+                Picker(String(localized: "peers.filter.label", defaultValue: "Filter"), selection: $filter) {
                     ForEach(PeerFilter.allCases, id: \.self) { f in
-                        Text(f.rawValue).tag(f)
+                        Text(f.localizedTitle).tag(f)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -151,7 +169,9 @@ struct PeersView: View {
                     Spacer()
                     HStack(spacing: 4) {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
-                        Text("\(filteredPeers.count) mentors · \(routePeers.filter(\.isOnline).count) online")
+                        let totalMentors = filteredPeers.count
+                        let onlineMentors = routePeers.filter(\.isOnline).count
+                        Text(String(localized: "peers.count_summary", defaultValue: "\(totalMentors) mentors · \(onlineMentors) online"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -170,10 +190,10 @@ struct PeersView: View {
                             Image(systemName: "person.2.slash")
                                 .font(.title2)
                                 .foregroundStyle(Color.crimzon)
-                            Text("No verified mentors yet")
+                            Text(String(localized: "peers.empty.title", defaultValue: "No verified mentors yet"))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
-                            Text("Approved mentors from Supabase will appear here automatically.")
+                            Text(String(localized: "peers.empty.subtitle", defaultValue: "Approved mentors from Supabase will appear here automatically."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -225,7 +245,7 @@ struct PeersView: View {
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(.primary)
                                             if routeMatchScore(for: peer) > 0 {
-                                                Text("Route Match")
+                                                Text(String(localized: "peers.badge.route_match", defaultValue: "Route Match"))
                                                     .font(.system(size: 10, weight: .bold))
                                                     .foregroundStyle(Color.crimzon)
                                                     .padding(.horizontal, 7)
@@ -241,10 +261,12 @@ struct PeersView: View {
                                     }
                                     Spacer()
                                     VStack(alignment: .trailing, spacing: 2) {
-                                        Text("\(peer.aura) Aura")
+                                        Text(String(localized: "peers.aura_points", defaultValue: "\(peer.aura) Aura"))
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Color.crimzon)
-                                        Text(peer.isOnline ? "~\(peer.replyMinutes)m" : "Offline")
+                                        Text(peer.isOnline
+                                             ? String(localized: "peers.reply_minutes_short", defaultValue: "~\(peer.replyMinutes)m")
+                                             : String(localized: "mentor.status.offline", defaultValue: "Offline"))
                                             .font(.caption2)
                                             .foregroundStyle(peer.isOnline ? .green : .secondary)
                                     }
@@ -252,17 +274,23 @@ struct PeersView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Text(peer.bio.isEmpty ? "Verified campus mentor\(peer.targetUniversity.map { " at \($0)" } ?? " on BTDT")." : peer.bio)
+                            let fallbackBio: String = {
+                                if let uni = peer.targetUniversity {
+                                    return String(localized: "peers.bio.fallback_uni", defaultValue: "Verified campus mentor at \(uni).")
+                                }
+                                return String(localized: "peers.bio.fallback", defaultValue: "Verified campus mentor on BTDT.")
+                            }()
+                            Text(peer.bio.isEmpty ? fallbackBio : peer.bio)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
 
                             let peerAllowsBooking = peer.acceptAsync || peer.acceptCalls || peer.acceptPickup
                             HStack(spacing: 8) {
-                                Button("Message") { openChat(with: peer) }
+                                Button(String(localized: "peers.action.message", defaultValue: "Message")) { openChat(with: peer) }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.mini)
-                                Button(peerAllowsBooking ? "Book Session" : "Paused") {
+                                Button(peerAllowsBooking ? String(localized: "peers.action.book_session", defaultValue: "Book Session") : String(localized: "peers.action.paused", defaultValue: "Paused")) {
                                     activeSheet = .book(peer)
                                 }
                                 .buttonStyle(.bordered)
@@ -285,7 +313,7 @@ struct PeersView: View {
 
                 if !store.peerGroups.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("CAMPUS PEER GROUPS")
+                        Text(String(localized: "peers.groups.header", defaultValue: "CAMPUS PEER GROUPS"))
                             .font(.caption2.monospaced().weight(.bold))
                             .foregroundStyle(.secondary)
                         ForEach(store.peerGroups) { group in
@@ -302,7 +330,7 @@ struct PeersView: View {
                                 Spacer()
                                 if let m = membership {
                                     if m.status == "rejected" {
-                                        Button("Re-request") {
+                                        Button(String(localized: "peers.groups.re_request", defaultValue: "Re-request")) {
                                             guard joiningGroupId == nil else { return }
                                             joiningGroupId = group.id
                                             Task {
@@ -324,7 +352,7 @@ struct PeersView: View {
                                         Button {
                                             selectedGroup = group
                                         } label: {
-                                            Text("Open Group")
+                                            Text(String(localized: "peers.groups.open", defaultValue: "Open Group"))
                                                 .font(.caption2.bold())
                                                 .padding(.horizontal, 10)
                                                 .padding(.vertical, 5)
@@ -333,7 +361,7 @@ struct PeersView: View {
                                         }
                                         .buttonStyle(.plain)
                                     } else {
-                                        Text(m.status.capitalized)
+                                        Text(localizedMembershipStatus(m.status))
                                             .font(.caption2.bold())
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 5)
@@ -344,7 +372,7 @@ struct PeersView: View {
                                     Button {
                                         selectedGroup = group
                                     } label: {
-                                        Text("Moderate")
+                                        Text(String(localized: "peers.groups.moderate", defaultValue: "Moderate"))
                                             .font(.caption2.bold())
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 5)
@@ -353,7 +381,7 @@ struct PeersView: View {
                                     }
                                     .buttonStyle(.plain)
                                 } else {
-                                    Button("Request Join") {
+                                    Button(String(localized: "peers.groups.request_join", defaultValue: "Request Join")) {
                                         guard joiningGroupId == nil else { return }
                                         joiningGroupId = group.id
                                         Task {
@@ -501,7 +529,7 @@ private struct MentorDetailSheet: View {
                             Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text("\(mentor.aura) Aura · ~\(mentor.replyMinutes)m avg reply")
+                            Text(String(localized: "peers.detail.aura_reply", defaultValue: "\(mentor.aura) Aura · ~\(mentor.replyMinutes)m avg reply"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
                         }
@@ -509,10 +537,10 @@ private struct MentorDetailSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("ABOUT")
+                        Text(String(localized: "peers.detail.about", defaultValue: "ABOUT"))
                             .font(.caption2.monospaced().weight(.bold))
                             .foregroundStyle(.secondary)
-                        Text(mentor.bio.isEmpty ? "Verified campus mentor on BTDT." : mentor.bio)
+                        Text(mentor.bio.isEmpty ? String(localized: "peers.bio.fallback", defaultValue: "Verified campus mentor on BTDT.") : mentor.bio)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -523,7 +551,7 @@ private struct MentorDetailSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("LANGUAGES & AVAILABILITY")
+                        Text(String(localized: "peers.detail.languages_availability", defaultValue: "LANGUAGES & AVAILABILITY"))
                             .font(.caption2.monospaced().weight(.bold))
                             .foregroundStyle(.secondary)
                         Text(mentor.languages.joined(separator: " · "))
@@ -543,7 +571,9 @@ private struct MentorDetailSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Text(mentor.isOnline ? "Online now · Typically replies in ~\(mentor.replyMinutes) min" : "Typically replies in ~\(mentor.replyMinutes) min")
+                        Text(mentor.isOnline
+                             ? String(localized: "peers.detail.online_reply", defaultValue: "Online now · Typically replies in ~\(mentor.replyMinutes) min")
+                             : String(localized: "peers.detail.typical_reply", defaultValue: "Typically replies in ~\(mentor.replyMinutes) min"))
                             .font(.caption)
                             .foregroundStyle(mentor.isOnline ? .green : .secondary)
                     }
@@ -556,7 +586,7 @@ private struct MentorDetailSheet: View {
                     HStack(spacing: 12) {
                         let mentorAcceptsAny = mentor.acceptAsync || mentor.acceptCalls || mentor.acceptPickup
                         Button(action: onMessage) {
-                            Text("Message")
+                            Text(String(localized: "peers.action.message", defaultValue: "Message"))
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -568,7 +598,7 @@ private struct MentorDetailSheet: View {
                         .buttonStyle(.plain)
 
                         Button(action: onBook) {
-                            Text(mentorAcceptsAny ? "Book Session" : "Bookings Paused")
+                            Text(mentorAcceptsAny ? String(localized: "peers.action.book_session", defaultValue: "Book Session") : String(localized: "peers.action.bookings_paused", defaultValue: "Bookings Paused"))
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -583,11 +613,11 @@ private struct MentorDetailSheet: View {
                 .padding(20)
             }
             .background(AltiqBackground())
-            .navigationTitle("Mentor Profile")
+            .navigationTitle(String(localized: "peers.detail.nav_title", defaultValue: "Mentor Profile"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.foregroundStyle(Color.crimzon)
+                    Button(String(localized: "common.done", defaultValue: "Done")) { dismiss() }.foregroundStyle(Color.crimzon)
                 }
                 .hideGlassBackground()
             }
@@ -597,6 +627,14 @@ private struct MentorDetailSheet: View {
 }
 
 private struct BookSessionSheet: View {
+    private func localizedTierLabel(_ tier: String) -> String {
+        switch tier {
+        case "Async Q&A": return String(localized: "service.async.title", defaultValue: "Async Q&A")
+        case "1-on-1 Video Call": return String(localized: "service.call.title", defaultValue: "1-on-1 Video Call")
+        case "Airport Concierge": return String(localized: "service.concierge.title", defaultValue: "Airport Concierge")
+        default: return tier
+        }
+    }
     @EnvironmentObject var store: BTDTStore
     @Environment(\.dismiss) private var dismiss
     let mentor: Peer
@@ -643,7 +681,7 @@ private struct BookSessionSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("Free Beta")
+                        Text(String(localized: "booking.free_beta_badge", defaultValue: "Free Beta"))
                             .font(.caption2.monospaced().weight(.bold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -653,7 +691,7 @@ private struct BookSessionSheet: View {
                     }
 
                     if tiers.isEmpty {
-                        Text("This mentor is currently not accepting new bookings.")
+                        Text(String(localized: "booking.not_accepting", defaultValue: "This mentor is currently not accepting new bookings."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(14)
@@ -662,16 +700,16 @@ private struct BookSessionSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("SESSION TYPE")
+                            Text(String(localized: "booking.section.session_type", defaultValue: "SESSION TYPE"))
                                 .font(.caption2.monospaced().weight(.bold))
                                 .foregroundStyle(.secondary)
                             ForEach(tiers, id: \.self) { tier in
                                 let selected = selectedTier == tier
                                 Button { selectedTier = tier } label: {
                                     HStack {
-                                        Text(tier).font(.subheadline.weight(.semibold))
+                                        Text(localizedTierLabel(tier)).font(.subheadline.weight(.semibold))
                                         Spacer()
-                                        Text("Free (Beta)")
+                                        Text(String(localized: "service.free_beta", defaultValue: "Free (Beta)"))
                                             .font(.caption.weight(.semibold))
                                             .foregroundStyle(.green)
                                         if selected {
@@ -688,7 +726,7 @@ private struct BookSessionSheet: View {
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("TIME SLOT")
+                            Text(String(localized: "booking.section.time_slot", defaultValue: "TIME SLOT"))
                                 .font(.caption2.monospaced().weight(.bold))
                                 .foregroundStyle(.secondary)
                             VStack(spacing: 8) {
@@ -726,7 +764,10 @@ private struct BookSessionSheet: View {
                                     HStack {
                                         Image(systemName: "clock.badge.checkmark")
                                             .font(.caption)
-                                        Text(useCustomDate ? "Custom · \(BTDTStore.formatScheduledSlot(customDate))" : "Pick Custom Date & Time")
+                                        let formattedCustom = BTDTStore.formatScheduledSlot(customDate)
+                                        Text(useCustomDate
+                                             ? String(localized: "booking.slot.custom_selected", defaultValue: "Custom · \(formattedCustom)")
+                                             : String(localized: "booking.slot.pick_custom", defaultValue: "Pick Custom Date & Time"))
                                             .font(.caption.weight(.semibold))
                                         Spacer()
                                         if useCustomDate {
@@ -744,7 +785,7 @@ private struct BookSessionSheet: View {
 
                                 if useCustomDate {
                                     DatePicker(
-                                        "Session start",
+                                        String(localized: "booking.slot.session_start", defaultValue: "Session start"),
                                         selection: $customDate,
                                         in: Date().addingTimeInterval(1800)...,
                                         displayedComponents: [.date, .hourAndMinute]
@@ -761,10 +802,10 @@ private struct BookSessionSheet: View {
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("TOPIC / QUESTION")
+                            Text(String(localized: "booking.section.topic", defaultValue: "TOPIC / QUESTION"))
                                 .font(.caption2.monospaced().weight(.bold))
                                 .foregroundStyle(.secondary)
-                            TextField("What would you like help with? (e.g., visa docs, dorms, course selection)", text: $topicNote, axis: .vertical)
+                            TextField(String(localized: "booking.field.topic_placeholder", defaultValue: "What would you like help with? (e.g., visa docs, dorms, course selection)"), text: $topicNote, axis: .vertical)
                                 .lineLimit(2...4)
                                 .font(.subheadline)
                                 .padding(12)
@@ -784,7 +825,7 @@ private struct BookSessionSheet: View {
                         guard !isBooking, !tiers.isEmpty else { return }
                         let trimmedTopic = topicNote.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmedTopic.isEmpty else {
-                            bookingError = "Please enter a topic or question so your mentor can prepare."
+                            bookingError = String(localized: "booking.error.empty_topic", defaultValue: "Please enter a topic or question so your mentor can prepare.")
                             return
                         }
                         let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "1-on-1 Video Call") : selectedTier
@@ -813,7 +854,9 @@ private struct BookSessionSheet: View {
                     } label: {
                         HStack {
                             if isBooking { ProgressView().tint(.white) }
-                            Text(isBooking ? "Booking..." : "Confirm Free Beta Booking")
+                            Text(isBooking
+                                 ? String(localized: "booking.action.booking", defaultValue: "Booking...")
+                                 : String(localized: "booking.action.confirm_beta", defaultValue: "Confirm Free Beta Booking"))
                                 .font(.headline)
                         }
                         .frame(maxWidth: .infinity)
@@ -828,11 +871,11 @@ private struct BookSessionSheet: View {
                 .padding(20)
             }
             .background(AltiqBackground())
-            .navigationTitle("Book Session")
+            .navigationTitle(String(localized: "peers.action.book_session", defaultValue: "Book Session"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { dismiss() }.foregroundStyle(Color.crimzon)
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }.foregroundStyle(Color.crimzon)
                 }
                 .hideGlassBackground()
             }
@@ -935,7 +978,7 @@ private struct PeerGroupChatSheet: View {
                 }
             } catch {
                 draft = trimmed
-                errorMessage = "Could not send message: \(error.localizedDescription)"
+                errorMessage = String(localized: "peers.group_chat.error.send", defaultValue: "Could not send message: \(error.localizedDescription)")
             }
         }
     }
@@ -944,10 +987,10 @@ private struct PeerGroupChatSheet: View {
         Task {
             do {
                 try await SupabaseService.shared.reportPeerGroupMessage(messageId: msg.id)
-                infoBanner = "Message reported to admins."
+                infoBanner = String(localized: "peers.group_chat.info.reported", defaultValue: "Message reported to admins.")
                 await loadAll()
             } catch {
-                errorMessage = "Could not report message: \(error.localizedDescription)"
+                errorMessage = String(localized: "peers.group_chat.error.report", defaultValue: "Could not report message: \(error.localizedDescription)")
             }
         }
     }
@@ -957,9 +1000,9 @@ private struct PeerGroupChatSheet: View {
             do {
                 try await SupabaseService.shared.deletePeerGroupMessage(messageId: msg.id)
                 messages.removeAll { $0.id == msg.id }
-                infoBanner = "Message deleted."
+                infoBanner = String(localized: "peers.group_chat.info.deleted", defaultValue: "Message deleted.")
             } catch {
-                errorMessage = "Could not delete message: \(error.localizedDescription)"
+                errorMessage = String(localized: "peers.group_chat.error.delete", defaultValue: "Could not delete message: \(error.localizedDescription)")
             }
         }
     }
@@ -968,10 +1011,10 @@ private struct PeerGroupChatSheet: View {
         Task {
             do {
                 try await SupabaseService.shared.dismissPeerGroupMessageReports(messageId: msg.id)
-                infoBanner = "Reports cleared."
+                infoBanner = String(localized: "peers.group_chat.info.reports_cleared", defaultValue: "Reports cleared.")
                 await loadAll()
             } catch {
-                errorMessage = "Could not clear reports: \(error.localizedDescription)"
+                errorMessage = String(localized: "peers.group_chat.error.clear_reports", defaultValue: "Could not clear reports: \(error.localizedDescription)")
             }
         }
     }
@@ -984,9 +1027,10 @@ private struct PeerGroupChatSheet: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.crimzon)
 
-                    Picker("View", selection: $selectedTab) {
-                        Text("Chat").tag(PeerGroupTab.chat)
-                        Text("Members (\(members.count))").tag(PeerGroupTab.members)
+                    Picker(String(localized: "peers.group_chat.view_picker", defaultValue: "View"), selection: $selectedTab) {
+                        Text(String(localized: "tab.chat", defaultValue: "Chat")).tag(PeerGroupTab.chat)
+                        let memberCount = members.count
+                        Text(String(localized: "peers.group_chat.members_tab", defaultValue: "Members (\(memberCount))")).tag(PeerGroupTab.members)
                     }
                     .pickerStyle(.segmented)
                 }
@@ -1009,7 +1053,7 @@ private struct PeerGroupChatSheet: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("OK") { self.infoBanner = nil }
+                        Button(String(localized: "common.ok", defaultValue: "OK")) { self.infoBanner = nil }
                             .font(.caption2.bold())
                             .foregroundStyle(Color.crimzon)
                     }
@@ -1038,7 +1082,7 @@ private struct PeerGroupChatSheet: View {
                 .hideGlassBackground()
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(String(localized: "common.done", defaultValue: "Done")) { dismiss() }
                         .foregroundStyle(Color.crimzon)
                 }
                 .hideGlassBackground()
@@ -1058,7 +1102,7 @@ private struct PeerGroupChatSheet: View {
 
     private var chatContent: some View {
         VStack(spacing: 0) {
-            Text("Safe-Chat active · Phone numbers, emails & links are blocked. Long-press a message to report.")
+            Text(String(localized: "peers.group_chat.safe_banner", defaultValue: "Safe-Chat active · Phone numbers, emails & links are blocked. Long-press a message to report."))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1071,7 +1115,7 @@ private struct PeerGroupChatSheet: View {
                         ProgressView()
                             .padding(.top, 40)
                     } else if messages.isEmpty {
-                        Text("No messages yet. Say hello to your campus peers.")
+                        Text(String(localized: "peers.group_chat.empty", defaultValue: "No messages yet. Say hello to your campus peers."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(.top, 40)
@@ -1109,7 +1153,7 @@ private struct PeerGroupChatSheet: View {
 
             if canSend {
                 HStack(spacing: 8) {
-                    TextField("Message \(group.name)...", text: $draft, axis: .vertical)
+                    TextField(String(localized: "peers.group_chat.input_placeholder", defaultValue: "Message \(group.name)..."), text: $draft, axis: .vertical)
                         .lineLimit(1...4)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -1137,7 +1181,7 @@ private struct PeerGroupChatSheet: View {
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial)
             } else if isAdmin {
-                Text("Admin moderation view · Long-press any message to delete or clear reports.")
+                Text(String(localized: "peers.group_chat.admin_notice", defaultValue: "Admin moderation view · Long-press any message to delete or clear reports."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -1162,7 +1206,7 @@ private struct PeerGroupChatSheet: View {
                             .font(.caption2.bold())
                             .foregroundStyle(.secondary)
                         if let role = msg.sender?.role, role == "mentor" || role == "admin" {
-                            Text(role.capitalized)
+                            Text(role == "mentor" ? String(localized: "role.mentor", defaultValue: "Mentor") : String(localized: "tab.admin", defaultValue: "Admin"))
                                 .font(.system(size: 9, weight: .bold))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
@@ -1191,7 +1235,9 @@ private struct PeerGroupChatSheet: View {
                             Button {
                                 reportMessage(msg)
                             } label: {
-                                Label(reportedByMe ? "Already Reported" : "Report Message", systemImage: "flag")
+                                Label(reportedByMe
+                                      ? String(localized: "peers.group_chat.already_reported", defaultValue: "Already Reported")
+                                      : String(localized: "peers.group_chat.report_message", defaultValue: "Report Message"), systemImage: "flag")
                             }
                             .disabled(reportedByMe)
                         }
@@ -1199,14 +1245,14 @@ private struct PeerGroupChatSheet: View {
                             Button {
                                 dismissReports(for: msg)
                             } label: {
-                                Label("Dismiss Reports (\(msg.reportCount))", systemImage: "checkmark.shield")
+                                Label(String(localized: "peers.group_chat.dismiss_reports", defaultValue: "Dismiss Reports (\(msg.reportCount))"), systemImage: "checkmark.shield")
                             }
                         }
                         if isAdmin {
                             Button(role: .destructive) {
                                 deleteMessage(msg)
                             } label: {
-                                Label("Delete Message", systemImage: "trash")
+                                Label(String(localized: "peers.group_chat.delete_message", defaultValue: "Delete Message"), systemImage: "trash")
                             }
                         }
                     }
@@ -1219,11 +1265,11 @@ private struct PeerGroupChatSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     if isAdmin && msg.reportCount > 0 {
-                        Label("Reported (\(msg.reportCount))", systemImage: "exclamationmark.triangle.fill")
+                        Label(String(localized: "peers.group_chat.reported_count", defaultValue: "Reported (\(msg.reportCount))"), systemImage: "exclamationmark.triangle.fill")
                             .font(.caption2.bold())
                             .foregroundStyle(.orange)
                     } else if reportedByMe {
-                        Text("Reported")
+                        Text(String(localized: "peers.group_chat.reported", defaultValue: "Reported"))
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     }
@@ -1240,7 +1286,7 @@ private struct PeerGroupChatSheet: View {
                 ProgressView()
                     .padding(.top, 40)
             } else if members.isEmpty {
-                Text("No approved members yet.")
+                Text(String(localized: "peers.group_chat.members_empty", defaultValue: "No approved members yet."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.top, 40)
@@ -1263,7 +1309,7 @@ private struct PeerGroupChatSheet: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
                                     if item.user_id == currentUserId {
-                                        Text("You")
+                                        Text(String(localized: "common.you", defaultValue: "You"))
                                             .font(.caption2.bold())
                                             .foregroundStyle(.secondary)
                                     }

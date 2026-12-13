@@ -10,6 +10,18 @@ struct SessionsView: View {
         store.sessions.filter { !["cancelled", "completed"].contains($0.status.lowercased()) }.count
     }
 
+    private func localizedStatus(_ status: String) -> String {
+        switch status.lowercased() {
+        case "pending": return String(localized: "booking.status.pending", defaultValue: "Pending")
+        case "confirmed": return String(localized: "booking.status.confirmed", defaultValue: "Confirmed")
+        case "accepted": return String(localized: "booking.status.accepted", defaultValue: "Accepted")
+        case "completed": return String(localized: "booking.status.completed", defaultValue: "Completed")
+        case "cancelled": return String(localized: "booking.status.cancelled", defaultValue: "Cancelled")
+        case "declined": return String(localized: "booking.status.declined", defaultValue: "Declined")
+        default: return status
+        }
+    }
+
     private func loadReviewedBookings() async {
         guard SupabaseConfig.isConfigured else { return }
         if let ids = try? await SupabaseService.shared.fetchMyReviewedBookingIds() {
@@ -28,7 +40,7 @@ struct SessionsView: View {
                 }
                 Section {
                     if store.sessions.isEmpty {
-                        Text("No sessions booked yet.")
+                        Text(String(localized: "sessions.empty", defaultValue: "No sessions booked yet."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
@@ -37,7 +49,7 @@ struct SessionsView: View {
                                 HStack {
                                     Text(session.peerName).font(.headline)
                                     Spacer()
-                                    Text(session.status)
+                                    Text(localizedStatus(session.status))
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(session.status.lowercased() == "cancelled" ? .secondary : (session.status.lowercased() == "completed" ? .green : Color.crimzon))
                                 }
@@ -58,7 +70,7 @@ struct SessionsView: View {
                                     }
                                     Spacer()
                                     if ["pending", "confirmed"].contains(session.status.lowercased()) {
-                                        Button("Cancel") {
+                                        Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
                                             let prevStatus = session.status
                                             session.status = "Cancelled"
                                             cancelError = nil
@@ -68,7 +80,7 @@ struct SessionsView: View {
                                                         try await SupabaseService.shared.updateBookingStatus(id: rid, status: "cancelled")
                                                     } catch {
                                                         session.status = prevStatus
-                                                        cancelError = "Could not cancel booking: \(error.localizedDescription)"
+                                                        cancelError = String(localized: "sessions.error.cancel", defaultValue: "Could not cancel booking: \(error.localizedDescription)")
                                                     }
                                                 }
                                             }
@@ -79,11 +91,11 @@ struct SessionsView: View {
                                               let bookingId = session.remoteId,
                                               session.mentorId != nil {
                                         if reviewedBookingIds.contains(bookingId) {
-                                            Label("Reviewed", systemImage: "checkmark.seal.fill")
+                                            Label(String(localized: "sessions.reviewed", defaultValue: "Reviewed"), systemImage: "checkmark.seal.fill")
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(.green)
                                         } else {
-                                            Button("Rate Mentor") {
+                                            Button(String(localized: "sessions.rate_mentor", defaultValue: "Rate Mentor")) {
                                                 reviewTarget = session
                                             }
                                             .font(.caption.weight(.semibold))
@@ -97,9 +109,9 @@ struct SessionsView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Upcoming & Active")
+                        Text(String(localized: "sessions.section.upcoming", defaultValue: "Upcoming & Active"))
                         Spacer()
-                        Text("\(activeCount) Active")
+                        Text(String(localized: "sessions.active_count", defaultValue: "\(activeCount) Active"))
                             .font(.caption2.monospacedDigit().weight(.bold))
                             .foregroundStyle(Color.crimzon)
                     }
@@ -152,7 +164,7 @@ private struct MentorReviewSheet: View {
                 onSubmitted(bookingId)
                 dismiss()
             } catch {
-                submitError = "Could not submit review: \(error.localizedDescription)"
+                submitError = String(localized: "sessions.review.error.submit", defaultValue: "Could not submit review: \(error.localizedDescription)")
             }
         }
     }
@@ -191,13 +203,13 @@ private struct MentorReviewSheet: View {
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Text("Score (Out of 10)")
+                    Text(String(localized: "sessions.review.score_header", defaultValue: "Score (Out of 10)"))
                 } footer: {
-                    Text("Selected: \(rating)/10. Ratings update your mentor's Aura score.")
+                    Text(String(localized: "sessions.review.score_footer", defaultValue: "Selected: \(rating)/10. Ratings update your mentor's Aura score."))
                 }
 
-                Section("Comment (Optional)") {
-                    TextField("Share what was most helpful...", text: $comment, axis: .vertical)
+                Section(String(localized: "sessions.review.comment_header", defaultValue: "Comment (Optional)")) {
+                    TextField(String(localized: "sessions.review.comment_placeholder", defaultValue: "Share what was most helpful..."), text: $comment, axis: .vertical)
                         .lineLimit(3...5)
                 }
 
@@ -211,16 +223,16 @@ private struct MentorReviewSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(AltiqBackground())
-            .navigationTitle("Rate Mentor")
+            .navigationTitle(String(localized: "sessions.rate_mentor", defaultValue: "Rate Mentor"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
                         .foregroundStyle(.secondary)
                 }
                 .hideGlassBackground()
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(isSubmitting ? "Sending..." : "Submit") {
+                    Button(isSubmitting ? String(localized: "common.sending", defaultValue: "Sending...") : String(localized: "common.submit", defaultValue: "Submit")) {
                         submit()
                     }
                     .font(.subheadline.bold())
