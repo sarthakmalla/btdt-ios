@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>BTDT checks busy times on your Apple Calendar so students only see open booking slots. Event titles and details are never stored.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

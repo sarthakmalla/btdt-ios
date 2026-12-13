@@ -1,6 +1,7 @@
 import Foundation
 import AuthenticationServices
 import CryptoKit
+import EventKit
 import Security
 import UIKit
 
@@ -178,6 +179,48 @@ struct RemoteMentorReview: Codable, Identifiable {
 
 private struct RemoteReviewedBookingRef: Codable {
     let booking_id: String
+}
+
+struct RemoteBusySlot: Codable {
+    let start_at: String
+    let end_at: String
+}
+
+enum CalendarSyncManager {
+    enum SyncError: LocalizedError {
+        case accessDenied
+
+        var errorDescription: String? {
+            switch self {
+            case .accessDenied:
+                return "Apple Calendar access was denied. Enable Calendar permission in iOS Settings to sync busy times."
+            }
+        }
+    }
+
+    static func requestAccessAndFetchBusyIntervals(daysAhead: Int = 14) async throws -> [DateInterval] {
+        let store = EKEventStore()
+        let granted = try await store.requestFullAccessToEvents()
+        guard granted else { throw SyncError.accessDenied }
+
+        let now = Date()
+        let end = Calendar.current.date(byAdding: .day, value: max(1, daysAhead), to: now) ?? now.addingTimeInterval(14 * 86_400)
+        let predicate = store.predicateForEvents(withStart: now, end: end, calendars: nil)
+        let rawIntervals = store.events(matching: predicate)
+            .filter { $0.availability != .free && $0.endDate > $0.startDate && $0.endDate > now }
+            .map { DateInterval(start: max($0.startDate, now), end: min($0.endDate, end)) }
+            .sorted { $0.start < $1.start }
+
+        var merged: [DateInterval] = []
+        for interval in rawIntervals {
+            if let last = merged.last, interval.start <= last.end {
+                merged[merged.count - 1] = DateInterval(start: last.start, end: max(last.end, interval.end))
+            } else {
+                merged.append(interval)
+            }
+        }
+        return merged
+    }
 }
 
 final class WebAuthContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
@@ -1422,6 +1465,49 @@ final class SupabaseService: ObservableObject {
         req.setValue("return=representation", forHTTPHeaderField: "Prefer")
         let data = try await perform(req)
         return try JSONDecoder().decode([RemoteMentorReview].self, from: data).first
+    }
+
+    func fetchMentorBusySlots(mentorId: String) async throws -> [DateInterval] {
+        guard SupabaseConfig.isConfigured else { return [] }
+        let nowIso = BTDTStore.iso8601String(from: Date())
+        let encodedNow = nowIso.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? nowIso
+        guard let req = makeRequest(
+            path: "/rest/v1/mentor_busy_slots?mentor_id=eq.\(mentorId)&end_at=gte.\(encodedNow)&select=start_at,end_at&order=start_at.asc"
+        ) else {
+            return []
+        }
+        let data = try await perform(req)
+        let rows = try JSONDecoder().decode([RemoteBusySlot].self, from: data)
+        return rows.compactMap { row in
+            guard let start = BTDTStore.parseISO8601(row.start_at),
+                  let end = BTDTStore.parseISO8601(row.end_at),
+                  end > start else { return nil }
+            return DateInterval(start: start, end: end)
+        }
+    }
+
+    func clearMyBusySlots() async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId,
+              let req = makeRequest(path: "/rest/v1/mentor_busy_slots?mentor_id=eq.\(uid)", method: "DELETE") else {
+            return
+        }
+        try await perform(req)
+    }
+
+    func replaceMyBusySlots(_ intervals: [DateInterval]) async throws {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        try await clearMyBusySlots()
+        guard !intervals.isEmpty else { return }
+        let rows: [[String: String]] = intervals.map { interval in
+            [
+                "mentor_id": uid,
+                "start_at": BTDTStore.iso8601String(from: interval.start),
+                "end_at": BTDTStore.iso8601String(from: interval.end)
+            ]
+        }
+        let body = try JSONSerialization.data(withJSONObject: rows)
+        guard let req = makeRequest(path: "/rest/v1/mentor_busy_slots", method: "POST", body: body) else { return }
+        try await perform(req)
     }
 
     func fetchKitTasks() async throws -> [RemoteKitTask] {
