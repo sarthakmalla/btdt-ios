@@ -738,7 +738,7 @@ final class BTDTStore: ObservableObject {
         guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         let defaultTitles = Set(Self.defaultKitTasks(from: self.homeCountry, to: self.targetCountry, userId: uid ?? "local").map { $0.title.lowercased() })
         let mappedRemote = (fetchedTasks ?? []).map { t -> KitTask in
-            let isCustomTask = !defaultTitles.contains(t.title.lowercased())
+            let isCustomTask = !defaultTitles.contains(t.title.lowercased()) && !anyDefaultIds.contains(UUID(uuidString: t.id) ?? UUID())
             let originLabel: String
             if t.mentor_id?.isEmpty == false {
                 originLabel = "Mentor task"
@@ -762,7 +762,11 @@ final class BTDTStore: ObservableObject {
                 isCustom: isCustomTask
             )
         }
-        if fetchedTasks != nil || !self.homeCountry.isEmpty {
+        if fetchedTasks != nil {
+            // Server is the source of truth: replace (not union) the local cache.
+            self.kitTasks = Self.mergeKitTasks(existing: mappedRemote, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
+            saveCustomKitTasks(self.kitTasks, for: uid)
+        } else if !self.homeCountry.isEmpty {
             let localCustom = Self.loadCustomKitTasks(for: uid)
             self.kitTasks = Self.mergeKitTasks(existing: mappedRemote + localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
         }
@@ -900,6 +904,7 @@ final class BTDTStore: ObservableObject {
                 updatedByMentor: "Assigned to \(sName)",
                 mentorNote: t.mentor_note ?? "",
                 isDone: t.is_done,
+        let anyDefaultIds = Self.allDefaultKitTaskIds(userId: uid ?? "local")
                 decision: t.decision,
                 recipientEmail: sName,
                 mentorId: t.mentor_id,
@@ -1026,7 +1031,8 @@ final class BTDTStore: ObservableObject {
     var completedKitCount: Int { kitTasks.filter(\.isDone).count }
 
     func saveCustomKitTasks(_ tasks: [KitTask], for uid: String? = nil) {
-        let customs = tasks.filter(\.isCustom)
+        // Never cache mentor-assigned tasks locally; the server owns them.
+        let customs = tasks.filter { $0.isCustom && $0.mentorId == nil }
         let key = "btdt_custom_kit_tasks_\(uid ?? SupabaseService.shared.currentUserId ?? "local")"
         if let data = try? JSONEncoder().encode(customs) {
             UserDefaults.standard.set(data, forKey: key)
@@ -1101,21 +1107,30 @@ final class BTDTStore: ObservableObject {
         guard let data, let decoded = try? JSONDecoder().decode([KitTask].self, from: data) else {
             return []
         }
-        return decoded
+        return decoded.filter { $0.mentorId == nil }
+    }
+
+    /// Stable ids of default tasks for every destination, so stale defaults from a previous country aren't treated as custom.
+    static func allDefaultKitTaskIds(userId: String) -> Set<UUID> {
+        let destinations = ["Germany", "Poland", "United Kingdom", "United States", "Netherlands", "Switzerland", "Canada", "Australia", "Other"]
+        return Set(destinations.flatMap { defaultKitTasks(from: "", to: $0, userId: userId).map(\.id) })
     }
 
     static func mergeKitTasks(existing: [KitTask], origin: String, destination: String, userId: String = "local") -> [KitTask] {
         let defaults = defaultKitTasks(from: origin, to: destination, userId: userId)
-        let defaultTitles = Set(defaults.map { $0.title.lowercased() })
-        var byTitle: [String: KitTask] = [:]
+        let defaultIds = Set(defaults.map(\.id))
+        let staleDefaultIds = allDefaultKitTaskIds(userId: userId).subtracting(defaultIds)
+        var byId: [UUID: KitTask] = [:]
         var extraTasks: [KitTask] = []
         var seenExtraTitles: Set<String> = []
 
         for task in existing {
             let key = task.title.lowercased()
-            if defaultTitles.contains(key) {
-                if byTitle[key] == nil {
-                    byTitle[key] = task
+            if staleDefaultIds.contains(task.id) { continue }
+            let matchId = defaultIds.contains(task.id) ? task.id : defaults.first(where: { $0.title.lowercased() == key })?.id
+            if let matchId {
+                if byId[matchId] == nil {
+                    byId[matchId] = task
                 }
             } else if !seenExtraTitles.contains(key) {
                 seenExtraTitles.insert(key)
@@ -1123,7 +1138,7 @@ final class BTDTStore: ObservableObject {
             }
         }
 
-        let mergedDefaults = defaults.map { byTitle[$0.title.lowercased()] ?? $0 }
+        let mergedDefaults = defaults.map { byId[$0.id] ?? $0 }
         return extraTasks + mergedDefaults
     }
 
