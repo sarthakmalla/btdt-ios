@@ -528,11 +528,20 @@ private struct MentorDetailSheet: View {
                             .foregroundStyle(.secondary)
                         Text(mentor.languages.joined(separator: " · "))
                             .font(.subheadline.weight(.semibold))
-                        if let days = mentor.availableDaysLabel, let start = mentor.availableStart, let end = mentor.availableEnd {
-                            let orderedDays = BTDTStore.orderedWeekdays(days.split(separator: ",").map(String.init)).joined(separator: ", ")
-                            Text("Available \(orderedDays) · \(start)–\(end)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        if let summary = BTDTStore.convertedAvailabilitySummary(
+                            daysLabel: mentor.availableDaysLabel,
+                            start: mentor.availableStart,
+                            end: mentor.availableEnd,
+                            mentorTzId: mentor.availableTz
+                        ) {
+                            Text(summary.studentLine)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.primary)
+                            if let mentorLine = summary.mentorLine {
+                                Text(mentorLine)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Text(mentor.isOnline ? "Online now · Typically replies in ~\(mentor.replyMinutes) min" : "Typically replies in ~\(mentor.replyMinutes) min")
                             .font(.caption)
@@ -606,31 +615,17 @@ private struct BookSessionSheet: View {
         return out
     }
     private var slots: [String] {
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "EEE"
-        let cal = Calendar.current
-        let allowedDays = Set(
-            (mentor.availableDaysLabel ?? "")
-                .split(separator: ",")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                .filter { !$0.isEmpty }
+        var picked = BTDTStore.convertedUpcomingSlots(
+            daysLabel: mentor.availableDaysLabel,
+            start: mentor.availableStart,
+            end: mentor.availableEnd,
+            mentorTzId: mentor.availableTz
         )
-        let windowText: String
-        if let start = mentor.availableStart, !start.isEmpty, let end = mentor.availableEnd, !end.isEmpty {
-            windowText = "\(start)–\(end)"
-        } else {
-            windowText = "Flexible"
-        }
-        var picked: [String] = []
-        for offset in 1...7 where picked.count < 2 {
-            guard let date = cal.date(byAdding: .day, value: offset, to: Date()) else { continue }
-            let dayName = fmt.string(from: date)
-            if allowedDays.isEmpty || allowedDays.contains(dayName.lowercased()) {
-                picked.append("\(dayName) · \(windowText)")
-            }
-        }
         if picked.isEmpty {
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.dateFormat = "EEE"
+            let cal = Calendar.current
             let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
             let dayAfter = cal.date(byAdding: .day, value: 2, to: Date()) ?? Date()
             picked = ["\(fmt.string(from: tomorrow)) · Morning", "\(fmt.string(from: dayAfter)) · Evening"]
