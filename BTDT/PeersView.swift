@@ -412,40 +412,60 @@ struct PeersView: View {
                         activeSheet = nil
                     })
                 case .book(let mentor):
-                    BookSessionSheet(mentor: mentor) { tier, slot in
+                    BookSessionSheet(mentor: mentor) { cleanTier, scheduledAt, slotLabel, topicNote in
+                        let formattedSlot = BTDTStore.formatScheduledSlot(scheduledAt)
+                        let displayDateLabel = (slotLabel.isEmpty || slotLabel == formattedSlot)
+                            ? formattedSlot
+                            : "\(formattedSlot) · \(slotLabel)"
                         if let mentorId = mentor.remoteId {
-                            let duplicate = store.sessions.contains {
-                                $0.mentorId == mentorId
-                                && ["pending", "confirmed"].contains($0.status.lowercased())
-                                && $0.dateLabel == slot
+                            let duplicate = store.sessions.contains { existing in
+                                guard existing.mentorId == mentorId,
+                                      ["pending", "confirmed"].contains(existing.status.lowercased()) else {
+                                    return false
+                                }
+                                if let existingDate = existing.scheduledAt,
+                                   abs(existingDate.timeIntervalSince(scheduledAt)) < 60 {
+                                    return true
+                                }
+                                return existing.dateLabel == displayDateLabel || existing.dateLabel == slotLabel
                             }
                             if duplicate {
-                                throw NSError(domain: "BTDTBooking", code: 409, userInfo: [NSLocalizedDescriptionKey: "You already have an active booking with \(mentor.name) for \(slot)."])
+                                throw NSError(domain: "BTDTBooking", code: 409, userInfo: [NSLocalizedDescriptionKey: "You already have an active booking with \(mentor.name) for this time slot."])
                             }
-                            let cleanTier: String
-                            let price: Int
-                            if tier.contains("Async") {
-                                cleanTier = "Async Q&A"; price = 15
-                            } else if tier.contains("Airport") {
-                                cleanTier = "Airport Concierge"; price = 80
-                            } else {
-                                cleanTier = "1-on-1 Video Call"; price = 25
-                            }
-                            guard let created = try await SupabaseService.shared.createBooking(mentorId: mentorId, tier: cleanTier, priceEur: price, notes: slot) else {
+                            guard let created = try await SupabaseService.shared.createBooking(
+                                mentorId: mentorId,
+                                tier: cleanTier,
+                                priceEur: 0,
+                                scheduledAt: scheduledAt,
+                                slotLabel: slotLabel,
+                                notes: topicNote
+                            ) else {
                                 throw NSError(domain: "BTDTBooking", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to create booking. Please check your connection."])
                             }
+                            let resolvedPrice = created.price_eur
                             let newSession = SessionBooking(
                                 id: UUID(uuidString: created.id) ?? BTDTStore.deterministicUUID(seed: "session:\(created.id)"),
                                 remoteId: created.id,
                                 mentorId: mentorId,
                                 peerName: mentor.name,
-                                type: "\(cleanTier) (€\(price))",
-                                dateLabel: slot,
+                                type: BTDTStore.formatTierWithPrice(tier: cleanTier, priceEur: resolvedPrice),
+                                dateLabel: displayDateLabel,
+                                scheduledAt: scheduledAt,
+                                topic: topicNote,
+                                priceEur: resolvedPrice,
                                 status: "Pending"
                             )
                             store.sessions.insert(newSession, at: 0)
                         } else {
-                            let newSession = SessionBooking(peerName: mentor.name, type: tier, dateLabel: slot, status: "Pending")
+                            let newSession = SessionBooking(
+                                peerName: mentor.name,
+                                type: BTDTStore.formatTierWithPrice(tier: cleanTier, priceEur: 0),
+                                dateLabel: displayDateLabel,
+                                scheduledAt: scheduledAt,
+                                topic: topicNote,
+                                priceEur: 0,
+                                status: "Pending"
+                            )
                             store.sessions.insert(newSession, at: 0)
                         }
                         activeSheet = nil
@@ -580,152 +600,233 @@ private struct BookSessionSheet: View {
     @EnvironmentObject var store: BTDTStore
     @Environment(\.dismiss) private var dismiss
     let mentor: Peer
-    let onConfirm: (String, String) async throws -> Void
+    let onConfirm: (String, Date, String, String) async throws -> Void
 
     @State private var selectedTier = ""
-    @State private var selectedSlot = ""
+    @State private var selectedSlotLabel = ""
+    @State private var useCustomDate = false
+    @State private var customDate: Date = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86400)
+    @State private var topicNote = ""
     @State private var isBooking = false
     @State private var bookingError: String? = nil
     @State private var mentorBusySlots: [DateInterval] = []
 
     private var tiers: [String] {
         var out: [String] = []
-        if mentor.acceptAsync { out.append("Async Q&A (€15)") }
-        if mentor.acceptCalls { out.append("1-on-1 Video Call (€25)") }
-        if mentor.acceptPickup { out.append("Airport Concierge (€80)") }
+        if mentor.acceptAsync { out.append("Async Q&A") }
+        if mentor.acceptCalls { out.append("1-on-1 Video Call") }
+        if mentor.acceptPickup { out.append("Airport Concierge") }
         return out
     }
-    private var slots: [String] {
-        var picked = BTDTStore.convertedUpcomingSlots(
+
+    private var slotOptions: [BookableSlotOption] {
+        BTDTStore.upcomingSlotOptions(
             daysLabel: mentor.availableDaysLabel,
             start: mentor.availableStart,
             end: mentor.availableEnd,
             mentorTzId: mentor.availableTz,
+            limit: 2,
             busyIntervals: mentorBusySlots
         )
-        if picked.isEmpty {
-            let fmt = DateFormatter()
-            fmt.locale = Locale(identifier: "en_US_POSIX")
-            fmt.dateFormat = "EEE"
-            let cal = Calendar.current
-            let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-            let dayAfter = cal.date(byAdding: .day, value: 2, to: Date()) ?? Date()
-            picked = ["\(fmt.string(from: tomorrow)) · Morning", "\(fmt.string(from: dayAfter)) · Evening"]
-        }
-        picked.append("Next Available")
-        return picked
     }
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    PeerAvatarView(name: mentor.name, avatarUrl: mentor.avatarUrl, size: 42)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(mentor.name).font(.headline)
-                        Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-
-                if tiers.isEmpty {
-                    Text("This mentor is currently not accepting new bookings.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.cardSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("SESSION TYPE")
-                            .font(.caption2.monospaced().weight(.bold))
-                            .foregroundStyle(.secondary)
-                        ForEach(tiers, id: \.self) { tier in
-                            let selected = selectedTier == tier
-                            Button { selectedTier = tier } label: {
-                                HStack {
-                                    Text(tier).font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    if selected {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.crimzon)
-                                    }
-                                }
-                                .padding(12)
-                                .background(selected ? Color.crimzon.opacity(0.14) : Color.cardSurface)
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 12) {
+                        PeerAvatarView(name: mentor.name, avatarUrl: mentor.avatarUrl, size: 42)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(mentor.name).font(.headline)
+                            Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        Text("Free Beta")
+                            .font(.caption2.monospaced().weight(.bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.green.opacity(0.14))
+                            .foregroundStyle(.green)
+                            .clipShape(Capsule())
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("TIME SLOT")
-                            .font(.caption2.monospaced().weight(.bold))
+                    if tiers.isEmpty {
+                        Text("This mentor is currently not accepting new bookings.")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            ForEach(slots, id: \.self) { slot in
-                                let selected = selectedSlot == slot
-                                Button { selectedSlot = slot } label: {
-                                    Text(slot)
-                                        .font(.caption.weight(.semibold))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.75)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 10)
-                                        .padding(.horizontal, 6)
-                                        .background(selected ? Color.crimzon : Color.cardSurface)
-                                        .foregroundStyle(selected ? .white : .primary)
-                                        .overlay(Capsule().stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
-                                        .clipShape(Capsule())
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("SESSION TYPE")
+                                .font(.caption2.monospaced().weight(.bold))
+                                .foregroundStyle(.secondary)
+                            ForEach(tiers, id: \.self) { tier in
+                                let selected = selectedTier == tier
+                                Button { selectedTier = tier } label: {
+                                    HStack {
+                                        Text(tier).font(.subheadline.weight(.semibold))
+                                        Spacer()
+                                        Text("Free (Beta)")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.green)
+                                        if selected {
+                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.crimzon)
+                                        }
+                                    }
+                                    .padding(12)
+                                    .background(selected ? Color.crimzon.opacity(0.14) : Color.cardSurface)
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                    }
-                }
 
-                if let bookingError {
-                    Text(bookingError)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
-                }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("TIME SLOT")
+                                .font(.caption2.monospaced().weight(.bold))
+                                .foregroundStyle(.secondary)
+                            VStack(spacing: 8) {
+                                ForEach(slotOptions) { option in
+                                    let selected = !useCustomDate && selectedSlotLabel == option.label
+                                    Button {
+                                        useCustomDate = false
+                                        selectedSlotLabel = option.label
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "calendar.badge.clock")
+                                                .font(.caption)
+                                            Text(option.label)
+                                                .font(.caption.weight(.semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.8)
+                                            Spacer()
+                                            if selected {
+                                                Image(systemName: "checkmark.circle.fill")
+                                            }
+                                        }
+                                        .padding(.vertical, 10)
+                                        .padding(.horizontal, 12)
+                                        .background(selected ? Color.crimzon : Color.cardSurface)
+                                        .foregroundStyle(selected ? .white : .primary)
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
 
-                Spacer()
+                                Button {
+                                    useCustomDate = true
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "clock.badge.checkmark")
+                                            .font(.caption)
+                                        Text(useCustomDate ? "Custom · \(BTDTStore.formatScheduledSlot(customDate))" : "Pick Custom Date & Time")
+                                            .font(.caption.weight(.semibold))
+                                        Spacer()
+                                        if useCustomDate {
+                                            Image(systemName: "checkmark.circle.fill")
+                                        }
+                                    }
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 12)
+                                    .background(useCustomDate ? Color.crimzon : Color.cardSurface)
+                                    .foregroundStyle(useCustomDate ? .white : .primary)
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(useCustomDate ? Color.crimzon : Color.surfaceBorder, lineWidth: 0.8))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
 
-                Button {
-                    guard !isBooking, !tiers.isEmpty else { return }
-                    let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "1-on-1 Video Call (€25)") : selectedTier
-                    let chosenSlot = selectedSlot.isEmpty ? (slots.first ?? "Next Available") : selectedSlot
-                    bookingError = nil
-                    isBooking = true
-                    Task {
-                        defer { isBooking = false }
-                        do {
-                            try await onConfirm(chosenTier, chosenSlot)
-                        } catch {
-                            bookingError = error.localizedDescription
+                                if useCustomDate {
+                                    DatePicker(
+                                        "Session start",
+                                        selection: $customDate,
+                                        in: Date().addingTimeInterval(1800)...,
+                                        displayedComponents: [.date, .hourAndMinute]
+                                    )
+                                    .datePickerStyle(.compact)
+                                    .font(.caption.weight(.semibold))
+                                    .tint(Color.crimzon)
+                                    .padding(10)
+                                    .background(Color.cardSurface)
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("TOPIC / QUESTION")
+                                .font(.caption2.monospaced().weight(.bold))
+                                .foregroundStyle(.secondary)
+                            TextField("What would you like help with? (e.g., visa docs, dorms, course selection)", text: $topicNote, axis: .vertical)
+                                .lineLimit(2...4)
+                                .font(.subheadline)
+                                .padding(12)
+                                .background(Color.cardSurface)
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
-                } label: {
-                    HStack {
-                        if isBooking { ProgressView().tint(.white) }
-                        Text(isBooking ? "Booking..." : "Confirm Booking")
-                            .font(.headline)
+
+                    if let bookingError {
+                        Text(bookingError)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.crimzon.opacity(isBooking || tiers.isEmpty ? 0.45 : 1.0))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
+
+                    Button {
+                        guard !isBooking, !tiers.isEmpty else { return }
+                        let trimmedTopic = topicNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmedTopic.isEmpty else {
+                            bookingError = "Please enter a topic or question so your mentor can prepare."
+                            return
+                        }
+                        let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "1-on-1 Video Call") : selectedTier
+                        let chosenDate: Date
+                        let chosenSlotLabel: String
+                        if useCustomDate {
+                            chosenDate = customDate
+                            chosenSlotLabel = BTDTStore.formatScheduledSlot(customDate)
+                        } else if let picked = slotOptions.first(where: { $0.label == selectedSlotLabel }) ?? slotOptions.first {
+                            chosenDate = picked.startDate
+                            chosenSlotLabel = picked.label
+                        } else {
+                            chosenDate = customDate
+                            chosenSlotLabel = BTDTStore.formatScheduledSlot(customDate)
+                        }
+                        bookingError = nil
+                        isBooking = true
+                        Task {
+                            defer { isBooking = false }
+                            do {
+                                try await onConfirm(chosenTier, chosenDate, chosenSlotLabel, trimmedTopic)
+                            } catch {
+                                bookingError = error.localizedDescription
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            if isBooking { ProgressView().tint(.white) }
+                            Text(isBooking ? "Booking..." : "Confirm Free Beta Booking")
+                                .font(.headline)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.crimzon.opacity(isBooking || tiers.isEmpty ? 0.45 : 1.0))
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBooking || tiers.isEmpty)
                 }
-                .buttonStyle(.plain)
-                .disabled(isBooking || tiers.isEmpty)
+                .padding(20)
             }
-            .padding(20)
             .background(AltiqBackground())
             .navigationTitle("Book Session")
             .navigationBarTitleDisplayMode(.inline)
@@ -737,18 +838,18 @@ private struct BookSessionSheet: View {
             }
             .onAppear {
                 if selectedTier.isEmpty || !tiers.contains(selectedTier) {
-                    selectedTier = tiers.contains("1-on-1 Video Call (€25)") ? "1-on-1 Video Call (€25)" : (tiers.first ?? "")
+                    selectedTier = tiers.contains("1-on-1 Video Call") ? "1-on-1 Video Call" : (tiers.first ?? "")
                 }
-                if selectedSlot.isEmpty {
-                    selectedSlot = slots.first ?? "Next Available"
+                if selectedSlotLabel.isEmpty {
+                    selectedSlotLabel = slotOptions.first?.label ?? ""
                 }
             }
             .task(id: mentor.remoteId) {
                 guard mentor.calendarConnected, let mentorId = mentor.remoteId else { return }
                 if let busy = try? await SupabaseService.shared.fetchMentorBusySlots(mentorId: mentorId) {
                     mentorBusySlots = busy
-                    if !slots.contains(selectedSlot) {
-                        selectedSlot = slots.first ?? "Next Available"
+                    if !slotOptions.contains(where: { $0.label == selectedSlotLabel }) {
+                        selectedSlotLabel = slotOptions.first?.label ?? ""
                     }
                 }
             }

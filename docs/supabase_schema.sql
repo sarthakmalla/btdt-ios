@@ -53,9 +53,10 @@ create table if not exists public.bookings (
   student_id uuid references public.profiles(id) on delete cascade not null,
   mentor_id uuid references public.profiles(id) on delete cascade not null,
   tier text not null check (tier in ('Async Q&A', '1-on-1 Video Call', 'Airport Concierge')),
-  price_eur integer not null,
+  price_eur integer not null default 0 check (price_eur >= 0),
   status text not null default 'pending' check (status in ('pending', 'confirmed', 'completed', 'cancelled')),
   scheduled_at timestamptz,
+  slot_label text not null default '',
   notes text default '',
   created_at timestamptz not null default now()
 );
@@ -221,21 +222,25 @@ create or replace function public.enforce_booking_integrity()
 returns trigger as $$
 begin
   if tg_op = 'INSERT' then
-    if new.tier = 'Async Q&A' then new.price_eur := 15;
-    elsif new.tier = '1-on-1 Video Call' then new.price_eur := 25;
-    elsif new.tier = 'Airport Concierge' then new.price_eur := 80;
-    else raise exception 'Unsupported booking tier';
+    if new.tier not in ('Async Q&A', '1-on-1 Video Call', 'Airport Concierge') then
+      raise exception 'Unsupported booking tier';
     end if;
     if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+      new.price_eur := 0;
       new.status := 'pending';
+    else
+      new.price_eur := greatest(coalesce(new.price_eur, 0), 0);
     end if;
   elsif tg_op = 'UPDATE' then
     if not public.is_admin() and current_user not in ('postgres', 'service_role') then
       if new.student_id is distinct from old.student_id
          or new.mentor_id is distinct from old.mentor_id
          or new.tier is distinct from old.tier
-         or new.price_eur is distinct from old.price_eur then
-        raise exception 'Booking parties, tier, and price cannot be modified';
+         or new.price_eur is distinct from old.price_eur
+         or new.scheduled_at is distinct from old.scheduled_at
+         or new.slot_label is distinct from old.slot_label
+         or new.notes is distinct from old.notes then
+        raise exception 'Booking parties, schedule, topic, tier, and price cannot be modified';
       end if;
       if new.status is distinct from old.status then
         if auth.uid() = old.student_id then
