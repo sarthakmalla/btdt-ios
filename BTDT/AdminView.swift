@@ -62,29 +62,6 @@ struct AdminView: View {
 
     var body: some View {
         List {
-            Section {
-                    HStack {
-                        Text(String(localized: "admin.console_title", defaultValue: "Admin Console"))
-                            .font(.headline)
-                        Spacer()
-                        Button {
-                            Task { await loadData() }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.crimzon)
-                        }
-                        .buttonStyle(.borderless)
-                        Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
-                            store.signOut()
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
-                        .buttonStyle(.borderless)
-                        .padding(.leading, 8)
-                    }
-                }
-
                 if !SupabaseConfig.isConfigured {
                     Section {
                         Label(String(localized: "admin.supabase_not_configured", defaultValue: "Supabase keys not configured yet. See docs/SERVER_SETUP.md."), systemImage: "exclamationmark.triangle.fill")
@@ -150,7 +127,17 @@ struct AdminView: View {
                                     }
                                 }
                                 if let idUrlStr = profile.student_id_url, !idUrlStr.isEmpty {
-                                    AdminSignedImage(urlString: idUrlStr)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Label(
+                                            String(localized: "admin.student_id_card", defaultValue: "Student ID Card Verification"),
+                                            systemImage: "person.text.rectangle"
+                                        )
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Color.crimzon)
+
+                                        AdminSignedImage(urlString: idUrlStr)
+                                    }
+                                    .padding(.top, 2)
                                 }
                                 HStack(spacing: 12) {
                                     Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
@@ -365,6 +352,31 @@ struct AdminView: View {
             await loadData()
         }
         .scrollContentBackground(.hidden)
+        .navigationTitle(String(localized: "admin.console_title", defaultValue: "Admin Console"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    Task { await loadData() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.crimzon)
+                }
+                .disabled(isLoading)
+                .accessibilityLabel(String(localized: "common.refresh", defaultValue: "Refresh"))
+            }
+            .hideGlassBackground()
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
+                    store.signOut()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.red)
+            }
+            .hideGlassBackground()
+        }
         .task {
             await loadData()
         }
