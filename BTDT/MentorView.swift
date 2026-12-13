@@ -368,6 +368,36 @@ private struct MentorRequestsTab: View {
         }
     }
 
+    private func openChat(for req: MentorRequest) {
+        func existing() -> ChatThread? {
+            store.mentorThreads.first(where: { $0.peer.remoteId != nil && $0.peer.remoteId == req.studentId })
+        }
+        if let t = existing() {
+            store.activeThreadId = t.id
+            store.mentorTab = 0
+            return
+        }
+        guard let sId = req.studentId, let mId = SupabaseService.shared.currentUserId else {
+            requestError = "Could not open chat: student profile unavailable."
+            return
+        }
+        requestError = nil
+        Task {
+            do {
+                _ = try await SupabaseService.shared.createOrGetThread(studentId: sId, mentorId: mId)
+                await store.loadFromSupabase()
+                if let t = existing() {
+                    store.activeThreadId = t.id
+                    store.mentorTab = 0
+                } else {
+                    requestError = "Could not open chat. Please try again."
+                }
+            } catch {
+                requestError = "Could not open chat: \(error.localizedDescription)"
+            }
+        }
+    }
+
     private func updateRequestStatus(_ req: MentorRequest, newLocal: String, newRemote: String, createThread: Bool = false) {
         guard let idx = store.mentorRequests.firstIndex(where: { $0.id == req.id }) else { return }
         let prev = store.mentorRequests[idx].status
@@ -547,7 +577,7 @@ private struct MentorRequestsTab: View {
                                     }
                                     Spacer()
                                     Button("Open Chat") {
-                                        store.mentorTab = 0
+                                        openChat(for: req)
                                     }
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
@@ -725,6 +755,7 @@ private struct MentorMenteesTab: View {
                 await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
+            .modifier(ActiveThreadPush(threads: $store.mentorThreads))
             .sheet(isPresented: $showChecklistSheet) {
                 NavigationStack {
                     Form {
