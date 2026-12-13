@@ -518,6 +518,47 @@ private struct MentorDetailSheet: View {
     let onMessage: () -> Void
     let onBook: () -> Void
 
+    private var cleanedHomeCountry: String? {
+        let s = mentor.homeCountry?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return s.isEmpty ? nil : s
+    }
+
+    private var cleanedTargetUniversity: String? {
+        let s = mentor.targetUniversity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return s.isEmpty ? nil : s
+    }
+
+    private var cleanedTargetCountry: String? {
+        let s = mentor.targetCountry?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return s.isEmpty ? nil : s
+    }
+
+    private var campusRouteHeadline: String? {
+        switch (cleanedHomeCountry, cleanedTargetUniversity, cleanedTargetCountry) {
+        case let (home?, uni?, _):
+            return "\(home) → \(uni)"
+        case let (nil, uni?, _):
+            return uni
+        case let (home?, nil, country?):
+            return "\(home) → \(country)"
+        case let (nil, nil, country?):
+            return country
+        case let (home?, nil, nil):
+            return home
+        case (nil, nil, nil):
+            return nil
+        }
+    }
+
+    private var campusCountrySubtitle: String? {
+        guard let uni = cleanedTargetUniversity,
+              let country = cleanedTargetCountry,
+              !uni.localizedCaseInsensitiveContains(country) else {
+            return nil
+        }
+        return country
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -536,11 +577,41 @@ private struct MentorDetailSheet: View {
                         Spacer()
                     }
 
+                    if let routeHeadline = campusRouteHeadline {
+                        HStack(spacing: 10) {
+                            Image(systemName: "graduationcap.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.crimzon)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(routeHeadline)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if let country = campusCountrySubtitle {
+                                    Text(country)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.cardSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
                     VStack(alignment: .leading, spacing: 6) {
                         Text(String(localized: "peers.detail.about", defaultValue: "ABOUT"))
                             .font(.caption2.monospaced().weight(.bold))
                             .foregroundStyle(.secondary)
-                        Text(mentor.bio.isEmpty ? String(localized: "peers.bio.fallback", defaultValue: "Verified campus mentor on BTDT.") : mentor.bio)
+                        let fallbackBio: String = {
+                            if let uni = cleanedTargetUniversity {
+                                return String(localized: "peers.bio.fallback_uni", defaultValue: "Verified campus mentor at \(uni).")
+                            }
+                            return String(localized: "peers.bio.fallback", defaultValue: "Verified campus mentor on BTDT.")
+                        }()
+                        Text(mentor.bio.isEmpty ? fallbackBio : mentor.bio)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
