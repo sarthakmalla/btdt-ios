@@ -168,7 +168,7 @@ struct KitZoneDetailView: View {
                                 }
                                 Text(task.updatedByMentor)
                                     .font(.caption2.weight(.medium))
-                                    .foregroundStyle(Color.crimzon)
+                                    .foregroundStyle(task.updatedByMentor == "Default checklist item" ? Color.secondary : Color.crimzon)
                             }
                         }
                         .padding(.vertical, 4)
@@ -183,7 +183,7 @@ struct KitZoneDetailView: View {
                 }
             }
 
-            Section("Add Custom / Mentor Task") {
+            Section("Add Custom Task") {
                 HStack {
                     TextField("e.g. Bring notarized birth certificate", text: $newTaskTitle)
                     Button("Add") {
