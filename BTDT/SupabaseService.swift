@@ -181,6 +181,24 @@ final class SupabaseService: ObservableObject {
     @Published var recoveryError: String? = nil
     @Published var passwordResetSuccessNotice: String? = nil
 
+    // Isolated in-memory email confirmation callback state (never persisted until accepted)
+    struct PendingEmailConfirmation {
+        let accessToken: String
+        let refreshToken: String?
+        let user: AuthUser
+    }
+
+    enum EmailConfirmationOutcome {
+        case verified(RemoteProfile)
+        case needsAccountSwitch(PendingEmailConfirmation)
+        case failed
+        case ignored
+    }
+
+    @Published var showEmailConfirmationErrorSheet: Bool = false
+    @Published var emailConfirmationError: String? = nil
+    @Published var pendingEmailConfirmation: PendingEmailConfirmation? = nil
+
     private init() {
         // Migrate legacy plaintext tokens into iOS Keychain if present, then scrub UserDefaults
         if let legacyAccess = UserDefaults.standard.string(forKey: "btdt_sb_access_token") {
@@ -348,7 +366,8 @@ final class SupabaseService: ObservableObject {
             "password": password,
             "data": userData
         ])
-        guard let req = makeRequest(path: "/auth/v1/signup", method: "POST", body: body, useAuthHeader: false) else { return }
+        let encodedRedirect = "btdt%3A%2F%2Fauth-callback"
+        guard let req = makeRequest(path: "/auth/v1/signup?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
         let data = try await perform(req, retryOnUnauthorized: false)
         let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
         self.accessToken = auth.access_token
@@ -382,10 +401,54 @@ final class SupabaseService: ObservableObject {
         try await perform(req, retryOnUnauthorized: false)
     }
 
+    func resendConfirmationEmail(email: String) async throws {
+        guard SupabaseConfig.isConfigured else { return }
+        let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let encodedRedirect = "btdt%3A%2F%2Fauth-callback"
+        let body = try JSONSerialization.data(withJSONObject: [
+            "type": "signup",
+            "email": clean
+        ])
+        guard let req = makeRequest(path: "/auth/v1/resend?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
+        try await perform(req, retryOnUnauthorized: false)
+    }
+
     nonisolated static func isPasswordRecoveryURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "btdt" else { return false }
         if url.host?.lowercased() == "reset-password" { return true }
         return url.path.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "reset-password"
+    }
+
+    nonisolated static func isAuthCallbackURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "btdt" else { return false }
+        if url.host?.lowercased() == "auth-callback" { return true }
+        return url.path.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "auth-callback"
+    }
+
+    private struct ParsedAuthCallback {
+        let accessToken: String?
+        let refreshToken: String?
+        let tokenHash: String?
+        let type: String?
+        let code: String?
+        let error: String?
+        let errorCode: String?
+        let errorDescription: String?
+    }
+
+    private func parseAuthCallback(_ url: URL) -> ParsedAuthCallback {
+        let queryParams = parseCallbackParams(url.query)
+        let fragmentParams = parseCallbackParams(url.fragment)
+        return ParsedAuthCallback(
+            accessToken: fragmentParams["access_token"] ?? queryParams["access_token"],
+            refreshToken: fragmentParams["refresh_token"] ?? queryParams["refresh_token"],
+            tokenHash: queryParams["token_hash"] ?? fragmentParams["token_hash"],
+            type: (fragmentParams["type"] ?? queryParams["type"])?.lowercased(),
+            code: queryParams["code"] ?? fragmentParams["code"],
+            error: (fragmentParams["error"] ?? queryParams["error"])?.lowercased(),
+            errorCode: (fragmentParams["error_code"] ?? queryParams["error_code"])?.lowercased(),
+            errorDescription: fragmentParams["error_description"] ?? queryParams["error_description"]
+        )
     }
 
     func dismissPasswordReset() {
@@ -393,6 +456,144 @@ final class SupabaseService: ObservableObject {
         recoveryAccessToken = nil
         recoveryError = nil
         isExchangingRecoveryToken = false
+    }
+
+    func dismissEmailConfirmationError() {
+        showEmailConfirmationErrorSheet = false
+        emailConfirmationError = nil
+    }
+
+    func cancelPendingEmailConfirmation() {
+        pendingEmailConfirmation = nil
+    }
+
+    func handleAuthCallbackURL(_ url: URL) async -> EmailConfirmationOutcome {
+        guard Self.isAuthCallbackURL(url) else { return .ignored }
+        emailConfirmationError = nil
+        showEmailConfirmationErrorSheet = false
+
+        let parsed = parseAuthCallback(url)
+
+        if parsed.errorCode == "otp_expired" || parsed.error == "access_denied" {
+            emailConfirmationError = "This confirmation link has expired or was already used. Request a new confirmation email below."
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+        if let errMsg = parsed.errorDescription ?? parsed.error, !errMsg.isEmpty {
+            emailConfirmationError = errMsg
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+
+        // Ignore pure PKCE OAuth callbacks (handled by ASWebAuthenticationSession)
+        if parsed.code != nil && parsed.type == nil && parsed.accessToken == nil {
+            return .ignored
+        }
+
+        guard let token = parsed.accessToken, !token.isEmpty else {
+            emailConfirmationError = "Invalid or incomplete confirmation link. Request a new confirmation email below."
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+
+        if let cbType = parsed.type, cbType != "signup" {
+            emailConfirmationError = "This link is not a valid email confirmation link."
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+
+        guard SupabaseConfig.isConfigured else {
+            let fallback = RemoteProfile(id: currentUserId ?? UUID().uuidString, email: "", full_name: "Student", role: "student", status: "pending")
+            return .verified(fallback)
+        }
+
+        // Verify token and identify user without mutating the current session yet
+        guard var userReq = makeRequest(path: "/auth/v1/user", useAuthHeader: false) else {
+            emailConfirmationError = "Could not verify your email confirmation link. Please try again."
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+        userReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let user: AuthUser
+        do {
+            let uData = try await perform(userReq, retryOnUnauthorized: false)
+            user = try JSONDecoder().decode(AuthUser.self, from: uData)
+        } catch {
+            emailConfirmationError = "This confirmation link has expired or could not be verified. Request a new confirmation email below."
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+
+        if hasActiveSession, let existingUid = currentUserId, existingUid != user.id {
+            let pending = PendingEmailConfirmation(
+                accessToken: token,
+                refreshToken: parsed.refreshToken,
+                user: user
+            )
+            pendingEmailConfirmation = pending
+            return .needsAccountSwitch(pending)
+        }
+
+        do {
+            let profile = try await applyConfirmedSession(
+                accessToken: token,
+                refreshToken: parsed.refreshToken,
+                user: user
+            )
+            return .verified(profile)
+        } catch {
+            emailConfirmationError = "Your email was confirmed, but we couldn't load your profile. Try signing in."
+            showEmailConfirmationErrorSheet = true
+            return .failed
+        }
+    }
+
+    func completePendingEmailConfirmation(_ pending: PendingEmailConfirmation) async -> RemoteProfile? {
+        pendingEmailConfirmation = nil
+        do {
+            return try await applyConfirmedSession(
+                accessToken: pending.accessToken,
+                refreshToken: pending.refreshToken,
+                user: pending.user
+            )
+        } catch {
+            emailConfirmationError = "Your email was confirmed, but we couldn't load your profile. Try signing in."
+            showEmailConfirmationErrorSheet = true
+            return nil
+        }
+    }
+
+    private func applyConfirmedSession(accessToken: String, refreshToken: String?, user: AuthUser) async throws -> RemoteProfile {
+        self.accessToken = accessToken
+        if let refreshToken, !refreshToken.isEmpty {
+            self.refreshToken = refreshToken
+        }
+        self.currentUserId = user.id
+
+        if let existing = try await fetchMyProfile() {
+            self.currentRole = existing.role
+            return existing
+        }
+
+        let email = user.email ?? ""
+        let metaName = user.user_metadata?.full_name ?? user.user_metadata?.name ?? ""
+        let emailPrefix = email.split(separator: "@").first.map(String.init) ?? "Student"
+        let resolvedName = metaName.isEmpty ? emailPrefix : metaName
+        let insertPayload: [String: Any] = [
+            "id": user.id,
+            "email": email,
+            "full_name": resolvedName,
+            "role": "student",
+            "status": "pending"
+        ]
+        if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
+           var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
+            iReq.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+            _ = try? await perform(iReq)
+        }
+        self.currentRole = "student"
+        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "pending")
     }
 
     func handlePasswordRecoveryURL(_ url: URL) async {
@@ -403,24 +604,20 @@ final class SupabaseService: ObservableObject {
         passwordResetSuccessNotice = nil
         showPasswordResetSheet = true
 
-        let queryParams = parseCallbackParams(url.query)
-        let fragmentParams = parseCallbackParams(url.fragment)
+        let parsed = parseAuthCallback(url)
 
-        let errCode = (fragmentParams["error_code"] ?? queryParams["error_code"])?.lowercased()
-        let err = (fragmentParams["error"] ?? queryParams["error"])?.lowercased()
-        let errDesc = fragmentParams["error_description"] ?? queryParams["error_description"]
-        if errCode == "otp_expired" || err == "access_denied" {
+        if parsed.errorCode == "otp_expired" || parsed.error == "access_denied" {
             recoveryError = "This password reset link has expired or was already used. Request a new link below."
             return
         }
-        if let errMsg = errDesc ?? err, !errMsg.isEmpty {
+        if let errMsg = parsed.errorDescription ?? parsed.error, !errMsg.isEmpty {
             recoveryError = errMsg
             return
         }
 
         // Format 1: Default {{ .ConfirmationURL }} redirect (#access_token=...&type=recovery)
-        if let token = fragmentParams["access_token"] ?? queryParams["access_token"], !token.isEmpty {
-            if let cbType = (fragmentParams["type"] ?? queryParams["type"])?.lowercased(), cbType != "recovery" {
+        if let token = parsed.accessToken, !token.isEmpty {
+            if let cbType = parsed.type, cbType != "recovery" {
                 recoveryError = "This link is not a valid password reset link."
                 return
             }
@@ -429,8 +626,8 @@ final class SupabaseService: ObservableObject {
         }
 
         // Format 2: Direct scanner-safe link (btdt://reset-password?token_hash=...&type=recovery)
-        if let tokenHash = queryParams["token_hash"] ?? fragmentParams["token_hash"], !tokenHash.isEmpty {
-            let verifyType = (queryParams["type"] ?? fragmentParams["type"] ?? "recovery").lowercased()
+        if let tokenHash = parsed.tokenHash, !tokenHash.isEmpty {
+            let verifyType = parsed.type ?? "recovery"
             guard verifyType == "recovery" else {
                 recoveryError = "This link is not a valid password reset link."
                 return
