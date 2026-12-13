@@ -30,6 +30,7 @@ create table if not exists public.profiles (
   available_days text[] default array['Mon','Tue','Wed','Thu','Fri'],
   available_start text default '10:30',
   available_end text default '18:00',
+  available_tz text,
   calendar_connected boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -42,6 +43,7 @@ alter table public.profiles add column if not exists accept_pickup boolean not n
 alter table public.profiles add column if not exists available_days text[] default array['Mon','Tue','Wed','Thu','Fri'];
 alter table public.profiles add column if not exists available_start text default '10:30';
 alter table public.profiles add column if not exists available_end text default '18:00';
+alter table public.profiles add column if not exists available_tz text;
 alter table public.profiles add column if not exists calendar_connected boolean not null default true;
 alter table public.profiles add column if not exists last_online_at timestamptz;
 
