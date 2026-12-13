@@ -1130,6 +1130,7 @@ private struct MentorProfileTab: View {
     @State private var profileSaveError: String? = nil
     @State private var availabilityError: String? = nil
     @State private var isSavingAvailability = false
+    @State private var isSyncingCalendar = false
 
     private func minutesSinceMidnight(_ date: Date) -> Int {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
@@ -1647,7 +1648,7 @@ private struct MentorProfileTab: View {
                             DatePicker("To", selection: $store.mentorEndTime, displayedComponents: .hourAndMinute)
                         }
 
-                        Section("Status & Calendar") {
+                        Section {
                             Toggle("Show as Online", isOn: Binding(
                                 get: { store.isMentorOnline },
                                 set: { next in
@@ -1671,8 +1672,42 @@ private struct MentorProfileTab: View {
                                 }
                             ))
                             .tint(.green)
-                            Toggle("Sync Apple Calendar", isOn: $store.calendarConnected)
-                                .tint(.crimzon)
+                            Toggle("Sync Apple Calendar", isOn: Binding(
+                                get: { store.calendarConnected },
+                                set: { next in
+                                    guard !isSyncingCalendar else { return }
+                                    availabilityError = nil
+                                    isSyncingCalendar = true
+                                    Task {
+                                        defer { isSyncingCalendar = false }
+                                        if next {
+                                            do {
+                                                let busy = try await CalendarSyncManager.requestAccessAndFetchBusyIntervals(daysAhead: 14)
+                                                try await SupabaseService.shared.replaceMyBusySlots(busy)
+                                                try await SupabaseService.shared.saveProfileDetails(calendarConnected: true)
+                                                store.calendarConnected = true
+                                            } catch {
+                                                store.calendarConnected = false
+                                                availabilityError = error.localizedDescription
+                                            }
+                                        } else {
+                                            do {
+                                                try await SupabaseService.shared.clearMyBusySlots()
+                                                try await SupabaseService.shared.saveProfileDetails(calendarConnected: false)
+                                                store.calendarConnected = false
+                                            } catch {
+                                                availabilityError = error.localizedDescription
+                                            }
+                                        }
+                                    }
+                                }
+                            ))
+                            .tint(.crimzon)
+                            .disabled(isSyncingCalendar)
+                        } header: {
+                            Text("Status & Calendar")
+                        } footer: {
+                            Text("When enabled, BTDT hides your busy Apple Calendar times from student booking slots for the next 14 days. Event titles are never stored.")
                         }
 
                         if let availabilityError {
@@ -1701,6 +1736,10 @@ private struct MentorProfileTab: View {
                                 Task {
                                     defer { isSavingAvailability = false }
                                     do {
+                                        if store.calendarConnected {
+                                            let busy = try await CalendarSyncManager.requestAccessAndFetchBusyIntervals(daysAhead: 14)
+                                            try await SupabaseService.shared.replaceMyBusySlots(busy)
+                                        }
                                         try await store.syncMentorSettingsToSupabase()
                                         showAvailabilitySheet = false
                                     } catch {

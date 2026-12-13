@@ -586,6 +586,7 @@ private struct BookSessionSheet: View {
     @State private var selectedSlot = ""
     @State private var isBooking = false
     @State private var bookingError: String? = nil
+    @State private var mentorBusySlots: [DateInterval] = []
 
     private var tiers: [String] {
         var out: [String] = []
@@ -599,7 +600,8 @@ private struct BookSessionSheet: View {
             daysLabel: mentor.availableDaysLabel,
             start: mentor.availableStart,
             end: mentor.availableEnd,
-            mentorTzId: mentor.availableTz
+            mentorTzId: mentor.availableTz,
+            busyIntervals: mentorBusySlots
         )
         if picked.isEmpty {
             let fmt = DateFormatter()
@@ -739,6 +741,15 @@ private struct BookSessionSheet: View {
                 }
                 if selectedSlot.isEmpty {
                     selectedSlot = slots.first ?? "Next Available"
+                }
+            }
+            .task(id: mentor.remoteId) {
+                guard mentor.calendarConnected, let mentorId = mentor.remoteId else { return }
+                if let busy = try? await SupabaseService.shared.fetchMentorBusySlots(mentorId: mentorId) {
+                    mentorBusySlots = busy
+                    if !slots.contains(selectedSlot) {
+                        selectedSlot = slots.first ?? "Next Available"
+                    }
                 }
             }
         }

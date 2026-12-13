@@ -25,7 +25,7 @@ struct Peer: Identifiable, Hashable {
     var availableStart: String? = nil
     var availableEnd: String? = nil
     var availableTz: String? = nil
-    var calendarConnected: Bool = true
+    var calendarConnected: Bool = false
 }
 
 struct ChatMessage: Identifiable, Hashable {
@@ -332,7 +332,7 @@ final class BTDTStore: ObservableObject {
 
     // Mentor Online / Offline & Availability (persisted across restarts)
     @AppStorage("btdt_mentor_online") var isMentorOnline = true
-    @AppStorage("btdt_calendar_connected") var calendarConnected = true
+    @AppStorage("btdt_calendar_connected") var calendarConnected = false
     static let canonicalWeekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     static func orderedWeekdays<S: Sequence>(_ days: S) -> [String] where S.Element == String {
@@ -544,6 +544,28 @@ final class BTDTStore: ObservableObject {
         )
     }
 
+    private static func freeSubWindows(in window: DateInterval, excluding busy: [DateInterval], minDuration: TimeInterval = 1800) -> [DateInterval] {
+        guard !busy.isEmpty else { return [window] }
+        var remaining = [window]
+        for block in busy {
+            var next: [DateInterval] = []
+            for seg in remaining {
+                if block.end <= seg.start || block.start >= seg.end {
+                    next.append(seg)
+                } else {
+                    if block.start > seg.start {
+                        next.append(DateInterval(start: seg.start, end: block.start))
+                    }
+                    if block.end < seg.end {
+                        next.append(DateInterval(start: block.end, end: seg.end))
+                    }
+                }
+            }
+            remaining = next
+        }
+        return remaining.filter { $0.duration >= minDuration }
+    }
+
     static func convertedUpcomingSlots(
         daysLabel: String?,
         start: String?,
@@ -551,7 +573,8 @@ final class BTDTStore: ObservableObject {
         mentorTzId: String?,
         studentTz: TimeZone = .current,
         referenceDate: Date = Date(),
-        limit: Int = 2
+        limit: Int = 2,
+        busyIntervals: [DateInterval] = []
     ) -> [String] {
         let allowedDays = Set(
             (daysLabel ?? "")
@@ -571,23 +594,29 @@ final class BTDTStore: ObservableObject {
             mentorCal.timeZone = mentorTz
             var studentCal = Calendar(identifier: .gregorian)
             studentCal.timeZone = studentTz
-            for offset in 1...7 where picked.count < limit {
+            for offset in 1...14 where picked.count < limit {
                 guard let dayDate = mentorCal.date(byAdding: .day, value: offset, to: referenceDate) else { continue }
                 let mDay = weekdayAbbrev(dayDate, in: mentorTz)
                 guard allowedDays.isEmpty || allowedDays.contains(mDay.lowercased()) else { continue }
-                guard let (sStart, sEnd) = mentorWindowDates(on: dayDate, start: start, end: end, mentorTz: mentorTz) else { continue }
+                guard let (rawStart, rawEnd) = mentorWindowDates(on: dayDate, start: start, end: end, mentorTz: mentorTz) else { continue }
+                let freeWindows = freeSubWindows(in: DateInterval(start: rawStart, end: rawEnd), excluding: busyIntervals)
+                guard let best = freeWindows.max(by: { $0.duration < $1.duration }) else { continue }
+                let sStart = best.start
+                let sEnd = best.end
                 let sStartDay = weekdayAbbrev(sStart, in: studentTz)
                 let sEndDay = weekdayAbbrev(sEnd, in: studentTz)
                 let sStartStr = formatHHMM(sStart, in: studentTz)
                 let sEndStr = formatHHMM(sEnd, in: studentTz)
+                let mStartStr = formatHHMM(sStart, in: mentorTz)
+                let mEndStr = formatHHMM(sEnd, in: mentorTz)
                 let sAbbr = studentTz.abbreviation(for: sStart) ?? studentTz.identifier
                 let mAbbr = mentorTz.abbreviation(for: sStart) ?? mentorTz.identifier
                 let studentPart = studentCal.isDate(sStart, inSameDayAs: sEnd)
                     ? "\(sStartDay) · \(sStartStr)–\(sEndStr) \(sAbbr)"
                     : "\(sStartDay) \(sStartStr)–\(sEndDay) \(sEndStr) \(sAbbr)"
                 let mentorPart = sStartDay == mDay
-                    ? "\(start)–\(end) \(mAbbr)"
-                    : "\(mDay) \(start)–\(end) \(mAbbr)"
+                    ? "\(mStartStr)–\(mEndStr) \(mAbbr)"
+                    : "\(mDay) \(mStartStr)–\(mEndStr) \(mAbbr)"
                 picked.append("\(studentPart) (Mentor: \(mentorPart))")
             }
         } else {
@@ -892,7 +921,7 @@ final class BTDTStore: ObservableObject {
                     availableStart: m.available_start,
                     availableEnd: m.available_end,
                     availableTz: m.available_tz,
-                    calendarConnected: m.calendar_connected ?? true
+                    calendarConnected: m.calendar_connected ?? false
                 )
             }
         }
@@ -1121,7 +1150,7 @@ final class BTDTStore: ObservableObject {
         acceptCalls = true
         acceptPickup = true
         isMentorOnline = true
-        calendarConnected = true
+        calendarConnected = false
         availableDaysRaw = "Mon,Tue,Wed,Thu,Fri"
         startTimeTs = (Calendar.current.date(from: DateComponents(hour: 10, minute: 30)) ?? Date()).timeIntervalSince1970
         endTimeTs = (Calendar.current.date(from: DateComponents(hour: 18, minute: 0)) ?? Date()).timeIntervalSince1970
