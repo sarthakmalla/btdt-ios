@@ -322,6 +322,8 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_student_bio") var studentBio = ""
     @AppStorage("btdt_student_onboarded") var studentOnboarded = false
     @Published var studentPhotoData: Data? = nil
+    /// One-shot request to push a specific ChatThreadView; consumed (cleared) by ActiveThreadPush.
+    @Published var activeThreadId: UUID? = nil
     @AppStorage("btdt_student_tab") var selectedTab = 0
     @AppStorage("btdt_mentor_tab") var mentorTab = 0
     @Published var isInChatThread = false

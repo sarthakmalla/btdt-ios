@@ -57,6 +57,40 @@ struct ChatView: View {
                 await store.loadFromSupabase()
             }
             .scrollContentBackground(.hidden)
+            .modifier(ActiveThreadPush(threads: $store.threads))
+    }
+}
+
+/// Pushes the ChatThreadView requested via `store.activeThreadId`, then clears it so going back doesn't reopen it.
+struct ActiveThreadPush: ViewModifier {
+    @EnvironmentObject var store: BTDTStore
+    @Binding var threads: [ChatThread]
+    @State private var pushedId: UUID? = nil
+
+    private func consume() {
+        guard let id = store.activeThreadId else { return }
+        store.activeThreadId = nil
+        if let current = pushedId, current != id {
+            // Already inside another chat: pop it, then push the requested one.
+            pushedId = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { pushedId = id }
+        } else {
+            pushedId = id
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(isPresented: Binding(
+                get: { pushedId != nil },
+                set: { if !$0 { pushedId = nil } }
+            )) {
+                if let id = pushedId, let idx = threads.firstIndex(where: { $0.id == id }) {
+                    ChatThreadView(thread: $threads[idx])
+                }
+            }
+            .onAppear { consume() }
+            .onChange(of: store.activeThreadId) { _ in consume() }
     }
 }
 

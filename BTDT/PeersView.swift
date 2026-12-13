@@ -82,12 +82,15 @@ struct PeersView: View {
         let key = peer.remoteId ?? peer.id.uuidString
         guard openingChatPeerId != key else { return }
         actionError = nil
-        if store.threads.contains(where: { ($0.peer.remoteId != nil && $0.peer.remoteId == peer.remoteId) || $0.peer.id == peer.id }) {
+        if let existing = store.threads.first(where: { ($0.peer.remoteId != nil && $0.peer.remoteId == peer.remoteId) || $0.peer.id == peer.id }) {
+            store.activeThreadId = existing.id
             store.selectedTab = 2
             return
         }
         guard let mentorId = peer.remoteId else {
-            store.threads.insert(ChatThread(peer: peer, messages: [], unread: false), at: 0)
+            let local = ChatThread(peer: peer, messages: [], unread: false)
+            store.threads.insert(local, at: 0)
+            store.activeThreadId = local.id
             store.selectedTab = 2
             return
         }
@@ -100,6 +103,7 @@ struct PeersView: View {
                     if !store.threads.contains(where: { $0.remoteId == remote.id }) {
                         store.threads.insert(ChatThread(id: threadId, remoteId: remote.id, peer: peer, messages: [], unread: false), at: 0)
                     }
+                    store.activeThreadId = store.threads.first(where: { $0.remoteId == remote.id })?.id ?? threadId
                     store.selectedTab = 2
                 }
             } catch {
