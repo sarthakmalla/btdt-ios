@@ -3,9 +3,18 @@ import SwiftUI
 struct SessionsView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var cancelError: String? = nil
+    @State private var reviewedBookingIds: Set<String> = []
+    @State private var reviewTarget: SessionBooking? = nil
 
     private var activeCount: Int {
         store.sessions.filter { !["cancelled", "completed"].contains($0.status.lowercased()) }.count
+    }
+
+    private func loadReviewedBookings() async {
+        guard SupabaseConfig.isConfigured else { return }
+        if let ids = try? await SupabaseService.shared.fetchMyReviewedBookingIds() {
+            reviewedBookingIds = ids
+        }
     }
 
     var body: some View {
@@ -55,6 +64,20 @@ struct SessionsView: View {
                                         }
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.red)
+                                    } else if session.status.lowercased() == "completed",
+                                              let bookingId = session.remoteId,
+                                              session.mentorId != nil {
+                                        if reviewedBookingIds.contains(bookingId) {
+                                            Label("Reviewed", systemImage: "checkmark.seal.fill")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.green)
+                                        } else {
+                                            Button("Rate Mentor") {
+                                                reviewTarget = session
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color.crimzon)
+                                        }
                                     }
                                 }
                             }
@@ -71,9 +94,132 @@ struct SessionsView: View {
                     }
                 }
         }
+        .task {
+            await loadReviewedBookings()
+        }
         .refreshable {
             await store.loadFromSupabase()
+            await loadReviewedBookings()
         }
         .scrollContentBackground(.hidden)
+        .sheet(item: $reviewTarget) { session in
+            MentorReviewSheet(session: session) { bookingId in
+                reviewedBookingIds.insert(bookingId)
+                Task { await store.loadFromSupabase() }
+            }
+        }
+    }
+}
+
+private struct MentorReviewSheet: View {
+    let session: SessionBooking
+    let onSubmitted: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var rating: Int = 9
+    @State private var comment: String = ""
+    @State private var isSubmitting = false
+    @State private var submitError: String? = nil
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
+
+    private func submit() {
+        guard let bookingId = session.remoteId,
+              let mentorId = session.mentorId,
+              !isSubmitting else { return }
+        isSubmitting = true
+        submitError = nil
+        Task {
+            defer { isSubmitting = false }
+            do {
+                _ = try await SupabaseService.shared.submitMentorReview(
+                    bookingId: bookingId,
+                    mentorId: mentorId,
+                    rating: rating,
+                    comment: comment
+                )
+                onSubmitted(bookingId)
+                dismiss()
+            } catch {
+                submitError = "Could not submit review: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.peerName)
+                            .font(.headline)
+                        Text("\(session.type) · \(session.dateLabel)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section {
+                    LazyVGrid(columns: columns, spacing: 8) {
+                        ForEach(1...10, id: \.self) { value in
+                            Button {
+                                rating = value
+                            } label: {
+                                Text("\(value)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        rating == value ? Color.crimzon : Color.black.opacity(0.06),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
+                                    .foregroundStyle(rating == value ? .white : .primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Score (Out of 10)")
+                } footer: {
+                    Text("Selected: \(rating)/10. Ratings update your mentor's Aura score.")
+                }
+
+                Section("Comment (Optional)") {
+                    TextField("Share what was most helpful...", text: $comment, axis: .vertical)
+                        .lineLimit(3...5)
+                }
+
+                if let submitError {
+                    Section {
+                        Text(submitError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AltiqBackground())
+            .navigationTitle("Rate Mentor")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(.secondary)
+                }
+                .hideGlassBackground()
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSubmitting ? "Sending..." : "Submit") {
+                        submit()
+                    }
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Color.crimzon)
+                    .disabled(isSubmitting)
+                }
+                .hideGlassBackground()
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
     }
 }
