@@ -319,6 +319,7 @@ begin
   set local role service_role;
   update public.profiles
      set status = 'approved',
+         edu_email = 'ci-' || v_student::text || '@example.edu',
          edu_verified = true,
          aura = 42
    where id = v_student;
