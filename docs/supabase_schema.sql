@@ -170,31 +170,45 @@ create policy "Users can update own profile, admins can update any"
 
 -- Prevent non-admins from escalating role/status/verification/aura,
 -- while allowing active/pending users to switch onboarding role between student and mentor.
+-- Note: Do NOT check `current_user` here — inside a SECURITY DEFINER function owned by
+-- `postgres`, `current_user` always resolves to `'postgres'` regardless of the caller.
+-- Use `auth.role()` for JWT/service_role/direct-SQL detection and `pg_trigger_depth() > 1`
+-- for nested internal triggers (e.g. sync_mentor_aura_from_reviews()).
 create or replace function public.prevent_role_status_escalation()
 returns trigger as $$
+declare
+  jwt_role text := coalesce(auth.role(), '');
 begin
-  if not public.is_admin() and current_user not in ('postgres', 'service_role') then
-    if new.status is distinct from old.status then
-      raise exception 'Only admins can change status';
+  if pg_trigger_depth() > 1
+     or jwt_role in ('', 'service_role')
+     or public.is_admin() then
+    return new;
+  end if;
+
+  if new.status is distinct from old.status then
+    raise exception 'Only admins can change status';
+  end if;
+  if new.edu_verified is distinct from old.edu_verified then
+    raise exception 'Only admins can verify academic status';
+  end if;
+  if new.aura is distinct from old.aura then
+    raise exception 'Only admins or system can modify aura';
+  end if;
+  if new.edu_email is distinct from old.edu_email then
+    new.edu_verified := false;
+  end if;
+  if new.role is distinct from old.role then
+    if old.status = 'rejected' then
+      raise exception 'Rejected accounts cannot change role';
     end if;
-    if new.edu_verified is distinct from old.edu_verified then
-      raise exception 'Only admins can verify academic status';
+    if new.role not in ('student', 'mentor') then
+      raise exception 'Only admins can assign admin role';
     end if;
-    if new.aura is distinct from old.aura then
-      raise exception 'Only admins or system can modify aura';
-    end if;
-    if new.role is distinct from old.role then
-      if old.status = 'rejected' then
-        raise exception 'Rejected accounts cannot change role';
-      end if;
-      if new.role not in ('student', 'mentor') then
-        raise exception 'Only admins can assign admin role';
-      end if;
-      if new.role = 'mentor' then
-        new.status := 'pending';
-      end if;
+    if new.role = 'mentor' then
+      new.status := 'pending';
     end if;
   end if;
+
   return new;
 end;
 $$ language plpgsql security definer set search_path = public;
