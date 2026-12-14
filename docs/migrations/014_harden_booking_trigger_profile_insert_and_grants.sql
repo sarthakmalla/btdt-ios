@@ -29,14 +29,14 @@ $$;
 -- 1. enforce_booking_integrity(): replace the broken `current_user` check.
 --    Inside a SECURITY DEFINER function owned by postgres, `current_user` is always
 --    'postgres', so the old guard never applied to app users (same bug fixed in 013).
---    Restricted callers = top-level trigger, JWT role 'authenticated', not admin.
+--    Restricted callers = top-level trigger, untrusted JWT role (not '' or 'service_role'), not admin.
 --    Behaviour change: a restricted INSERT with price_eur <> 0 now RAISES instead of
 --    being silently coerced to 0 (Free Beta). Status is still forced to 'pending'.
 create or replace function public.enforce_booking_integrity()
 returns trigger as $$
 declare
   restricted boolean := pg_trigger_depth() <= 1
-    and coalesce(auth.role(), '') = 'authenticated'
+    and coalesce(auth.role(), '') not in ('', 'service_role')
     and not public.is_admin();
 begin
   if tg_op = 'INSERT' then

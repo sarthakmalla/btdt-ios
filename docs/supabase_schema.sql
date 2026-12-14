@@ -240,13 +240,13 @@ create policy "Participants or admins can update bookings"
   using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin())
   with check (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
--- Restricted callers = top-level trigger + JWT role 'authenticated' + not admin
--- (same pattern as prevent_role_status_escalation; never use current_user here).
+-- Restricted callers = top-level trigger + untrusted JWT role (anything other than direct SQL '' or 'service_role') + not admin
+-- (same fail-closed allow-list pattern as prevent_role_status_escalation; never use current_user here).
 create or replace function public.enforce_booking_integrity()
 returns trigger as $$
 declare
   restricted boolean := pg_trigger_depth() <= 1
-    and coalesce(auth.role(), '') = 'authenticated'
+    and coalesce(auth.role(), '') not in ('', 'service_role')
     and not public.is_admin();
 begin
   if tg_op = 'INSERT' then

@@ -58,3 +58,9 @@ begin
   return new;
 end;
 $$ language plpgsql security definer set search_path = public;
+
+-- Ensure the escalation guard trigger is attached and enabled.
+drop trigger if exists trg_prevent_role_status_escalation on public.profiles;
+create trigger trg_prevent_role_status_escalation
+  before update on public.profiles
+  for each row execute function public.prevent_role_status_escalation();
