@@ -58,6 +58,25 @@ alter table public.profiles add constraint profiles_bio_max_len_chk check (bio i
 alter table public.profiles drop constraint if exists profiles_edu_verified_requires_email_chk;
 alter table public.profiles add constraint profiles_edu_verified_requires_email_chk
   check (not edu_verified or char_length(trim(coalesce(edu_email, ''))) > 0) not valid;
+-- Profiles media URL constraints (Migration 023; replace REPLACE_ME_PROJECT_REF with your project ref)
+alter table public.profiles drop constraint if exists profiles_student_id_url_supabase_https_chk;
+alter table public.profiles add constraint profiles_student_id_url_supabase_https_chk
+  check (
+    student_id_url is null
+    or (
+      student_id_url ~ '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/authenticated/mentor-ids/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$'
+      and position('..' in student_id_url) = 0
+    )
+  ) not valid;
+alter table public.profiles drop constraint if exists profiles_avatar_url_supabase_https_chk;
+alter table public.profiles add constraint profiles_avatar_url_supabase_https_chk
+  check (
+    avatar_url is null
+    or (
+      avatar_url ~ '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/public/avatars/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg(\?t=[0-9]+)?$'
+      and position('..' in avatar_url) = 0
+    )
+  ) not valid;
 
 create index if not exists idx_profiles_status_role
   on public.profiles (status, role);
@@ -350,6 +369,22 @@ as $$
   );
 $$;
 
+-- Helper: check if current user has a non-rejected profile (Migration 023; no params -> no oracle)
+create or replace function public.is_not_rejected()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and status <> 'rejected'
+  );
+$$;
+
 -- Helper: check whether current user is an approved member of a peer group (Migration 004)
 -- SECURITY DEFINER avoids RLS recursion when referenced from group_memberships policies.
 create or replace function public.is_approved_group_member(p_group_id uuid)
@@ -394,7 +429,16 @@ create policy "Users can insert own profile"
   on public.profiles for insert
   to authenticated
   with check (
-    (id = (select auth.uid()) and role = 'student' and status = 'pending' and edu_verified = false and aura = 0)
+    (
+      id = (select auth.uid())
+      and role = 'student'
+      and status = 'pending'
+      and edu_verified = false
+      and aura = 0
+      and coalesce(edu_email, '') = ''
+      and student_id_url is null
+      and avatar_url is null
+    )
     or public.is_admin()
   );
 
@@ -425,8 +469,9 @@ create policy "Approved group members can view fellow member profiles"
     )
   );
 
--- Prevent non-admins from escalating role/status/verification/aura,
--- while allowing active/pending users to switch onboarding role between student and mentor.
+-- Prevent non-admins from escalating role/status/verification/aura, and block direct mutation
+-- of sensitive/immutable columns (id, created_at, email, edu_email, student_id_url, avatar_url)
+-- outside service_role, nested triggers, or the scoped media RPCs (Migration 023).
 -- Note: Do NOT check `current_user` here — inside a SECURITY DEFINER function owned by
 -- `postgres`, `current_user` always resolves to `'postgres'` regardless of the caller.
 -- Use `auth.role()` for JWT/service_role/direct-SQL detection and `pg_trigger_depth() > 1`
@@ -435,31 +480,57 @@ create or replace function public.prevent_role_status_escalation()
 returns trigger as $$
 declare
   jwt_role text := coalesce(auth.role(), '');
+  rpc_ctx  text := coalesce(current_setting('btdt.rpc_context', true), '');
 begin
   if pg_trigger_depth() > 1
-     or jwt_role in ('', 'service_role')
-     or public.is_admin() then
+     or jwt_role in ('', 'service_role') then
+    return new;
+  end if;
+
+  if new.id is distinct from old.id
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Immutable profile fields cannot be modified' using errcode = '42501';
+  end if;
+
+  if new.email is distinct from old.email then
+    raise exception 'email cannot be modified directly' using errcode = '42501';
+  end if;
+
+  if new.edu_email is distinct from old.edu_email then
+    raise exception 'edu_email can only be modified via verification service' using errcode = '42501';
+  end if;
+
+  if new.student_id_url is distinct from old.student_id_url then
+    if rpc_ctx <> 'submit_student_id' then
+      raise exception 'student_id_url can only be updated via submit_student_id()' using errcode = '42501';
+    end if;
+  end if;
+
+  if new.avatar_url is distinct from old.avatar_url then
+    if rpc_ctx <> 'set_my_avatar_url' then
+      raise exception 'avatar_url can only be updated via set_my_avatar_url()' using errcode = '42501';
+    end if;
+  end if;
+
+  if public.is_admin() then
     return new;
   end if;
 
   if new.status is distinct from old.status then
-    raise exception 'Only admins can change status';
+    raise exception 'Only admins can change status' using errcode = '42501';
   end if;
   if new.edu_verified is distinct from old.edu_verified then
-    raise exception 'Only admins can verify academic status';
+    raise exception 'Only admins can verify academic status' using errcode = '42501';
   end if;
   if new.aura is distinct from old.aura then
-    raise exception 'Only admins or system can modify aura';
-  end if;
-  if new.edu_email is distinct from old.edu_email then
-    new.edu_verified := false;
+    raise exception 'Only admins or system can modify aura' using errcode = '42501';
   end if;
   if new.role is distinct from old.role then
     if old.status = 'rejected' then
-      raise exception 'Rejected accounts cannot change role';
+      raise exception 'Rejected accounts cannot change role' using errcode = '42501';
     end if;
     if new.role not in ('student', 'mentor') then
-      raise exception 'Only admins can assign admin role';
+      raise exception 'Only admins can assign admin role' using errcode = '42501';
     end if;
     if new.role = 'mentor' then
       new.status := 'pending';
@@ -474,6 +545,147 @@ drop trigger if exists trg_prevent_role_status_escalation on public.profiles;
 create trigger trg_prevent_role_status_escalation
   before update on public.profiles
   for each row execute function public.prevent_role_status_escalation();
+
+-- Self-service profile media RPCs (Migration 023; replace REPLACE_ME_PROJECT_REF with your project ref)
+create or replace function public.submit_student_id(key text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller       uuid := (select auth.uid());
+  v_status       text;
+  v_expected_key text;
+  v_object_name  text;
+  v_url          text;
+begin
+  if v_caller is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  select p.status
+    into v_status
+    from public.profiles p
+   where p.id = v_caller
+     for update;
+
+  if v_status is null then
+    raise exception 'Profile not found' using errcode = 'P0002';
+  end if;
+
+  if v_status = 'rejected' then
+    raise exception 'Rejected accounts cannot submit student ID' using errcode = '42501';
+  end if;
+
+  if key is null
+     or key <> btrim(key)
+     or position('/' in key) > 0
+     or position('\' in key) > 0
+     or position('..' in key) > 0
+     or position('%' in key) > 0 then
+    raise exception 'Invalid student ID object key format' using errcode = '22023';
+  end if;
+
+  v_expected_key := lower(v_caller::text) || '.jpg';
+  if key <> v_expected_key then
+    raise exception 'Student ID key must match caller lowercase UUID' using errcode = '42501';
+  end if;
+
+  select o.name
+    into v_object_name
+    from storage.objects o
+   where o.bucket_id = 'mentor-ids'
+     and o.name = v_expected_key
+     and o.metadata->>'mimetype' = 'image/jpeg'
+   order by o.updated_at desc nulls last, o.created_at desc nulls last
+   limit 1;
+
+  if v_object_name is null then
+    raise exception 'Uploaded JPEG student ID object not found in mentor-ids bucket' using errcode = '23503';
+  end if;
+
+  v_url := 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/mentor-ids/' || v_object_name;
+
+  perform set_config('btdt.rpc_context', 'submit_student_id', true);
+  update public.profiles
+     set student_id_url = v_url
+   where id = v_caller
+     and status <> 'rejected';
+  if not found then
+    perform set_config('btdt.rpc_context', '', true);
+    raise exception 'Rejected accounts cannot submit student ID' using errcode = '42501';
+  end if;
+  perform set_config('btdt.rpc_context', '', true);
+
+  return v_url;
+end;
+$$;
+
+create or replace function public.set_my_avatar_url()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller       uuid := (select auth.uid());
+  v_status       text;
+  v_expected_key text;
+  v_object_name  text;
+  v_url          text;
+begin
+  if v_caller is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  select p.status
+    into v_status
+    from public.profiles p
+   where p.id = v_caller
+     for update;
+
+  if v_status is null then
+    raise exception 'Profile not found' using errcode = 'P0002';
+  end if;
+
+  if v_status = 'rejected' then
+    raise exception 'Rejected accounts cannot update avatar' using errcode = '42501';
+  end if;
+
+  v_expected_key := lower(v_caller::text) || '.jpg';
+
+  select o.name
+    into v_object_name
+    from storage.objects o
+   where o.bucket_id = 'avatars'
+     and o.name = v_expected_key
+     and o.metadata->>'mimetype' = 'image/jpeg'
+   order by o.updated_at desc nulls last, o.created_at desc nulls last
+   limit 1;
+
+  if v_object_name is null then
+    raise exception 'Uploaded JPEG avatar object not found in avatars bucket' using errcode = '23503';
+  end if;
+
+  v_url := 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/public/avatars/'
+           || v_object_name
+           || '?t=' || (extract(epoch from now())::bigint)::text;
+
+  perform set_config('btdt.rpc_context', 'set_my_avatar_url', true);
+  update public.profiles
+     set avatar_url = v_url
+   where id = v_caller
+     and status <> 'rejected';
+  if not found then
+    perform set_config('btdt.rpc_context', '', true);
+    raise exception 'Rejected accounts cannot update avatar' using errcode = '42501';
+  end if;
+  perform set_config('btdt.rpc_context', '', true);
+
+  return v_url;
+end;
+$$;
 
 -- Private/admin profile RPCs (Migration 018): email, edu_email, and student_id_url are excluded
 -- from authenticated column-level SELECT on public.profiles and served only via these RPCs.
@@ -1299,6 +1511,36 @@ grant select (
   created_at
 ) on public.profiles to authenticated;
 
+-- Restrict authenticated UPDATE on public.profiles to non-sensitive columns (Migration 023);
+-- MUST follow the blanket grant above (excludes id, email, edu_email, student_id_url, avatar_url, created_at).
+revoke update on public.profiles from public, anon, authenticated;
+grant update (
+  full_name,
+  role,
+  status,
+  home_country,
+  target_country,
+  target_university,
+  degree,
+  year,
+  bio,
+  languages,
+  aura,
+  is_online,
+  last_online_at,
+  reply_minutes,
+  edu_verified,
+  student_stage,
+  accept_async,
+  accept_calls,
+  accept_pickup,
+  available_days,
+  available_start,
+  available_end,
+  available_tz,
+  calendar_connected
+) on public.profiles to authenticated;
+
 -- Narrow/explicit table grants (Migrations 011, 012, 015):
 -- Tables with SELECT/INSERT/DELETE policies only (no UPDATE policy):
 revoke update on public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
@@ -1316,12 +1558,18 @@ revoke execute on function public.is_approved(uuid) from public, anon;
 grant execute on function public.is_approved(uuid) to authenticated, service_role;
 revoke execute on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;
+revoke all on function public.is_not_rejected() from public, anon;
+grant execute on function public.is_not_rejected() to authenticated, service_role;
 revoke execute on function public.is_approved_group_member(uuid) from public, anon;
 grant execute on function public.is_approved_group_member(uuid) to authenticated, service_role;
 revoke execute on function public.get_my_private_profile() from public, anon;
 grant execute on function public.get_my_private_profile() to authenticated, service_role;
 revoke execute on function public.admin_list_profiles() from public, anon;
 grant execute on function public.admin_list_profiles() to authenticated, service_role;
+revoke all on function public.submit_student_id(text) from public, anon;
+grant execute on function public.submit_student_id(text) to authenticated, service_role;
+revoke all on function public.set_my_avatar_url() from public, anon;
+grant execute on function public.set_my_avatar_url() to authenticated, service_role;
 revoke execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) from public, anon;
 grant execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) to authenticated, service_role;
 revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
@@ -1357,7 +1605,7 @@ drop policy if exists "Authenticated upload chat-attachments" on storage.objects
 drop policy if exists "Authenticated read chat-attachments" on storage.objects;
 drop policy if exists "Authenticated upload mentor-ids" on storage.objects;
 
--- Hardened mentor-ids RLS policies (Migration 012: TO authenticated, lower() UUID match, explicit WITH CHECK)
+-- Hardened mentor-ids RLS policies (Migrations 012 & 023: TO authenticated, exact lowercase <uid>.jpg, non-rejected writes)
 drop policy if exists "Users upload own mentor ID, admins read all" on storage.objects;
 create policy "Users upload own mentor ID, admins read all"
   on storage.objects for select
@@ -1365,7 +1613,7 @@ create policy "Users upload own mentor ID, admins read all"
   using (
     bucket_id = 'mentor-ids'
     and (
-      lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+      name = lower((select auth.uid())::text) || '.jpg'
       or public.is_admin()
     )
   );
@@ -1376,7 +1624,8 @@ create policy "Users insert own mentor ID"
   to authenticated
   with check (
     bucket_id = 'mentor-ids'
-    and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+    and public.is_not_rejected()
+    and name = lower((select auth.uid())::text) || '.jpg'
   );
 
 drop policy if exists "Users update own mentor ID" on storage.objects;
@@ -1385,11 +1634,13 @@ create policy "Users update own mentor ID"
   to authenticated
   using (
     bucket_id = 'mentor-ids'
-    and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+    and public.is_not_rejected()
+    and name = lower((select auth.uid())::text) || '.jpg'
   )
   with check (
     bucket_id = 'mentor-ids'
-    and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+    and public.is_not_rejected()
+    and name = lower((select auth.uid())::text) || '.jpg'
   );
 
 -- Hardened chat-attachments RLS policies (Migrations 019 & 022: TO authenticated, single-level folder, sender match)
@@ -1445,7 +1696,8 @@ create policy "Users upload own avatar"
   to authenticated
   with check (
     bucket_id = 'avatars'
-    and lower(auth.uid()::text) = lower(split_part(name, '.', 1))
+    and public.is_not_rejected()
+    and name = lower((select auth.uid())::text) || '.jpg'
   );
 
 drop policy if exists "Users update own avatar" on storage.objects;
@@ -1454,9 +1706,11 @@ create policy "Users update own avatar"
   to authenticated
   using (
     bucket_id = 'avatars'
-    and lower(auth.uid()::text) = lower(split_part(name, '.', 1))
+    and public.is_not_rejected()
+    and name = lower((select auth.uid())::text) || '.jpg'
   )
   with check (
     bucket_id = 'avatars'
-    and lower(auth.uid()::text) = lower(split_part(name, '.', 1))
+    and public.is_not_rejected()
+    and name = lower((select auth.uid())::text) || '.jpg'
   );
