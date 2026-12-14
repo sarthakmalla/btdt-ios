@@ -1242,15 +1242,30 @@ final class SupabaseService: ObservableObject {
         return try JSONDecoder().decode([RemoteChatMessage].self, from: data)
     }
 
+    static func sanitizedChatAttachmentFilename(_ filename: String) -> String {
+        let asciiMapped = filename.unicodeScalars.map { scalar -> Character in
+            let v = scalar.value
+            let isASCIIAlnum = (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A)
+            let isAllowedPunct = v == 0x2E || v == 0x5F || v == 0x2D
+            return (isASCIIAlnum || isAllowedPunct) ? Character(scalar) : "_"
+        }
+        var cleaned = String(asciiMapped)
+        while cleaned.contains("..") {
+            cleaned = cleaned.replacingOccurrences(of: "..", with: "_")
+        }
+        while cleaned.hasPrefix(".") {
+            cleaned.removeFirst()
+        }
+        return cleaned.isEmpty ? "file" : cleaned
+    }
+
     func uploadChatAttachment(data: Data, filename: String, contentType: String) async throws -> String? {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
-        let cleanFile = filename.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
-        let safeFile = String(cleanFile)
+        guard SupabaseConfig.isConfigured, let uid = currentUserId?.lowercased() else { return nil }
+        let safeFile = Self.sanitizedChatAttachmentFilename(filename)
         let isImage = contentType.hasPrefix("image/")
         let payloadData = isImage ? normalizedJPEGData(from: data) : data
         let finalContentType = isImage ? "image/jpeg" : contentType
-        let safeName = "\(uid)/\(UUID().uuidString.lowercased())_\(safeFile.isEmpty ? "file" : safeFile)"
+        let safeName = "\(uid)/\(UUID().uuidString.lowercased())_\(safeFile)"
         guard var req = makeRequest(path: "/storage/v1/object/chat-attachments/\(safeName)", method: "POST", body: payloadData, contentType: finalContentType) else { return nil }
         req.setValue("true", forHTTPHeaderField: "x-upsert")
         try await perform(req)
@@ -1306,29 +1321,66 @@ final class SupabaseService: ObservableObject {
         return parsedURL
     }
 
-    func signedStorageURL(from storageUrl: String) async -> URL? {
-        guard let validatedInputURL = try? Self.validatedSupabaseURL(storageUrl),
-              let inputComponents = URLComponents(url: validatedInputURL, resolvingAgainstBaseURL: false) else {
+    private static func isSafeStoragePathSegment(_ segment: String) -> Bool {
+        guard !segment.isEmpty,
+              !segment.hasPrefix("."),
+              !segment.contains("..") else {
+            return false
+        }
+        return segment.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return (v >= 0x30 && v <= 0x39)
+                || (v >= 0x41 && v <= 0x5A)
+                || (v >= 0x61 && v <= 0x7A)
+                || v == 0x2E || v == 0x5F || v == 0x2D
+        }
+    }
+
+    static func validatedPrivateStorageObjectPath(from storageUrl: String, projectURLString: String = SupabaseConfig.url) -> String? {
+        guard let validatedInputURL = try? Self.validatedSupabaseURL(storageUrl, projectURLString: projectURLString),
+              let inputComponents = URLComponents(url: validatedInputURL, resolvingAgainstBaseURL: false),
+              inputComponents.query == nil,
+              inputComponents.fragment == nil else {
             return nil
         }
         let pathOnly = inputComponents.percentEncodedPath
-        let authMarker = "/storage/v1/object/authenticated/"
-        let pubMarker = "/storage/v1/object/public/"
-        let objectPath: String
-        if pathOnly.hasPrefix(authMarker) {
-            objectPath = String(pathOnly.dropFirst(authMarker.count))
-        } else if pathOnly.hasPrefix(pubMarker) {
-            let sub = String(pathOnly.dropFirst(pubMarker.count))
-            if sub.hasPrefix("mentor-ids/") {
-                objectPath = sub
-            } else {
-                return validatedInputURL
-            }
-        } else {
-            return validatedInputURL
+        guard !pathOnly.contains("%"),
+              !pathOnly.contains(".."),
+              !pathOnly.contains("//") else {
+            return nil
         }
-        guard !objectPath.isEmpty,
-              !objectPath.contains(".."),
+
+        let authChatPrefix = "/storage/v1/object/authenticated/chat-attachments/"
+        let authMentorPrefix = "/storage/v1/object/authenticated/mentor-ids/"
+        let pubMentorPrefix = "/storage/v1/object/public/mentor-ids/"
+
+        if pathOnly.hasPrefix(authChatPrefix) {
+            let sub = String(pathOnly.dropFirst(authChatPrefix.count))
+            let parts = sub.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2,
+                  UUID(uuidString: parts[0]) != nil,
+                  isSafeStoragePathSegment(parts[1]) else {
+                return nil
+            }
+            return "chat-attachments/\(parts[0])/\(parts[1])"
+        }
+
+        if pathOnly.hasPrefix(authMentorPrefix) || pathOnly.hasPrefix(pubMentorPrefix) {
+            let prefix = pathOnly.hasPrefix(authMentorPrefix) ? authMentorPrefix : pubMentorPrefix
+            let sub = String(pathOnly.dropFirst(prefix.count))
+            let parts = sub.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 1,
+                  isSafeStoragePathSegment(parts[0]) else {
+                return nil
+            }
+            return "mentor-ids/\(parts[0])"
+        }
+
+        return nil
+    }
+
+    func signedStorageURL(from storageUrl: String) async -> URL? {
+        guard let objectPath = Self.validatedPrivateStorageObjectPath(from: storageUrl),
               let body = try? JSONSerialization.data(withJSONObject: ["expiresIn": 3600]),
               let req = makeRequest(path: "/storage/v1/object/sign/\(objectPath)", method: "POST", body: body),
               let data = try? await perform(req),
@@ -1350,21 +1402,30 @@ final class SupabaseService: ObservableObject {
     }
 
     func signedChatAttachmentURL(from authenticatedUrl: String) async -> URL? {
-        await signedStorageURL(from: authenticatedUrl)
+        guard let objectPath = Self.validatedPrivateStorageObjectPath(from: authenticatedUrl),
+              objectPath.hasPrefix("chat-attachments/") else {
+            return nil
+        }
+        return await signedStorageURL(from: authenticatedUrl)
     }
 
     func fetchAuthenticatedData(from storageUrl: String) async throws -> Data {
-        let validatedURL = try Self.validatedSupabaseURL(storageUrl)
-        let pathOnly = URLComponents(url: validatedURL, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? validatedURL.path
-        if pathOnly.hasPrefix("/storage/v1/object/authenticated/") || pathOnly.hasPrefix("/storage/v1/object/public/mentor-ids/") {
-            if let signed = await signedStorageURL(from: validatedURL.absoluteString) {
-                let (data, res) = try await URLSession.shared.data(from: signed)
-                if let http = res as? HTTPURLResponse, http.statusCode < 400 {
-                    return data
-                }
+        guard let objectPath = Self.validatedPrivateStorageObjectPath(from: storageUrl) else {
+            throw NSError(
+                domain: "SupabaseStorage",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Invalid or untrusted storage attachment URL"]
+            )
+        }
+        if let signed = await signedStorageURL(from: storageUrl) {
+            let (data, res) = try await URLSession.shared.data(from: signed)
+            if let http = res as? HTTPURLResponse, http.statusCode < 400 {
+                return data
             }
         }
-        var req = URLRequest(url: validatedURL)
+        let baseURL = SupabaseConfig.url.hasSuffix("/") ? String(SupabaseConfig.url.dropLast()) : SupabaseConfig.url
+        let canonicalURL = try Self.validatedSupabaseURL("\(baseURL)/storage/v1/object/authenticated/\(objectPath)")
+        var req = URLRequest(url: canonicalURL)
         req.setValue(SupabaseConfig.anonKey, forHTTPHeaderField: "apikey")
         if let token = accessToken, !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1373,8 +1434,19 @@ final class SupabaseService: ObservableObject {
     }
 
     func sendChatMessage(threadId: String, text: String, imageUrl: String? = nil, pdfName: String? = nil, pdfUrl: String? = nil) async throws {
-        let validatedImageUrl = try imageUrl.map { try Self.validatedSupabaseURL($0).absoluteString }
-        let validatedPdfUrl = try pdfUrl.map { try Self.validatedSupabaseURL($0).absoluteString }
+        let validateChatAttachment: (String) throws -> String = { rawUrl in
+            guard let objectPath = Self.validatedPrivateStorageObjectPath(from: rawUrl),
+                  objectPath.hasPrefix("chat-attachments/") else {
+                throw NSError(
+                    domain: "SupabaseStorage",
+                    code: -1,
+                    userInfo: [NSLocalizedDescriptionKey: "Invalid chat attachment URL"]
+                )
+            }
+            return try Self.validatedSupabaseURL(rawUrl).absoluteString
+        }
+        let validatedImageUrl = try imageUrl.map(validateChatAttachment)
+        let validatedPdfUrl = try pdfUrl.map(validateChatAttachment)
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         var payload: [String: Any] = [
             "thread_id": threadId,

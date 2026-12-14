@@ -114,8 +114,9 @@ create table if not exists public.chat_messages (
   created_at timestamptz not null default now()
 );
 
--- Chat attachment URL guard (Migration 008):
--- Restricts image_url / pdf_url to HTTPS Supabase Storage URLs in the chat-attachments bucket.
+-- Chat attachment URL guard (Migrations 008 & 022):
+-- Restricts image_url / pdf_url to authenticated HTTPS Supabase Storage URLs in the chat-attachments
+-- bucket with a single-level <uuid>/<safe_file> path (no /public/, no %2e%2e / percent-encoding, no ..).
 -- SETUP REQUIRED: Replace REPLACE_ME_PROJECT_REF with your Supabase project reference
 -- (e.g. abcdefghijklmnop from https://abcdefghijklmnop.supabase.co) before deploying.
 alter table public.chat_messages
@@ -125,8 +126,8 @@ alter table public.chat_messages
   check (
     image_url is null
     or (
-      image_url ~* '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/(authenticated|public)/chat-attachments/[A-Za-z0-9._/%-]+$'
-      and image_url not like '%..%'
+      image_url ~ '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/authenticated/chat-attachments/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/[A-Za-z0-9_-][A-Za-z0-9._-]*$'
+      and position('..' in image_url) = 0
     )
   ) not valid;
 alter table public.chat_messages
@@ -139,8 +140,8 @@ alter table public.chat_messages
   check (
     pdf_url is null
     or (
-      pdf_url ~* '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/(authenticated|public)/chat-attachments/[A-Za-z0-9._/%-]+$'
-      and pdf_url not like '%..%'
+      pdf_url ~ '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/authenticated/chat-attachments/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/[A-Za-z0-9_-][A-Za-z0-9._-]*$'
+      and position('..' in pdf_url) = 0
     )
   ) not valid;
 alter table public.chat_messages
@@ -161,6 +162,12 @@ alter table public.chat_messages
 
 create index if not exists idx_chat_messages_thread_created
   on public.chat_messages (thread_id, created_at);
+create index if not exists idx_chat_messages_image_url
+  on public.chat_messages (image_url)
+  where image_url is not null;
+create index if not exists idx_chat_messages_pdf_url
+  on public.chat_messages (pdf_url)
+  where pdf_url is not null;
 
 -- 4. RELOCATION KIT TASKS
 create table if not exists public.kit_tasks (
@@ -788,6 +795,101 @@ create policy "Thread participants can send messages"
     )
   );
 
+-- Enforce sender folder prefix and storage.objects existence on chat_messages attachments (Migration 022)
+-- Runs AFTER INSERT OR UPDATE (after RLS WITH CHECK) to prevent cross-user object-existence oracles.
+create or replace function public.enforce_chat_message_attachment_integrity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prefix  constant text := 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/chat-attachments/';
+  v_pattern constant text := '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/authenticated/chat-attachments/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/[A-Za-z0-9_-][A-Za-z0-9._-]*$';
+  v_caller  uuid := (select auth.uid());
+  v_key     text;
+  v_folder  text;
+  v_file    text;
+begin
+  if coalesce(auth.role(), '') not in ('', 'service_role') then
+    if v_caller is null
+       or new.sender_id is distinct from v_caller
+       or not public.is_approved(v_caller) then
+      raise exception 'Unauthorized chat message attachment sender' using errcode = '42501';
+    end if;
+  end if;
+
+  if new.image_url is not null
+     and (
+       tg_op = 'INSERT'
+       or new.image_url is distinct from old.image_url
+       or new.sender_id is distinct from old.sender_id
+     ) then
+    if not (new.image_url ~ v_pattern and position('..' in new.image_url) = 0) then
+      raise exception 'Invalid chat attachment image_url format' using errcode = '22023';
+    end if;
+
+    v_key := substr(new.image_url, length(v_prefix) + 1);
+    v_folder := split_part(v_key, '/', 1);
+    v_file := split_part(v_key, '/', 2);
+
+    if new.sender_id is null
+       or lower(v_folder) is distinct from lower(new.sender_id::text)
+       or v_file = '' then
+      raise exception 'Chat attachment image_url must reside in sender folder' using errcode = '42501';
+    end if;
+
+    if not exists (
+      select 1
+      from storage.objects o
+      where o.bucket_id = 'chat-attachments'
+        and o.name = v_key
+    ) then
+      raise exception 'Referenced chat attachment image object does not exist' using errcode = '23503';
+    end if;
+  end if;
+
+  if new.pdf_url is not null
+     and (
+       tg_op = 'INSERT'
+       or new.pdf_url is distinct from old.pdf_url
+       or new.sender_id is distinct from old.sender_id
+     ) then
+    if not (new.pdf_url ~ v_pattern and position('..' in new.pdf_url) = 0) then
+      raise exception 'Invalid chat attachment pdf_url format' using errcode = '22023';
+    end if;
+
+    v_key := substr(new.pdf_url, length(v_prefix) + 1);
+    v_folder := split_part(v_key, '/', 1);
+    v_file := split_part(v_key, '/', 2);
+
+    if new.sender_id is null
+       or lower(v_folder) is distinct from lower(new.sender_id::text)
+       or v_file = '' then
+      raise exception 'Chat attachment pdf_url must reside in sender folder' using errcode = '42501';
+    end if;
+
+    if not exists (
+      select 1
+      from storage.objects o
+      where o.bucket_id = 'chat-attachments'
+        and o.name = v_key
+    ) then
+      raise exception 'Referenced chat attachment PDF object does not exist' using errcode = '23503';
+    end if;
+  end if;
+
+  return null;
+end;
+$$;
+
+revoke execute on function public.enforce_chat_message_attachment_integrity() from public, anon, authenticated;
+
+drop trigger if exists trg_enforce_chat_message_attachment_integrity on public.chat_messages;
+create trigger trg_enforce_chat_message_attachment_integrity
+  after insert or update on public.chat_messages
+  for each row execute function public.enforce_chat_message_attachment_integrity();
+
 -- Group memberships policies
 drop policy if exists "Users see own memberships, admins see all" on public.group_memberships;
 create policy "Users see own memberships, admins see all"
@@ -1290,6 +1392,7 @@ create policy "Users update own mentor ID"
     and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
   );
 
+-- Hardened chat-attachments RLS policies (Migrations 019 & 022: TO authenticated, single-level folder, sender match)
 drop policy if exists "Authenticated users upload chat attachments" on storage.objects;
 create policy "Authenticated users upload chat attachments"
   on storage.objects for insert
@@ -1297,26 +1400,36 @@ create policy "Authenticated users upload chat attachments"
   with check (
     bucket_id = 'chat-attachments'
     and public.is_approved((select auth.uid()))
+    and array_length(storage.foldername(name), 1) = 1
     and lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
+    and split_part(name, '/', 2) ~ '^[A-Za-z0-9_-][A-Za-z0-9._-]*$'
+    and position('..' in name) = 0
   );
 
 drop policy if exists "Authenticated users read chat attachments" on storage.objects;
 create policy "Authenticated users read chat attachments"
   on storage.objects for select
+  to authenticated
   using (
     bucket_id = 'chat-attachments'
     and (
-      auth.uid()::text = (storage.foldername(name))[1]
-      or public.is_admin()
-      or exists (
-        select 1
-        from public.chat_messages m
-        join public.chat_threads t on t.id = m.thread_id
-        where (t.student_id = auth.uid() or t.mentor_id = auth.uid())
-          and (
-            split_part(coalesce(m.image_url, ''), '/chat-attachments/', 2) = name
-            or split_part(coalesce(m.pdf_url, ''), '/chat-attachments/', 2) = name
+      public.is_admin()
+      or (
+        public.is_approved((select auth.uid()))
+        and (
+          lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
+          or exists (
+            select 1
+            from public.chat_messages m
+            join public.chat_threads t on t.id = m.thread_id
+            where (t.student_id = (select auth.uid()) or t.mentor_id = (select auth.uid()))
+              and lower(m.sender_id::text) = lower((storage.foldername(name))[1])
+              and (
+                m.image_url = 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/chat-attachments/' || name
+                or m.pdf_url = 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/chat-attachments/' || name
+              )
           )
+        )
       )
     )
   );
