@@ -320,7 +320,7 @@ struct PeerAvatarView: View {
                 Image(uiImage: uiImg)
                     .resizable()
                     .scaledToFill()
-            } else if let urlStr = avatarUrl, !urlStr.isEmpty, let url = URL(string: urlStr) {
+            } else if let url = SupabaseService.validatedAvatarURL(avatarUrl) {
                 AsyncImage(url: url) { phase in
                     if let img = phase.image {
                         img.resizable().scaledToFill()

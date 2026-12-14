@@ -1,14 +1,18 @@
 import SwiftUI
 
 private struct AdminSignedImage: View {
-    let urlString: String
+    let profileId: String
     @State private var imageData: Data?
     @State private var failed = false
 
     private func load() async {
         failed = false
+        guard let canonicalUrl = SupabaseService.canonicalMentorIDStorageURL(forProfileId: profileId) else {
+            self.failed = true
+            return
+        }
         do {
-            let data = try await SupabaseService.shared.fetchAuthenticatedData(from: urlString)
+            let data = try await SupabaseService.shared.fetchAuthenticatedData(from: canonicalUrl)
             if UIImage(data: data) != nil {
                 self.imageData = data
             } else {
@@ -37,7 +41,7 @@ private struct AdminSignedImage: View {
                 ProgressView().frame(height: 60)
             }
         }
-        .task(id: urlString) {
+        .task(id: profileId) {
             guard imageData == nil else { return }
             await load()
         }
@@ -135,7 +139,7 @@ struct AdminView: View {
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(Color.crimzon)
 
-                                        AdminSignedImage(urlString: idUrlStr)
+                                        AdminSignedImage(profileId: profile.id)
                                     }
                                     .padding(.top, 2)
                                 }
@@ -252,7 +256,7 @@ struct AdminView: View {
                             }
                             if let idUrlStr = user.student_id_url, !idUrlStr.isEmpty {
                                 DisclosureGroup {
-                                    AdminSignedImage(urlString: idUrlStr)
+                                    AdminSignedImage(profileId: user.id)
                                         .padding(.top, 4)
                                 } label: {
                                     Label(

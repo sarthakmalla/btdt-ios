@@ -1977,7 +1977,7 @@ struct StudentOnboardingView: View {
                                         .scaledToFill()
                                         .frame(width: 56, height: 56)
                                         .clipShape(Circle())
-                                } else if let urlStr = studentRemoteAvatar, let url = URL(string: urlStr) {
+                                } else if let url = SupabaseService.validatedAvatarURL(studentRemoteAvatar) {
                                     AsyncImage(url: url) { phase in
                                         if let img = phase.image {
                                             img.resizable().scaledToFill()
@@ -2013,7 +2013,7 @@ struct StudentOnboardingView: View {
                                 defer { selectedPhotoItem = nil }
                                 do {
                                     if let raw = try await newItem.loadTransferable(type: Data.self) {
-                                        let compressed = SupabaseService.shared.normalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
+                                        let compressed = try SupabaseService.shared.strictNormalizedJPEGData(from: raw, maxDimension: 600, quality: 0.78)
                                         if let uploadedUrl = try await SupabaseService.shared.uploadAvatar(imageData: compressed) {
                                             store.avatarUrl = uploadedUrl
                                         } else if SupabaseConfig.isConfigured {

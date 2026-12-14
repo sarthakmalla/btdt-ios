@@ -211,7 +211,7 @@ struct PeersView: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     ZStack(alignment: .bottomTrailing) {
-                                        if let urlStr = peer.avatarUrl, let url = URL(string: urlStr) {
+                                        if let url = SupabaseService.validatedAvatarURL(peer.avatarUrl) {
                                             AsyncImage(url: url) { phase in
                                                 if let img = phase.image {
                                                     img.resizable().scaledToFill()

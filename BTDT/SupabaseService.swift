@@ -473,7 +473,7 @@ final class SupabaseService: ObservableObject {
             ]
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
-                iReq.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+                iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
                 _ = try? await perform(iReq)
             }
             self.currentRole = "student"
@@ -511,7 +511,7 @@ final class SupabaseService: ObservableObject {
             if !homeCountry.isEmpty { profilePayload["home_country"] = homeCountry }
             let pBody = try JSONSerialization.data(withJSONObject: profilePayload)
             if var pReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: pBody) {
-                pReq.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+                pReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
                 try await perform(pReq)
             }
         }
@@ -774,7 +774,7 @@ final class SupabaseService: ObservableObject {
         ]
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
-            iReq.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+            iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
             _ = try? await perform(iReq)
         }
         self.currentRole = "student"
@@ -978,7 +978,7 @@ final class SupabaseService: ObservableObject {
         ]
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
-            iReq.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+            iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
             _ = try? await perform(iReq)
         }
         self.currentRole = "student"
@@ -1019,7 +1019,7 @@ final class SupabaseService: ObservableObject {
             ]
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
-                iReq.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+                iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
                 _ = try? await perform(iReq)
             }
             self.currentRole = "student"
@@ -1109,7 +1109,6 @@ final class SupabaseService: ObservableObject {
         isOnline: Bool? = nil,
         lastOnlineAt: String? = nil,
         eduEmail: String? = nil,
-        avatarUrl: String? = nil,
         studentStage: String? = nil,
         acceptAsync: Bool? = nil,
         acceptCalls: Bool? = nil,
@@ -1132,8 +1131,7 @@ final class SupabaseService: ObservableObject {
         if let bio { corePayload["bio"] = bio }
         if let languages { corePayload["languages"] = languages }
         if let isOnline { corePayload["is_online"] = isOnline }
-        if let eduEmail { corePayload["edu_email"] = eduEmail }
-        if let avatarUrl { corePayload["avatar_url"] = avatarUrl }
+        _ = eduEmail // Server-managed via OTP Edge Function (Migration 023 blocks direct PATCH).
 
         var payload = corePayload
         if let studentStage { payload["student_stage"] = studentStage }
@@ -1177,8 +1175,17 @@ final class SupabaseService: ObservableObject {
         }
     }
 
-    func normalizedJPEGData(from raw: Data, maxDimension: CGFloat = 1600, quality: CGFloat = 0.78) -> Data {
-        guard let image = UIImage(data: raw) else { return raw }
+    func strictNormalizedJPEGData(from raw: Data, maxDimension: CGFloat = 1600, quality: CGFloat = 0.78) throws -> Data {
+        let decodeError = NSError(
+            domain: "SupabaseStorage",
+            code: 400,
+            userInfo: [NSLocalizedDescriptionKey: "Invalid image data; could not decode JPEG."]
+        )
+        guard let image = UIImage(data: raw),
+              image.size.width > 0,
+              image.size.height > 0 else {
+            throw decodeError
+        }
         let size = image.size
         let longest = max(size.width, size.height)
         let targetSize: CGSize = longest > maxDimension
@@ -1188,7 +1195,14 @@ final class SupabaseService: ObservableObject {
         let resized = renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
-        return resized.jpegData(compressionQuality: quality) ?? raw
+        guard let jpeg = resized.jpegData(compressionQuality: quality), !jpeg.isEmpty else {
+            throw decodeError
+        }
+        return jpeg
+    }
+
+    func normalizedJPEGData(from raw: Data, maxDimension: CGFloat = 1600, quality: CGFloat = 0.78) -> Data {
+        (try? strictNormalizedJPEGData(from: raw, maxDimension: maxDimension, quality: quality)) ?? raw
     }
 
     func fetchApprovedMentors() async throws -> [RemoteProfile] {
@@ -1263,7 +1277,7 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured, let uid = currentUserId?.lowercased() else { return nil }
         let safeFile = Self.sanitizedChatAttachmentFilename(filename)
         let isImage = contentType.hasPrefix("image/")
-        let payloadData = isImage ? normalizedJPEGData(from: data) : data
+        let payloadData = isImage ? try strictNormalizedJPEGData(from: data) : data
         let finalContentType = isImage ? "image/jpeg" : contentType
         let safeName = "\(uid)/\(UUID().uuidString.lowercased())_\(safeFile)"
         guard var req = makeRequest(path: "/storage/v1/object/chat-attachments/\(safeName)", method: "POST", body: payloadData, contentType: finalContentType) else { return nil }
@@ -1272,18 +1286,49 @@ final class SupabaseService: ObservableObject {
         return "\(SupabaseConfig.url)/storage/v1/object/authenticated/chat-attachments/\(safeName)"
     }
 
+    func setMyAvatarURL() async throws -> String {
+        guard SupabaseConfig.isConfigured else {
+            throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Supabase is not configured."])
+        }
+        let body = Data("{}".utf8)
+        guard let req = makeRequest(path: "/rest/v1/rpc/set_my_avatar_url", method: "POST", body: body) else {
+            throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid avatar RPC URL."])
+        }
+        let data = try await perform(req)
+        let rawURL = try JSONDecoder().decode(String.self, from: data)
+        guard let validated = Self.validatedAvatarURL(rawURL) else {
+            throw NSError(domain: "SupabaseStorage", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid or untrusted avatar URL returned by server."])
+        }
+        return validated.absoluteString
+    }
+
+    func submitStudentID(key: String) async throws -> String {
+        guard SupabaseConfig.isConfigured else {
+            throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Supabase is not configured."])
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["key": key])
+        guard let req = makeRequest(path: "/rest/v1/rpc/submit_student_id", method: "POST", body: body) else {
+            throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid student ID RPC URL."])
+        }
+        let data = try await perform(req)
+        let rawURL = try JSONDecoder().decode(String.self, from: data)
+        guard let objectPath = Self.validatedPrivateStorageObjectPath(from: rawURL),
+              objectPath.hasPrefix("mentor-ids/") else {
+            throw NSError(domain: "SupabaseStorage", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid or untrusted student ID URL returned by server."])
+        }
+        return try Self.validatedSupabaseURL(rawURL).absoluteString
+    }
+
     func uploadAvatar(imageData: Data) async throws -> String? {
         guard SupabaseConfig.isConfigured, let uid = currentUserId?.lowercased() else { return nil }
-        let compressed = normalizedJPEGData(from: imageData, maxDimension: 600, quality: 0.78)
+        let compressed = try strictNormalizedJPEGData(from: imageData, maxDimension: 600, quality: 0.78)
         guard var req = makeRequest(path: "/storage/v1/object/avatars/\(uid).jpg", method: "POST", body: compressed, contentType: "image/jpeg") else { return nil }
         req.setValue("true", forHTTPHeaderField: "x-upsert")
         try await perform(req)
-        let publicURL = "\(SupabaseConfig.url)/storage/v1/object/public/avatars/\(uid).jpg?t=\(Int(Date().timeIntervalSince1970))"
-        try await saveProfileDetails(avatarUrl: publicURL)
-        return publicURL
+        return try await setMyAvatarURL()
     }
 
-    static func validatedSupabaseURL(_ rawUrl: String, projectURLString: String = SupabaseConfig.url) throws -> URL {
+    nonisolated static func validatedSupabaseURL(_ rawUrl: String, projectURLString: String = SupabaseConfig.url) throws -> URL {
         let invalidError = NSError(
             domain: "SupabaseStorage",
             code: -1,
@@ -1319,6 +1364,48 @@ final class SupabaseService: ObservableObject {
             throw invalidError
         }
         return parsedURL
+    }
+
+    nonisolated static func validatedAvatarURL(_ rawUrl: String?, projectURLString: String = SupabaseConfig.url) -> URL? {
+        guard let rawUrl, !rawUrl.isEmpty,
+              let validated = try? Self.validatedSupabaseURL(rawUrl, projectURLString: projectURLString),
+              let components = URLComponents(url: validated, resolvingAgainstBaseURL: false),
+              components.fragment == nil else {
+            return nil
+        }
+        let pathOnly = components.percentEncodedPath
+        let avatarPrefix = "/storage/v1/object/public/avatars/"
+        guard !pathOnly.contains("%"),
+              !pathOnly.contains(".."),
+              !pathOnly.contains("//"),
+              pathOnly.hasPrefix(avatarPrefix) else {
+            return nil
+        }
+        let filename = String(pathOnly.dropFirst(avatarPrefix.count))
+        guard !filename.contains("/"),
+              filename.lowercased().hasSuffix(".jpg") else {
+            return nil
+        }
+        let uuidPart = String(filename.dropLast(4))
+        guard UUID(uuidString: uuidPart) != nil else {
+            return nil
+        }
+        if let rawQuery = components.percentEncodedQuery {
+            guard rawQuery.hasPrefix("t="),
+                  rawQuery.count > 2,
+                  rawQuery.dropFirst(2).allSatisfy({ $0 >= "0" && $0 <= "9" }) else {
+                return nil
+            }
+        }
+        return validated
+    }
+
+    nonisolated static func canonicalMentorIDStorageURL(forProfileId profileId: String, projectURLString: String = SupabaseConfig.url) -> String? {
+        let trimmed = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UUID(uuidString: trimmed) != nil else { return nil }
+        let baseURL = projectURLString.hasSuffix("/") ? String(projectURLString.dropLast()) : projectURLString
+        let candidate = "\(baseURL)/storage/v1/object/authenticated/mentor-ids/\(trimmed.lowercased()).jpg"
+        return (try? Self.validatedSupabaseURL(candidate, projectURLString: projectURLString))?.absoluteString
     }
 
     private static func isSafeStoragePathSegment(_ segment: String) -> Bool {
@@ -1771,17 +1858,13 @@ final class SupabaseService: ObservableObject {
     }
 
     func uploadStudentID(imageData: Data) async throws -> String? {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
-        let normalized = normalizedJPEGData(from: imageData, maxDimension: 1800, quality: 0.82)
-        guard var req = makeRequest(path: "/storage/v1/object/mentor-ids/\(uid).jpg", method: "POST", body: normalized, contentType: "image/jpeg") else { return nil }
+        guard SupabaseConfig.isConfigured, let uid = currentUserId?.lowercased() else { return nil }
+        let normalized = try strictNormalizedJPEGData(from: imageData, maxDimension: 1800, quality: 0.82)
+        let key = "\(uid).jpg"
+        guard var req = makeRequest(path: "/storage/v1/object/mentor-ids/\(key)", method: "POST", body: normalized, contentType: "image/jpeg") else { return nil }
         req.setValue("true", forHTTPHeaderField: "x-upsert")
         try await perform(req)
-        let authenticatedURL = "\(SupabaseConfig.url)/storage/v1/object/authenticated/mentor-ids/\(uid).jpg"
-        let body = try JSONSerialization.data(withJSONObject: ["student_id_url": authenticatedURL])
-        if let pReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) {
-            try await perform(pReq)
-        }
-        return authenticatedURL
+        return try await submitStudentID(key: key)
     }
 
     func updateGroupMembership(id: String, status: String) async throws {
@@ -1793,12 +1876,6 @@ final class SupabaseService: ObservableObject {
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard let req = makeRequest(path: "/rest/v1/group_memberships?id=eq.\(id)", method: "PATCH", body: body) else { return }
         try await perform(req)
-    }
-
-    func saveAcademicEmailForReview(eduEmail: String) async throws {
-        guard SupabaseConfig.isConfigured else { return }
-        let clean = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        try await saveProfileDetails(eduEmail: clean)
     }
 
     func sendEduOTP(email: String) async throws {
