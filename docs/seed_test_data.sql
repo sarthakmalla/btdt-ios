@@ -1,8 +1,18 @@
--- BTDT (Been There, Done That) — Seed Mentors, Mentees, Chats, Bookings & Kit Tasks
--- IMPORTANT: Run docs/supabase_schema.sql first (or this script safely adds missing profile columns too).
--- Paste into Supabase Dashboard -> SQL Editor -> New Query -> Run.
+-- ============================================================================
+-- NEVER RUN ON PRODUCTION — LOCAL / DISPOSABLE STAGING SEED DATA ONLY
+-- ============================================================================
+-- BTDT (Been There, Done That) — Local Seed Mentors, Mentees, Chats, Bookings & Kit Tasks
+-- IMPORTANT: Run docs/supabase_schema.sql first.
 --
--- Password for all seeded test accounts: TestPassword123!
+-- Safety guard: This script aborts automatically on any prod-named database AND
+-- requires an explicit per-transaction opt-in before running on local/staging:
+--   BEGIN;
+--   SET LOCAL app.allow_local_seed = 'I_UNDERSTAND_LOCAL_ONLY';
+--   -- (run this script)
+--   COMMIT;
+--
+-- Passwords: A fresh random password is generated per run via gen_random_uuid(),
+-- hashed with bcrypt, and printed once via RAISE NOTICE (never committed to git).
 --
 -- Seeded Mentors (approved, visible immediately in Mentors tab):
 --   1. ananya.sharma@uwr.edu.pl   (India -> Poland / University of Wrocław)
@@ -16,6 +26,20 @@
 -- Seeded Student Mentees (for testing Mentor <-> Mentee workflows):
 --   6. priya.mentee@gmail.com     (India -> Poland / University of Wrocław)
 --   7. rohan.mentee@gmail.com     (India -> Germany / TU Munich)
+
+-- Hard safety guard: MUST execute before any DDL or DML.
+do $$
+declare
+  v_db text := current_database();
+begin
+  if v_db ~* '(prod|production|live)' then
+    raise exception 'SEED ABORTED: refusing to run seed script against prod-named database "%"', v_db;
+  end if;
+
+  if coalesce(current_setting('app.allow_local_seed', true), '') <> 'I_UNDERSTAND_LOCAL_ONLY' then
+    raise exception 'SEED ABORTED: missing local opt-in (current_database="%"). Run "SET LOCAL app.allow_local_seed = ''I_UNDERSTAND_LOCAL_ONLY'';" inside a local/staging transaction first.', v_db;
+  end if;
+end $$;
 
 -- Ensure additive profile columns exist before seeding
 alter table public.profiles add column if not exists student_stage text default 'Applying';
@@ -44,9 +68,10 @@ declare
 
   v_thr_priya_ananya uuid := '44444444-4444-4444-8444-444444444401';
   v_thr_rohan_aarav  uuid := '44444444-4444-4444-8444-444444444402';
-  v_thr_sarthak_ananya uuid := '44444444-4444-4444-8444-444444444403';
+  v_thr_demo_ananya  uuid := '44444444-4444-4444-8444-444444444403';
 
-  v_sarthak uuid;
+  v_demo_user uuid;
+  v_seed_pw text;
   v_pw_hash text;
 
   v_users jsonb;
@@ -56,7 +81,8 @@ declare
   v_name text;
 begin
   set local search_path = public, auth, extensions;
-  v_pw_hash := crypt('TestPassword123!', gen_salt('bf'));
+  v_seed_pw := 'Btdt-' || replace(gen_random_uuid()::text, '-', '') || '!';
+  v_pw_hash := crypt(v_seed_pw, gen_salt('bf'));
 
   v_users := jsonb_build_array(
     jsonb_build_object('id', v_ananya::text, 'email', 'ananya.sharma@uwr.edu.pl', 'name', 'Ananya Sharma'),
@@ -94,10 +120,7 @@ begin
       now(),
       '', '', '', '', '', '', '', ''
     )
-    on conflict (id) do update
-      set encrypted_password = excluded.encrypted_password,
-          email_confirmed_at = coalesce(auth.users.email_confirmed_at, now()),
-          raw_user_meta_data = excluded.raw_user_meta_data;
+    on conflict (id) do nothing;
 
     insert into auth.identities (
       id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at
@@ -256,34 +279,36 @@ begin
     ('77777777-7777-4777-8777-777777777703', v_rohan, v_aarav,  '3. Post-Landing Setup',     'Fraenk 12GB eSIM + MVV Deutschlandticket',      'Customized by Aarav Patel',   'Install Fraenk eSIM before boarding; order €29 Bavarian student D-Ticket via MVV app.', false, 'pending')
   on conflict (id) do nothing;
 
-  -- 7. Also link existing Sarthak profile (if present) with Ananya at University of Wrocław for instant demo testing
-  select id into v_sarthak from public.profiles where email = 'sarthakmalla17@gmail.com' limit 1;
-  if v_sarthak is not null then
+  -- 7. Optionally link a local demo student profile (replace placeholder email if desired) with Ananya at University of Wrocław
+  select id into v_demo_user from public.profiles where email = 'demo.student@example.test' limit 1;
+  if v_demo_user is not null then
     update public.profiles
       set target_university = 'University of Wrocław',
           target_country = 'Poland',
           home_country = 'India'
-      where id = v_sarthak;
+      where id = v_demo_user;
 
     insert into public.chat_threads (id, student_id, mentor_id)
-      values (v_thr_sarthak_ananya, v_sarthak, v_ananya)
+      values (v_thr_demo_ananya, v_demo_user, v_ananya)
       on conflict (student_id, mentor_id) do nothing;
 
-    select id into v_thr_sarthak_ananya
+    select id into v_thr_demo_ananya
       from public.chat_threads
-      where student_id = v_sarthak and mentor_id = v_ananya
+      where student_id = v_demo_user and mentor_id = v_ananya
       limit 1;
 
     insert into public.chat_messages (id, thread_id, sender_id, text, created_at) values
-      ('55555555-5555-4555-8555-555555555509', v_thr_sarthak_ananya, v_ananya, 'Hey Sarthak! Welcome to the UWr Wrocław mentor channel. Ask me anything about housing, PESEL, or campus setup.', now() - interval '30 minutes')
+      ('55555555-5555-4555-8555-555555555509', v_thr_demo_ananya, v_ananya, 'Hey! Welcome to the UWr Wrocław mentor channel. Ask me anything about housing, PESEL, or campus setup.', now() - interval '30 minutes')
     on conflict (id) do nothing;
 
     insert into public.bookings (id, student_id, mentor_id, tier, price_eur, status, notes) values
-      ('66666666-6666-4666-8666-666666666609', v_sarthak, v_ananya, 'Async Q&A', 15, 'confirmed', 'Mon · 10:00-18:00')
+      ('66666666-6666-4666-8666-666666666609', v_demo_user, v_ananya, 'Async Q&A', 15, 'confirmed', 'Mon · 10:00-18:00')
     on conflict (id) do nothing;
 
     insert into public.kit_tasks (id, user_id, mentor_id, phase, title, subtitle, mentor_note, is_done, decision) values
-      ('77777777-7777-4777-8777-777777777709', v_sarthak, v_ananya, '4. Post-Arrival Essentials', 'UWr Dorm Check-In & PESEL Appointment', 'Customized by Ananya Sharma', 'Bring passport, tenancy contract, and UWr enrollment letter to Centrum Obslugi Mieszkanca.', false, 'pending')
+      ('77777777-7777-4777-8777-777777777709', v_demo_user, v_ananya, '4. Post-Arrival Essentials', 'UWr Dorm Check-In & PESEL Appointment', 'Customized by Ananya Sharma', 'Bring passport, tenancy contract, and UWr enrollment letter to Centrum Obslugi Mieszkanca.', false, 'pending')
     on conflict (id) do nothing;
   end if;
+
+  raise notice 'SEED COMPLETE (local only). Ephemeral password generated for newly seeded test accounts (not stored in repo): %', v_seed_pw;
 end $$;

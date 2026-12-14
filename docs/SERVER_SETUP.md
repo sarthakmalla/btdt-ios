@@ -60,4 +60,4 @@ Single end-to-end setup and upgrade checklist for **BTDT iOS** and **BTDT Web**.
 
 ## 6. Verification & Seed Data Warning (Local / Staging Only)
 - [ ] Run [`docs/ci/assert_trigger_guards.sql`](./ci/assert_trigger_guards.sql) and [`supabase/tests/014_checks_and_tests.sql`](../supabase/tests/014_checks_and_tests.sql) on **local/staging only** to verify trigger definitions, `EXECUTE` ACLs, and negative security tests (**B-01** / **B-02**).
-- [ ] **NEVER run [`docs/seed_test_data.sql`](./seed_test_data.sql) against production.** Use it on local or disposable staging databases only.
+- [ ] **NEVER run [`docs/seed_test_data.sql`](./seed_test_data.sql) (or any local `supabase/seed.local.sql`) against production.** It is guarded against prod-named databases and requires an explicit per-transaction opt-in (`SET LOCAL app.allow_local_seed = 'I_UNDERSTAND_LOCAL_ONLY';`), generates a one-time random password via `gen_random_uuid()` printed in `RAISE NOTICE`, and must be used on local or disposable staging databases only. Keep any custom local seed overrides in gitignored `supabase/seed.local.sql`.

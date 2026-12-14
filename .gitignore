@@ -9,3 +9,6 @@ DerivedData/
 # Local agent instructions
 AGENTS.md
 CLAUDE.md
+
+# Local Supabase seed overrides (never commit)
+supabase/seed.local.sql
