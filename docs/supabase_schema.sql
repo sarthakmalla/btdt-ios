@@ -100,6 +100,14 @@ create table if not exists public.bookings (
 alter table public.bookings add column if not exists completed_at timestamptz;
 alter table public.bookings drop constraint if exists bookings_student_ne_mentor_chk;
 alter table public.bookings add constraint bookings_student_ne_mentor_chk check (student_id <> mentor_id);
+alter table public.bookings drop constraint if exists bookings_notes_len_chk;
+alter table public.bookings add constraint bookings_notes_len_chk
+  check (char_length(coalesce(notes, '')) <= 1000) not valid;
+alter table public.bookings validate constraint bookings_notes_len_chk;
+alter table public.bookings drop constraint if exists bookings_slot_label_len_chk;
+alter table public.bookings add constraint bookings_slot_label_len_chk
+  check (char_length(slot_label) <= 1000) not valid;
+alter table public.bookings validate constraint bookings_slot_label_len_chk;
 
 create index if not exists idx_bookings_mentor_active_scheduled
   on public.bookings (mentor_id, scheduled_at)
@@ -187,6 +195,22 @@ create index if not exists idx_chat_messages_image_url
 create index if not exists idx_chat_messages_pdf_url
   on public.chat_messages (pdf_url)
   where pdf_url is not null;
+
+-- 3b. 1-ON-1 CHAT MODERATION REPORTS (Migration 024)
+create table if not exists public.chat_reports (
+  id uuid default gen_random_uuid() primary key,
+  message_id uuid references public.chat_messages(id) on delete cascade not null,
+  reporter_id uuid references public.profiles(id) on delete cascade not null,
+  reason text not null default 'Inappropriate or off-platform content'
+    check (char_length(trim(reason)) > 0 and char_length(reason) <= 500),
+  created_at timestamptz not null default now(),
+  unique(message_id, reporter_id)
+);
+
+create index if not exists idx_chat_reports_message
+  on public.chat_reports (message_id);
+create index if not exists idx_chat_reports_reporter
+  on public.chat_reports (reporter_id);
 
 -- 4. RELOCATION KIT TASKS
 create table if not exists public.kit_tasks (
@@ -320,6 +344,7 @@ alter table public.profiles enable row level security;
 alter table public.bookings enable row level security;
 alter table public.chat_threads enable row level security;
 alter table public.chat_messages enable row level security;
+alter table public.chat_reports enable row level security;
 alter table public.kit_tasks enable row level security;
 alter table public.peer_groups enable row level security;
 alter table public.group_memberships enable row level security;
@@ -1102,6 +1127,38 @@ create trigger trg_enforce_chat_message_attachment_integrity
   after insert or update on public.chat_messages
   for each row execute function public.enforce_chat_message_attachment_integrity();
 
+-- 1-on-1 chat reports RLS policies (Migration 024)
+drop policy if exists "Reporters see own chat reports and admins see all" on public.chat_reports;
+create policy "Reporters see own chat reports and admins see all"
+  on public.chat_reports for select
+  to authenticated
+  using (
+    reporter_id = (select auth.uid())
+    or public.is_admin()
+  );
+
+drop policy if exists "Approved thread participants can report chat messages" on public.chat_reports;
+create policy "Approved thread participants can report chat messages"
+  on public.chat_reports for insert
+  to authenticated
+  with check (
+    public.is_approved((select auth.uid()))
+    and reporter_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.chat_messages m
+      join public.chat_threads t on t.id = m.thread_id
+      where m.id = message_id
+        and (t.student_id = (select auth.uid()) or t.mentor_id = (select auth.uid()))
+    )
+  );
+
+drop policy if exists "Admins can dismiss chat reports" on public.chat_reports;
+create policy "Admins can dismiss chat reports"
+  on public.chat_reports for delete
+  to authenticated
+  using (public.is_admin());
+
 -- Group memberships policies
 drop policy if exists "Users see own memberships, admins see all" on public.group_memberships;
 create policy "Users see own memberships, admins see all"
@@ -1541,9 +1598,10 @@ grant update (
   calendar_connected
 ) on public.profiles to authenticated;
 
--- Narrow/explicit table grants (Migrations 011, 012, 015):
+-- Narrow/explicit table grants (Migrations 011, 012, 015, 024):
 -- Tables with SELECT/INSERT/DELETE policies only (no UPDATE policy):
-revoke update on public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
+revoke update on public.chat_reports, public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
+grant select, insert, delete on public.chat_reports to authenticated;
 grant select, insert, delete on public.peer_group_messages to authenticated;
 grant select, insert, delete on public.peer_group_message_reports to authenticated;
 grant select, insert, delete on public.mentor_reviews to authenticated;

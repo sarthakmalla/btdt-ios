@@ -16,7 +16,7 @@ Single end-to-end setup and upgrade checklist for **BTDT iOS** and **BTDT Web**.
 ## 2. Canonical Schema Install (Fresh Project)
 - [ ] Open **SQL Editor → New Query** and load [`docs/supabase_schema.sql`](./supabase_schema.sql).
 - [ ] **Required before running:** replace `REPLACE_ME_PROJECT_REF` (2 occurrences in the `chat_messages` attachment URL constraints) with your Supabase project reference (the `<ref>` in `https://<ref>.supabase.co`).
-- [ ] Run [`docs/supabase_schema.sql`](./supabase_schema.sql) — creates all tables (including `peer_group_messages`, `peer_group_message_reports`, `mentor_reviews`, `mentor_busy_slots`, `edu_otp_codes`), triggers, RLS policies, grants, and storage buckets idempotently. Re-running it is safe and preserves `012`/`015` hardening.
+- [ ] Run [`docs/supabase_schema.sql`](./supabase_schema.sql) — creates all tables (including `chat_reports`, `peer_group_messages`, `peer_group_message_reports`, `mentor_reviews`, `mentor_busy_slots`, `edu_otp_codes`), triggers, RLS policies, grants, and storage buckets idempotently. Re-running it is safe and preserves `012`–`024` hardening.
 
 ## 3. Incremental Migration Apply Order (Existing Deployments)
 - [ ] Apply **only** forward migrations under [`docs/migrations/`](./migrations/) in strictly ascending numeric order (`014` is permanently retired):
@@ -36,6 +36,13 @@ Single end-to-end setup and upgrade checklist for **BTDT iOS** and **BTDT Web**.
   14. `015_harden_booking_trigger_profile_insert_and_grants.sql`
   15. `016_drop_rogue_generic_storage_policies.sql`
   16. `017_grant_service_role_public_tables.sql`
+  17. `018_restrict_profiles_select_and_add_private_rpcs.sql`
+  18. `019_gate_writes_and_admin_on_approved_status.sql`
+  19. `020_booking_overlap_completion_and_review_integrity.sql`
+  20. `021_kit_group_immutability_checks_and_indexes.sql`
+  21. `022_harden_chat_attachments_validation_and_rls.sql`
+  22. `023_lock_down_profile_columns_and_media_rpcs.sql`
+  23. `024_safechat_triggers_and_chat_reports.sql`
 - [ ] **NEVER run any SQL file under [`archive/`](../archive/).** Archived rollbacks (such as `archive/014_rollback.sql`) reintroduce patched security vulnerabilities if executed.
 
 ## 4. Verify Storage Buckets & Realtime
@@ -59,5 +66,6 @@ Single end-to-end setup and upgrade checklist for **BTDT iOS** and **BTDT Web**.
   - `EDU_OTP_PEPPER` *(high-entropy server secret used by `_shared/edu-otp.ts` to hash OTP codes)*
 
 ## 6. Verification & Seed Data Warning (Local / Staging Only)
-- [ ] Run [`docs/ci/assert_trigger_guards.sql`](./ci/assert_trigger_guards.sql) and [`supabase/tests/014_checks_and_tests.sql`](../supabase/tests/014_checks_and_tests.sql) on **local/staging only** to verify trigger definitions, `EXECUTE` ACLs, and negative security tests (**B-01** / **B-02**).
+- [ ] Run [`docs/ci/assert_trigger_guards.sql`](./ci/assert_trigger_guards.sql), [`supabase/tests/014_checks_and_tests.sql`](../supabase/tests/014_checks_and_tests.sql), and [`supabase/tests/024_safechat_corpus_test.sql`](../supabase/tests/024_safechat_corpus_test.sql) on **local/staging only** to verify trigger definitions, `EXECUTE` ACLs, `chat_reports` RLS, booking length checks, and negative security tests (**B-01** / **B-02**).
+- [ ] **SafeChat Content Moderation & Attachment Residual Risk:** Migration `024_safechat_triggers_and_chat_reports.sql` ships `public.chat_reports` (1-on-1 moderation reports + RLS) and booking text length limits without hardcoded SQL regexes or wordlists. Server-side PII/contact blocking, profanity moderation (via `openredaction` + `obscenity` Edge Function), and image/PDF OCR remain tracked for the follow-up Edge Function write-proxy task; user reports are handled operationally via `public.chat_reports` and `public.peer_group_message_reports`.
 - [ ] **NEVER run [`docs/seed_test_data.sql`](./seed_test_data.sql) (or any local `supabase/seed.local.sql`) against production.** It is guarded against prod-named databases and requires an explicit per-transaction opt-in (`SET LOCAL app.allow_local_seed = 'I_UNDERSTAND_LOCAL_ONLY';`), generates a one-time random password via `gen_random_uuid()` printed in `RAISE NOTICE`, and must be used on local or disposable staging databases only. Keep any custom local seed overrides in gitignored `supabase/seed.local.sql`.
