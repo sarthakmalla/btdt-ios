@@ -1,4 +1,16 @@
--- Rollback for Migration 014. Run in Supabase Dashboard -> SQL Editor -> New Query.
+-- ============================================================================
+-- DO NOT APPLY — ARCHIVED HISTORICAL ROLLBACK ONLY
+-- ============================================================================
+-- NEVER execute this file against production, staging, or automated DB resets.
+-- Running this script reintroduces critical security regressions:
+--   1. Restores the broken 007 `current_user` trigger (bypasses booking guards).
+--   2. Weakens the profiles self-insert RLS policy.
+--   3. Drops the unique verified edu_email index.
+--   4. Re-grants EXECUTE on security-critical functions to public/anon/authenticated.
+-- Kept under archive/ solely for historical audit traceability.
+-- ============================================================================
+--
+-- Original header (archived rollback for former Migration 014, now 015):
 -- WARNING: step 1 restores the 007 trigger, which contains the known `current_user`
 -- bypass (booking guards do not apply to app users). Only roll back if 014 breaks the app.
 

@@ -17,4 +17,6 @@ Native SwiftUI iOS app connecting incoming international students with verified 
 
 ## Backend Setup & Seed Data
 1. Run [`docs/supabase_schema.sql`](docs/supabase_schema.sql) in the Supabase SQL Editor to create tables, triggers, RLS policies, and storage buckets.
-2. Optionally run [`docs/seed_test_data.sql`](docs/seed_test_data.sql) to populate sample mentors, mentees, peer groups, bookings, chat threads, and checklist tasks for testing.
+2. Apply forward migrations under [`docs/migrations/`](docs/migrations/) in strictly ascending order (`001`–`013`, `015`, `016`; `014` is retired). See [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md) for the exact apply sequence.
+3. Local/staging verification scripts live in [`supabase/tests/`](supabase/tests/) and [`docs/ci/`](docs/ci/). **Never run any SQL file in [`archive/`](archive/)** (contains historical rollbacks that reintroduce fixed vulnerabilities).
+4. Optionally run [`docs/seed_test_data.sql`](docs/seed_test_data.sql) on local/staging only to populate sample mentors, mentees, peer groups, bookings, chat threads, and checklist tasks for testing.

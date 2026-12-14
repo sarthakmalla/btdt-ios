@@ -1,15 +1,17 @@
--- Migration 014: pre-checks and tests. Run each section SEPARATELY in the
--- Supabase SQL Editor (select the block, then Run). Nothing here persists:
--- sections 0-1 are read-only, and every test block ends with RAISE EXCEPTION,
--- which rolls back all its changes. The exception message IS the result.
+-- Migration 015 (formerly 014): pre-checks and tests.
+-- Located under supabase/tests/ so alphabetical migration runners never execute it.
+-- Run each section SEPARATELY in a local/staging Supabase SQL Editor (select the
+-- block, then Run). Nothing here persists: sections 0-1 are read-only, and every
+-- test block ends with RAISE EXCEPTION, which rolls back all its changes.
+-- The exception message IS the result.
 --
 -- Replace placeholders before running the tests:
 --   <STUDENT_UUID>  = profiles.id of an existing non-admin user (the "student")
 --   <MENTOR_UUID>   = profiles.id of a different existing non-admin user (the "mentor")
 
 -- =====================================================================
--- 0. RUN FIRST (before the migration): duplicate verified edu_emails.
---    Must return 0 rows, otherwise migration 014 aborts.
+-- 0. RUN FIRST (before migration 015): duplicate verified edu_emails.
+--    Must return 0 rows, otherwise migration 015 aborts.
 -- =====================================================================
 select lower(edu_email) as edu_email_normalized,
        count(*)         as accounts,

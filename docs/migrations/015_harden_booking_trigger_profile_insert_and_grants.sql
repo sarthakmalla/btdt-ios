@@ -1,11 +1,11 @@
--- Migration 014: Harden enforce_booking_integrity(), profile self-insert RLS,
--- one verified edu_email per account, function EXECUTE privileges, and
--- explicit mentor_busy_slots grants.
+-- Migration 015 (supersedes retired 014): Harden enforce_booking_integrity(),
+-- profile self-insert RLS, one verified edu_email per account, function EXECUTE
+-- privileges, and explicit mentor_busy_slots grants.
 -- Run in Supabase Dashboard -> SQL Editor -> New Query
 --
--- PREREQUISITE: run the duplicate check in 014_checks_and_tests.sql (section 0) first.
+-- PREREQUISITE: run the duplicate check in supabase/tests/014_checks_and_tests.sql (section 0) first.
 -- This migration aborts (and changes nothing) if duplicate verified edu_emails exist.
--- Rollback: 014_rollback.sql
+-- Historical rollback archived (DO NOT APPLY): archive/014_rollback.sql
 
 -- 0. Safety guard: abort the whole migration if duplicate verified edu_emails exist.
 do $$
@@ -21,7 +21,7 @@ begin
     having count(*) > 1
   ) d;
   if dup_count > 0 then
-    raise exception 'Migration 014 aborted: % duplicate verified edu_email value(s). Resolve them first (see 014_checks_and_tests.sql section 0).', dup_count;
+    raise exception 'Migration 015 aborted: % duplicate verified edu_email value(s). Resolve them first (see supabase/tests/014_checks_and_tests.sql section 0).', dup_count;
   end if;
 end;
 $$;
