@@ -122,3 +122,10 @@ revoke execute on function public.sync_mentor_aura_from_reviews() from public, a
 -- 5. mentor_busy_slots: migration 006 enabled RLS + policies but never granted table
 --    privileges explicitly (it relied on Supabase default privileges).
 grant select, insert, delete on public.mentor_busy_slots to authenticated;
+
+-- 6. Ensure the booking integrity trigger is attached. It was found missing on the live
+--    database (only defined in supabase_schema.sql), so the function above never fired.
+drop trigger if exists trg_enforce_booking_integrity on public.bookings;
+create trigger trg_enforce_booking_integrity
+  before insert or update on public.bookings
+  for each row execute function public.enforce_booking_integrity();
