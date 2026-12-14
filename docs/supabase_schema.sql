@@ -266,31 +266,33 @@ as $$
   );
 $$;
 
--- Profiles policies
+-- Profiles policies (scoped TO authenticated; Migration 018)
 drop policy if exists "Public can view approved profiles" on public.profiles;
 create policy "Public can view approved profiles"
   on public.profiles for select
+  to authenticated
   using (
     status = 'approved'
-    or id = auth.uid()
+    or id = (select auth.uid())
     or public.is_admin()
     or exists (
       select 1 from public.bookings b
-      where (b.student_id = profiles.id and b.mentor_id = auth.uid())
-         or (b.mentor_id = profiles.id and b.student_id = auth.uid())
+      where (b.student_id = profiles.id and b.mentor_id = (select auth.uid()))
+         or (b.mentor_id = profiles.id and b.student_id = (select auth.uid()))
     )
     or exists (
       select 1 from public.chat_threads t
-      where (t.student_id = profiles.id and t.mentor_id = auth.uid())
-         or (t.mentor_id = profiles.id and t.student_id = auth.uid())
+      where (t.student_id = profiles.id and t.mentor_id = (select auth.uid()))
+         or (t.mentor_id = profiles.id and t.student_id = (select auth.uid()))
     )
   );
 
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
+  to authenticated
   with check (
-    (id = auth.uid() and role = 'student' and status = 'pending' and edu_verified = false and aura = 0)
+    (id = (select auth.uid()) and role = 'student' and status = 'pending' and edu_verified = false and aura = 0)
     or public.is_admin()
   );
 
@@ -302,8 +304,9 @@ create unique index if not exists uq_profiles_verified_edu_email
 drop policy if exists "Users can update own profile, admins can update any" on public.profiles;
 create policy "Users can update own profile, admins can update any"
   on public.profiles for update
-  using (id = auth.uid() or public.is_admin())
-  with check (id = auth.uid() or public.is_admin());
+  to authenticated
+  using (id = (select auth.uid()) or public.is_admin())
+  with check (id = (select auth.uid()) or public.is_admin());
 
 drop policy if exists "Approved group members can view fellow member profiles" on public.profiles;
 create policy "Approved group members can view fellow member profiles"
@@ -368,6 +371,58 @@ drop trigger if exists trg_prevent_role_status_escalation on public.profiles;
 create trigger trg_prevent_role_status_escalation
   before update on public.profiles
   for each row execute function public.prevent_role_status_escalation();
+
+-- Private/admin profile RPCs (Migration 018): email, edu_email, and student_id_url are excluded
+-- from authenticated column-level SELECT on public.profiles and served only via these RPCs.
+create or replace function public.get_my_private_profile()
+returns setof public.profiles
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  caller_id uuid := (select auth.uid());
+begin
+  if caller_id is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  return query
+  select p.*
+  from public.profiles p
+  where p.id = caller_id;
+end;
+$$;
+
+create or replace function public.admin_list_profiles()
+returns setof public.profiles
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  caller_id uuid := (select auth.uid());
+begin
+  if caller_id is null
+     or not public.is_admin()
+     or not exists (
+       select 1
+       from public.profiles p
+       where p.id = caller_id
+         and p.role = 'admin'
+         and p.status = 'approved'
+     ) then
+    raise exception 'Admin access required' using errcode = '42501';
+  end if;
+
+  return query
+  select p.*
+  from public.profiles p
+  order by p.created_at desc;
+end;
+$$;
 
 -- Bookings policies & integrity
 drop policy if exists "Users see own bookings, admins see all" on public.bookings;
@@ -792,6 +847,39 @@ alter default privileges in schema public grant usage, select on sequences to se
 grant select, insert, update on all tables in schema public to authenticated;
 grant delete on public.kit_tasks to authenticated;
 
+-- Restrict authenticated SELECT on public.profiles to non-PII display columns (Migration 018);
+-- MUST follow the blanket grant above (excludes email, edu_email, student_id_url).
+revoke select on public.profiles from public, anon, authenticated;
+grant select (
+  id,
+  full_name,
+  role,
+  status,
+  home_country,
+  target_country,
+  target_university,
+  degree,
+  year,
+  bio,
+  languages,
+  aura,
+  is_online,
+  last_online_at,
+  reply_minutes,
+  edu_verified,
+  avatar_url,
+  student_stage,
+  accept_async,
+  accept_calls,
+  accept_pickup,
+  available_days,
+  available_start,
+  available_end,
+  available_tz,
+  calendar_connected,
+  created_at
+) on public.profiles to authenticated;
+
 -- Narrow/explicit table grants (Migrations 011, 012, 015):
 -- Tables with SELECT/INSERT/DELETE policies only (no UPDATE policy):
 revoke update on public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
@@ -804,11 +892,15 @@ grant select, insert, delete on public.mentor_busy_slots to authenticated;
 revoke all on table public.edu_otp_codes from public, anon, authenticated;
 grant select, insert, update, delete on table public.edu_otp_codes to service_role;
 
--- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015)
+-- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015 & 018)
 revoke execute on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;
 revoke execute on function public.is_approved_group_member(uuid) from public, anon;
 grant execute on function public.is_approved_group_member(uuid) to authenticated, service_role;
+revoke execute on function public.get_my_private_profile() from public, anon;
+grant execute on function public.get_my_private_profile() to authenticated, service_role;
+revoke execute on function public.admin_list_profiles() from public, anon;
+grant execute on function public.admin_list_profiles() to authenticated, service_role;
 revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
 revoke execute on function public.prevent_role_status_escalation() from public, anon, authenticated;
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
