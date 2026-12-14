@@ -158,9 +158,14 @@ drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
   with check (
-    (id = auth.uid() and role = 'student' and status = 'pending')
+    (id = auth.uid() and role = 'student' and status = 'pending' and edu_verified = false and aura = 0)
     or public.is_admin()
   );
+
+-- One verified edu_email per account (case-insensitive)
+create unique index if not exists uq_profiles_verified_edu_email
+  on public.profiles (lower(edu_email))
+  where edu_verified = true;
 
 drop policy if exists "Users can update own profile, admins can update any" on public.profiles;
 create policy "Users can update own profile, admins can update any"
@@ -235,21 +240,31 @@ create policy "Participants or admins can update bookings"
   using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin())
   with check (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
+-- Restricted callers = top-level trigger + JWT role 'authenticated' + not admin
+-- (same pattern as prevent_role_status_escalation; never use current_user here).
 create or replace function public.enforce_booking_integrity()
 returns trigger as $$
+declare
+  restricted boolean := pg_trigger_depth() <= 1
+    and coalesce(auth.role(), '') = 'authenticated'
+    and not public.is_admin();
 begin
   if tg_op = 'INSERT' then
     if new.tier not in ('Async Q&A', '1-on-1 Video Call', 'Airport Concierge') then
       raise exception 'Unsupported booking tier';
     end if;
-    if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+    if restricted then
+      -- Free Beta: no payment is collected, so client bookings must record 0 EUR
+      if coalesce(new.price_eur, 0) <> 0 then
+        raise exception 'Free Beta: bookings must be created with price_eur = 0';
+      end if;
       new.price_eur := 0;
       new.status := 'pending';
     else
       new.price_eur := greatest(coalesce(new.price_eur, 0), 0);
     end if;
   elsif tg_op = 'UPDATE' then
-    if not public.is_admin() and current_user not in ('postgres', 'service_role') then
+    if restricted then
       if new.student_id is distinct from old.student_id
          or new.mentor_id is distinct from old.mentor_id
          or new.tier is distinct from old.tier
@@ -272,6 +287,8 @@ begin
           elsif old.status in ('completed', 'cancelled') then
             raise exception 'Finalized bookings cannot transition to %', new.status;
           end if;
+        else
+          raise exception 'Only booking participants may change booking status';
         end if;
       end if;
     end if;
@@ -431,6 +448,13 @@ alter default privileges in schema public revoke all on tables from anon;
 alter default privileges in schema public revoke all on sequences from anon;
 grant select, insert, update on all tables in schema public to authenticated;
 grant delete on public.kit_tasks to authenticated;
+
+-- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default)
+revoke execute on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated, service_role;
+revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
+revoke execute on function public.prevent_role_status_escalation() from public, anon, authenticated;
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
 
 -- Private storage bucket policies (mentor-ids, chat-attachments) and public avatars
 insert into storage.buckets (id, name, public) values ('mentor-ids', 'mentor-ids', false) on conflict (id) do update set public = false;
