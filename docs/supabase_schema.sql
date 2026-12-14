@@ -31,7 +31,7 @@ create table if not exists public.profiles (
   available_start text default '10:30',
   available_end text default '18:00',
   available_tz text,
-  calendar_connected boolean not null default true,
+  calendar_connected boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -44,7 +44,8 @@ alter table public.profiles add column if not exists available_days text[] defau
 alter table public.profiles add column if not exists available_start text default '10:30';
 alter table public.profiles add column if not exists available_end text default '18:00';
 alter table public.profiles add column if not exists available_tz text;
-alter table public.profiles add column if not exists calendar_connected boolean not null default true;
+alter table public.profiles add column if not exists calendar_connected boolean not null default false;
+alter table public.profiles alter column calendar_connected set default false;
 alter table public.profiles add column if not exists last_online_at timestamptz;
 
 -- 2. BOOKINGS
@@ -81,6 +82,38 @@ create table if not exists public.chat_messages (
   created_at timestamptz not null default now()
 );
 
+-- Chat attachment URL guard (Migration 008):
+-- Restricts image_url / pdf_url to HTTPS Supabase Storage URLs in the chat-attachments bucket.
+-- SETUP REQUIRED: Replace REPLACE_ME_PROJECT_REF with your Supabase project reference
+-- (e.g. abcdefghijklmnop from https://abcdefghijklmnop.supabase.co) before deploying.
+alter table public.chat_messages
+  drop constraint if exists chat_messages_image_url_supabase_https_chk;
+alter table public.chat_messages
+  add constraint chat_messages_image_url_supabase_https_chk
+  check (
+    image_url is null
+    or (
+      image_url ~* '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/(authenticated|public)/chat-attachments/[A-Za-z0-9._/%-]+$'
+      and image_url not like '%..%'
+    )
+  ) not valid;
+alter table public.chat_messages
+  validate constraint chat_messages_image_url_supabase_https_chk;
+
+alter table public.chat_messages
+  drop constraint if exists chat_messages_pdf_url_supabase_https_chk;
+alter table public.chat_messages
+  add constraint chat_messages_pdf_url_supabase_https_chk
+  check (
+    pdf_url is null
+    or (
+      pdf_url ~* '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/(authenticated|public)/chat-attachments/[A-Za-z0-9._/%-]+$'
+      and pdf_url not like '%..%'
+    )
+  ) not valid;
+alter table public.chat_messages
+  validate constraint chat_messages_pdf_url_supabase_https_chk;
+
 -- 4. RELOCATION KIT TASKS
 create table if not exists public.kit_tasks (
   id uuid default gen_random_uuid() primary key,
@@ -114,6 +147,82 @@ create table if not exists public.group_memberships (
   unique(group_id, user_id)
 );
 
+-- 6. PEER GROUP MESSAGES & MODERATION REPORTS (Migration 004)
+create table if not exists public.peer_group_messages (
+  id uuid default gen_random_uuid() primary key,
+  group_id uuid references public.peer_groups(id) on delete cascade not null,
+  sender_id uuid references public.profiles(id) on delete cascade not null,
+  content text not null check (char_length(trim(content)) > 0 and char_length(content) <= 2000),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.peer_group_message_reports (
+  id uuid default gen_random_uuid() primary key,
+  message_id uuid references public.peer_group_messages(id) on delete cascade not null,
+  reporter_id uuid references public.profiles(id) on delete cascade not null,
+  reason text not null default 'Inappropriate or off-platform content' check (char_length(trim(reason)) > 0 and char_length(reason) <= 500),
+  created_at timestamptz not null default now(),
+  unique(message_id, reporter_id)
+);
+
+create index if not exists idx_group_memberships_group_status_user
+  on public.group_memberships (group_id, status, user_id);
+create index if not exists idx_peer_group_messages_group_created
+  on public.peer_group_messages (group_id, created_at desc);
+create index if not exists idx_peer_group_messages_sender
+  on public.peer_group_messages (sender_id);
+create index if not exists idx_peer_group_message_reports_message
+  on public.peer_group_message_reports (message_id);
+create index if not exists idx_peer_group_message_reports_reporter
+  on public.peer_group_message_reports (reporter_id);
+
+-- 7. MENTOR REVIEWS (Migration 005)
+create table if not exists public.mentor_reviews (
+  id uuid default gen_random_uuid() primary key,
+  booking_id uuid references public.bookings(id) on delete cascade not null unique,
+  student_id uuid references public.profiles(id) on delete cascade not null,
+  mentor_id uuid references public.profiles(id) on delete cascade not null,
+  rating smallint not null check (rating between 1 and 10),
+  comment text not null default '' check (char_length(comment) <= 600),
+  created_at timestamptz not null default now(),
+  check (student_id <> mentor_id)
+);
+
+create index if not exists idx_mentor_reviews_mentor_created
+  on public.mentor_reviews (mentor_id, created_at desc);
+create index if not exists idx_mentor_reviews_student
+  on public.mentor_reviews (student_id);
+
+-- 8. MENTOR BUSY SLOTS (Migration 006)
+create table if not exists public.mentor_busy_slots (
+  id uuid default gen_random_uuid() primary key,
+  mentor_id uuid references public.profiles(id) on delete cascade not null,
+  start_at timestamptz not null,
+  end_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  check (end_at > start_at)
+);
+
+create index if not exists idx_mentor_busy_slots_mentor_start
+  on public.mentor_busy_slots (mentor_id, start_at);
+
+-- 9. EDU OTP CODES (Migration 012 — service_role only; deny-by-default for clients)
+create table if not exists public.edu_otp_codes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  edu_email text not null,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts smallint not null default 0 check (attempts >= 0),
+  consumed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_edu_otp_codes_user_email_created
+  on public.edu_otp_codes (user_id, edu_email, created_at desc);
+create index if not exists idx_edu_otp_codes_expires_at
+  on public.edu_otp_codes (expires_at);
+
 -- ==========================================
 -- ROW LEVEL SECURITY (RLS)
 -- ==========================================
@@ -124,6 +233,11 @@ alter table public.chat_messages enable row level security;
 alter table public.kit_tasks enable row level security;
 alter table public.peer_groups enable row level security;
 alter table public.group_memberships enable row level security;
+alter table public.peer_group_messages enable row level security;
+alter table public.peer_group_message_reports enable row level security;
+alter table public.mentor_reviews enable row level security;
+alter table public.mentor_busy_slots enable row level security;
+alter table public.edu_otp_codes enable row level security;
 
 -- Helper: check if current user is admin
 create or replace function public.is_admin()
@@ -133,6 +247,24 @@ returns boolean as $$
     where id = auth.uid() and role = 'admin'
   );
 $$ language sql security definer set search_path = public;
+
+-- Helper: check whether current user is an approved member of a peer group (Migration 004)
+-- SECURITY DEFINER avoids RLS recursion when referenced from group_memberships policies.
+create or replace function public.is_approved_group_member(p_group_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.group_memberships
+    where group_id = p_group_id
+      and user_id = (select auth.uid())
+      and status = 'approved'
+  );
+$$;
 
 -- Profiles policies
 drop policy if exists "Public can view approved profiles" on public.profiles;
@@ -172,6 +304,20 @@ create policy "Users can update own profile, admins can update any"
   on public.profiles for update
   using (id = auth.uid() or public.is_admin())
   with check (id = auth.uid() or public.is_admin());
+
+drop policy if exists "Approved group members can view fellow member profiles" on public.profiles;
+create policy "Approved group members can view fellow member profiles"
+  on public.profiles for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.group_memberships gm
+      where gm.user_id = profiles.id
+        and gm.status = 'approved'
+        and public.is_approved_group_member(gm.group_id)
+    )
+  );
 
 -- Prevent non-admins from escalating role/status/verification/aura,
 -- while allowing active/pending users to switch onboarding role between student and mentor.
@@ -369,6 +515,199 @@ create policy "Admins can approve or reject group memberships"
   using (public.is_admin())
   with check (public.is_admin());
 
+drop policy if exists "Approved group members can view group member list" on public.group_memberships;
+create policy "Approved group members can view group member list"
+  on public.group_memberships for select
+  to authenticated
+  using (
+    status = 'approved'
+    and public.is_approved_group_member(group_id)
+  );
+
+-- Peer group messages & moderation report policies (Migration 004)
+drop policy if exists "Approved group members and admins can read group messages" on public.peer_group_messages;
+create policy "Approved group members and admins can read group messages"
+  on public.peer_group_messages for select
+  to authenticated
+  using (
+    public.is_approved_group_member(group_id)
+    or public.is_admin()
+  );
+
+drop policy if exists "Approved group members can send group messages" on public.peer_group_messages;
+create policy "Approved group members can send group messages"
+  on public.peer_group_messages for insert
+  to authenticated
+  with check (
+    sender_id = (select auth.uid())
+    and public.is_approved_group_member(group_id)
+  );
+
+drop policy if exists "Admins can delete group messages" on public.peer_group_messages;
+create policy "Admins can delete group messages"
+  on public.peer_group_messages for delete
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "Reporters see own reports and admins see all" on public.peer_group_message_reports;
+create policy "Reporters see own reports and admins see all"
+  on public.peer_group_message_reports for select
+  to authenticated
+  using (
+    reporter_id = (select auth.uid())
+    or public.is_admin()
+  );
+
+drop policy if exists "Approved members can report group messages" on public.peer_group_message_reports;
+create policy "Approved members can report group messages"
+  on public.peer_group_message_reports for insert
+  to authenticated
+  with check (
+    reporter_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.peer_group_messages m
+      where m.id = message_id
+        and public.is_approved_group_member(m.group_id)
+    )
+  );
+
+drop policy if exists "Admins can dismiss group message reports" on public.peer_group_message_reports;
+create policy "Admins can dismiss group message reports"
+  on public.peer_group_message_reports for delete
+  to authenticated
+  using (public.is_admin());
+
+-- Mentor reviews policies & Bayesian-damped Aura sync trigger (Migration 005)
+drop policy if exists "Authenticated users can read mentor reviews" on public.mentor_reviews;
+create policy "Authenticated users can read mentor reviews"
+  on public.mentor_reviews for select
+  to authenticated
+  using (
+    student_id = (select auth.uid())
+    or mentor_id = (select auth.uid())
+    or public.is_admin()
+    or exists (
+      select 1
+      from public.profiles p
+      where p.id = mentor_reviews.mentor_id
+        and p.status = 'approved'
+    )
+  );
+
+drop policy if exists "Students can review completed bookings once" on public.mentor_reviews;
+create policy "Students can review completed bookings once"
+  on public.mentor_reviews for insert
+  to authenticated
+  with check (
+    student_id = (select auth.uid())
+    and student_id <> mentor_id
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = (select auth.uid())
+        and p.role = 'student'
+    )
+    and exists (
+      select 1
+      from public.bookings b
+      where b.id = booking_id
+        and b.student_id = (select auth.uid())
+        and b.mentor_id = mentor_reviews.mentor_id
+        and b.status = 'completed'
+    )
+  );
+
+drop policy if exists "Admins can delete mentor reviews" on public.mentor_reviews;
+create policy "Admins can delete mentor reviews"
+  on public.mentor_reviews for delete
+  to authenticated
+  using (public.is_admin());
+
+-- Runs as a nested trigger (pg_trigger_depth() > 1), satisfying prevent_role_status_escalation().
+create or replace function public.sync_mentor_aura_from_reviews()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_mentor_id uuid;
+  review_count bigint;
+  rating_sum numeric;
+  computed_aura integer;
+begin
+  for target_mentor_id in
+    select distinct mid
+    from (
+      values
+        (case when tg_op in ('INSERT', 'UPDATE') then new.mentor_id else null end),
+        (case when tg_op in ('DELETE', 'UPDATE') then old.mentor_id else null end)
+    ) as t(mid)
+    where mid is not null
+  loop
+    select count(*), coalesce(sum(rating)::numeric, 0)
+      into review_count, rating_sum
+    from public.mentor_reviews
+    where mentor_id = target_mentor_id;
+
+    if review_count = 0 then
+      computed_aura := 0;
+    else
+      computed_aura := least(
+        100,
+        greatest(
+          0,
+          round(((rating_sum + 22.5) / (review_count::numeric + 3.0)) * 10.0)::integer
+        )
+      );
+    end if;
+
+    update public.profiles
+      set aura = computed_aura
+    where id = target_mentor_id;
+  end loop;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists trg_sync_mentor_aura_from_reviews on public.mentor_reviews;
+create trigger trg_sync_mentor_aura_from_reviews
+  after insert or update or delete on public.mentor_reviews
+  for each row execute function public.sync_mentor_aura_from_reviews();
+
+-- Mentor busy slots policies (Migration 006)
+drop policy if exists "Authenticated users can read approved mentor busy slots" on public.mentor_busy_slots;
+create policy "Authenticated users can read approved mentor busy slots"
+  on public.mentor_busy_slots for select
+  to authenticated
+  using (
+    mentor_id = (select auth.uid())
+    or public.is_admin()
+    or exists (
+      select 1
+      from public.profiles p
+      where p.id = mentor_busy_slots.mentor_id
+        and p.status = 'approved'
+    )
+  );
+
+drop policy if exists "Mentors can insert own busy slots" on public.mentor_busy_slots;
+create policy "Mentors can insert own busy slots"
+  on public.mentor_busy_slots for insert
+  to authenticated
+  with check (mentor_id = (select auth.uid()));
+
+drop policy if exists "Mentors and admins can delete busy slots" on public.mentor_busy_slots;
+create policy "Mentors and admins can delete busy slots"
+  on public.mentor_busy_slots for delete
+  to authenticated
+  using (
+    mentor_id = (select auth.uid())
+    or public.is_admin()
+  );
+
 -- Peer groups policies
 drop policy if exists "Anyone can view peer groups" on public.peer_groups;
 create policy "Anyone can view peer groups"
@@ -440,24 +779,48 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Schema & table grants for Supabase anon/authenticated roles
-grant usage on schema public to anon, authenticated;
+-- Schema & table grants for Supabase anon/authenticated/service_role roles
+grant usage on schema public to anon, authenticated, service_role;
 revoke all on all tables in schema public from anon;
 revoke all on all sequences in schema public from anon;
 alter default privileges in schema public revoke all on tables from anon;
 alter default privileges in schema public revoke all on sequences from anon;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
 grant select, insert, update on all tables in schema public to authenticated;
 grant delete on public.kit_tasks to authenticated;
 
--- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default)
+-- Narrow/explicit table grants (Migrations 011, 012, 015):
+-- Tables with SELECT/INSERT/DELETE policies only (no UPDATE policy):
+revoke update on public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
+grant select, insert, delete on public.peer_group_messages to authenticated;
+grant select, insert, delete on public.peer_group_message_reports to authenticated;
+grant select, insert, delete on public.mentor_reviews to authenticated;
+grant select, insert, delete on public.mentor_busy_slots to authenticated;
+
+-- edu_otp_codes is service_role-only; revoke MUST follow the blanket grant above.
+revoke all on table public.edu_otp_codes from public, anon, authenticated;
+grant select, insert, update, delete on table public.edu_otp_codes to service_role;
+
+-- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015)
 revoke execute on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;
+revoke execute on function public.is_approved_group_member(uuid) from public, anon;
+grant execute on function public.is_approved_group_member(uuid) to authenticated, service_role;
 revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
 revoke execute on function public.prevent_role_status_escalation() from public, anon, authenticated;
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.sync_mentor_aura_from_reviews() from public, anon, authenticated;
 
--- Private storage bucket policies (mentor-ids, chat-attachments) and public avatars
-insert into storage.buckets (id, name, public) values ('mentor-ids', 'mentor-ids', false) on conflict (id) do update set public = false;
+-- Private storage bucket policies (mentor-ids, chat-attachments) and public avatars (Migrations 010 & 012)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('mentor-ids', 'mentor-ids', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'image/heic'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('chat-attachments', 'chat-attachments', false, 15728640, array['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'])
 on conflict (id) do update set
@@ -471,20 +834,46 @@ on conflict (id) do update set
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
 
+-- Ensure legacy rogue generic storage policies never coexist with scoped policies (Migration 016)
+drop policy if exists "Public read mentor-ids" on storage.objects;
+drop policy if exists "Authenticated upload chat-attachments" on storage.objects;
+drop policy if exists "Authenticated read chat-attachments" on storage.objects;
+drop policy if exists "Authenticated upload mentor-ids" on storage.objects;
+
+-- Hardened mentor-ids RLS policies (Migration 012: TO authenticated, lower() UUID match, explicit WITH CHECK)
 drop policy if exists "Users upload own mentor ID, admins read all" on storage.objects;
 create policy "Users upload own mentor ID, admins read all"
   on storage.objects for select
-  using (bucket_id = 'mentor-ids' and (auth.uid()::text = split_part(name, '.', 1) or public.is_admin()));
+  to authenticated
+  using (
+    bucket_id = 'mentor-ids'
+    and (
+      lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+      or public.is_admin()
+    )
+  );
 
 drop policy if exists "Users insert own mentor ID" on storage.objects;
 create policy "Users insert own mentor ID"
   on storage.objects for insert
-  with check (bucket_id = 'mentor-ids' and auth.uid()::text = split_part(name, '.', 1));
+  to authenticated
+  with check (
+    bucket_id = 'mentor-ids'
+    and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+  );
 
 drop policy if exists "Users update own mentor ID" on storage.objects;
 create policy "Users update own mentor ID"
   on storage.objects for update
-  using (bucket_id = 'mentor-ids' and auth.uid()::text = split_part(name, '.', 1));
+  to authenticated
+  using (
+    bucket_id = 'mentor-ids'
+    and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+  )
+  with check (
+    bucket_id = 'mentor-ids'
+    and lower((select auth.uid())::text) = lower(split_part(name, '.', 1))
+  );
 
 drop policy if exists "Authenticated users upload chat attachments" on storage.objects;
 create policy "Authenticated users upload chat attachments"
