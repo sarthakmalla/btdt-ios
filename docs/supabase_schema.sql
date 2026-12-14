@@ -239,14 +239,45 @@ alter table public.mentor_reviews enable row level security;
 alter table public.mentor_busy_slots enable row level security;
 alter table public.edu_otp_codes enable row level security;
 
--- Helper: check if current user is admin
-create or replace function public.is_admin()
-returns boolean as $$
+-- Two-Tier Write Model (Migration 019):
+--   Tier 1 (Onboarding — preserved for pending users): own profiles INSERT/UPDATE,
+--     mentor-ids & avatars storage uploads, and .edu OTP via Edge Functions.
+--   Tier 2 (Post-Approval — gated by public.is_approved((select auth.uid()))):
+--     bookings, chat_threads, chat_messages, kit_tasks, mentor_busy_slots,
+--     peer_group_messages, and chat-attachments storage INSERTs.
+
+-- Helper: check whether a profile exists and is approved (Migration 019)
+create or replace function public.is_approved(uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
   select exists (
-    select 1 from public.profiles
-    where id = auth.uid() and role = 'admin'
+    select 1
+    from public.profiles
+    where id = uid
+      and status = 'approved'
   );
-$$ language sql security definer set search_path = public;
+$$;
+
+-- Helper: check if current user is an approved admin (Migration 019)
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and role = 'admin'
+      and status = 'approved'
+  );
+$$;
 
 -- Helper: check whether current user is an approved member of a peer group (Migration 004)
 -- SECURITY DEFINER avoids RLS recursion when referenced from group_memberships policies.
@@ -433,7 +464,19 @@ create policy "Users see own bookings, admins see all"
 drop policy if exists "Students can create bookings" on public.bookings;
 create policy "Students can create bookings"
   on public.bookings for insert
-  with check (student_id = auth.uid() and student_id <> mentor_id);
+  to authenticated
+  with check (
+    public.is_approved((select auth.uid()))
+    and student_id = (select auth.uid())
+    and student_id <> mentor_id
+    and exists (
+      select 1
+      from public.profiles mp
+      where mp.id = mentor_id
+        and mp.role = 'mentor'
+        and mp.status = 'approved'
+    )
+  );
 
 drop policy if exists "Participants or admins can update bookings" on public.bookings;
 create policy "Participants or admins can update bookings"
@@ -512,14 +555,23 @@ create policy "Thread participants can view threads"
 drop policy if exists "Thread participants can create threads" on public.chat_threads;
 create policy "Thread participants can create threads"
   on public.chat_threads for insert
+  to authenticated
   with check (
-    student_id <> mentor_id
+    public.is_approved((select auth.uid()))
+    and student_id <> mentor_id
+    and exists (
+      select 1
+      from public.profiles mp
+      where mp.id = mentor_id
+        and mp.role = 'mentor'
+        and mp.status = 'approved'
+    )
     and (
-      student_id = auth.uid()
+      student_id = (select auth.uid())
       or (
-        mentor_id = auth.uid()
+        mentor_id = (select auth.uid())
         and exists (
-          select 1 from public.profiles p where p.id = auth.uid() and p.role in ('mentor', 'admin')
+          select 1 from public.profiles p where p.id = (select auth.uid()) and p.role in ('mentor', 'admin')
         )
       )
       or public.is_admin()
@@ -539,11 +591,13 @@ create policy "Thread participants can view messages"
 drop policy if exists "Thread participants can send messages" on public.chat_messages;
 create policy "Thread participants can send messages"
   on public.chat_messages for insert
+  to authenticated
   with check (
-    sender_id = auth.uid()
+    public.is_approved((select auth.uid()))
+    and sender_id = (select auth.uid())
     and exists (
       select 1 from public.chat_threads t
-      where t.id = thread_id and (t.student_id = auth.uid() or t.mentor_id = auth.uid())
+      where t.id = thread_id and (t.student_id = (select auth.uid()) or t.mentor_id = (select auth.uid()))
     )
   );
 
@@ -594,7 +648,8 @@ create policy "Approved group members can send group messages"
   on public.peer_group_messages for insert
   to authenticated
   with check (
-    sender_id = (select auth.uid())
+    public.is_approved((select auth.uid()))
+    and sender_id = (select auth.uid())
     and public.is_approved_group_member(group_id)
   );
 
@@ -752,7 +807,10 @@ drop policy if exists "Mentors can insert own busy slots" on public.mentor_busy_
 create policy "Mentors can insert own busy slots"
   on public.mentor_busy_slots for insert
   to authenticated
-  with check (mentor_id = (select auth.uid()));
+  with check (
+    public.is_approved((select auth.uid()))
+    and mentor_id = (select auth.uid())
+  );
 
 drop policy if exists "Mentors and admins can delete busy slots" on public.mentor_busy_slots;
 create policy "Mentors and admins can delete busy slots"
@@ -784,14 +842,18 @@ create policy "Users see own kit tasks"
 drop policy if exists "Users and mentors can insert kit tasks" on public.kit_tasks;
 create policy "Users and mentors can insert kit tasks"
   on public.kit_tasks for insert
+  to authenticated
   with check (
-    user_id = auth.uid()
-    or public.is_admin()
-    or (
-      mentor_id = auth.uid()
-      and (
-        exists (select 1 from public.chat_threads t where t.mentor_id = auth.uid() and t.student_id = user_id)
-        or exists (select 1 from public.bookings b where b.mentor_id = auth.uid() and b.student_id = user_id)
+    public.is_approved((select auth.uid()))
+    and (
+      user_id = (select auth.uid())
+      or public.is_admin()
+      or (
+        mentor_id = (select auth.uid())
+        and (
+          exists (select 1 from public.chat_threads t where t.mentor_id = (select auth.uid()) and t.student_id = user_id)
+          or exists (select 1 from public.bookings b where b.mentor_id = (select auth.uid()) and b.student_id = user_id)
+        )
       )
     )
   );
@@ -892,7 +954,9 @@ grant select, insert, delete on public.mentor_busy_slots to authenticated;
 revoke all on table public.edu_otp_codes from public, anon, authenticated;
 grant select, insert, update, delete on table public.edu_otp_codes to service_role;
 
--- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015 & 018)
+-- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015, 018 & 019)
+revoke execute on function public.is_approved(uuid) from public, anon;
+grant execute on function public.is_approved(uuid) to authenticated, service_role;
 revoke execute on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;
 revoke execute on function public.is_approved_group_member(uuid) from public, anon;
@@ -970,7 +1034,12 @@ create policy "Users update own mentor ID"
 drop policy if exists "Authenticated users upload chat attachments" on storage.objects;
 create policy "Authenticated users upload chat attachments"
   on storage.objects for insert
-  with check (bucket_id = 'chat-attachments' and auth.uid()::text = (storage.foldername(name))[1]);
+  to authenticated
+  with check (
+    bucket_id = 'chat-attachments'
+    and public.is_approved((select auth.uid()))
+    and lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
+  );
 
 drop policy if exists "Authenticated users read chat attachments" on storage.objects;
 create policy "Authenticated users read chat attachments"
