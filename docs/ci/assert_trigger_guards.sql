@@ -34,11 +34,13 @@ begin
     raise exception 'ASSERT FAIL: expected Supabase roles (anon, authenticated, service_role) to exist';
   end if;
 
-  -- 1. Verify both security-critical trigger guard functions via pg_get_functiondef(oid).
+  -- 1. Verify all security-critical trigger guard functions via pg_get_functiondef(oid).
   for v_fn in
     select * from (values
-      ('prevent_role_status_escalation', 'public.prevent_role_status_escalation()'),
-      ('enforce_booking_integrity',      'public.enforce_booking_integrity()')
+      ('prevent_role_status_escalation',           'public.prevent_role_status_escalation()'),
+      ('enforce_booking_integrity',                'public.enforce_booking_integrity()'),
+      ('enforce_kit_task_immutability',            'public.enforce_kit_task_immutability()'),
+      ('enforce_group_membership_update_integrity','public.enforce_group_membership_update_integrity()')
     ) as t(proname, regsig)
   loop
     v_oid := to_regprocedure(v_fn.regsig);
@@ -83,12 +85,14 @@ begin
     raise notice 'ASSERT PASS: % definition verified (auth.role(), pg_trigger_depth(), no current_user, SECURITY DEFINER, search_path=public)', v_fn.regsig;
   end loop;
 
-  -- 2. Verify both triggers exist on the right tables, call the right functions,
+  -- 2. Verify all guard triggers exist on the right tables, call the right functions,
   --    fire BEFORE the required DML ops, and are enabled (tgenabled in ('O', 'A')).
   for v_fn in
     select * from (values
-      ('profiles', 'trg_prevent_role_status_escalation', 'prevent_role_status_escalation', (1 | 2 | 16)),
-      ('bookings', 'trg_enforce_booking_integrity',      'enforce_booking_integrity',      (1 | 2 | 4 | 16))
+      ('profiles',          'trg_prevent_role_status_escalation',            'prevent_role_status_escalation',            (1 | 2 | 16)),
+      ('bookings',          'trg_enforce_booking_integrity',                 'enforce_booking_integrity',                 (1 | 2 | 4 | 16)),
+      ('kit_tasks',         'trg_enforce_kit_task_immutability',             'enforce_kit_task_immutability',             (1 | 2 | 16)),
+      ('group_memberships', 'trg_enforce_group_membership_update_integrity', 'enforce_group_membership_update_integrity', (1 | 2 | 16))
     ) as t(tbl_name, tg_name, fn_name, req_mask)
   loop
     select t.tgenabled, t.tgtype, p.proname
@@ -130,6 +134,8 @@ begin
     select * from (values
       ('public.prevent_role_status_escalation()'),
       ('public.enforce_booking_integrity()'),
+      ('public.enforce_kit_task_immutability()'),
+      ('public.enforce_group_membership_update_integrity()'),
       ('public.handle_new_user()'),
       ('public.sync_mentor_aura_from_reviews()')
     ) as t(regsig)

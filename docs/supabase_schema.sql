@@ -48,6 +48,20 @@ alter table public.profiles add column if not exists calendar_connected boolean 
 alter table public.profiles alter column calendar_connected set default false;
 alter table public.profiles add column if not exists last_online_at timestamptz;
 
+-- Profiles CHECK constraints & index (Migration 021)
+alter table public.profiles drop constraint if exists profiles_aura_range_chk;
+alter table public.profiles add constraint profiles_aura_range_chk check (aura between 0 and 100);
+alter table public.profiles drop constraint if exists profiles_reply_minutes_nonnegative_chk;
+alter table public.profiles add constraint profiles_reply_minutes_nonnegative_chk check (reply_minutes >= 0);
+alter table public.profiles drop constraint if exists profiles_bio_max_len_chk;
+alter table public.profiles add constraint profiles_bio_max_len_chk check (bio is null or char_length(bio) <= 1000);
+alter table public.profiles drop constraint if exists profiles_edu_verified_requires_email_chk;
+alter table public.profiles add constraint profiles_edu_verified_requires_email_chk
+  check (not edu_verified or char_length(trim(coalesce(edu_email, ''))) > 0) not valid;
+
+create index if not exists idx_profiles_status_role
+  on public.profiles (status, role);
+
 -- 2. BOOKINGS
 create table if not exists public.bookings (
   id uuid default gen_random_uuid() primary key,
@@ -71,6 +85,10 @@ alter table public.bookings add constraint bookings_student_ne_mentor_chk check 
 create index if not exists idx_bookings_mentor_active_scheduled
   on public.bookings (mentor_id, scheduled_at)
   where status in ('pending', 'confirmed') and scheduled_at is not null;
+create index if not exists idx_bookings_mentor_scheduled_at
+  on public.bookings (mentor_id, scheduled_at);
+create index if not exists idx_bookings_student_id
+  on public.bookings (student_id);
 
 -- 3. CHAT THREADS & MESSAGES
 create table if not exists public.chat_threads (
@@ -128,6 +146,22 @@ alter table public.chat_messages
 alter table public.chat_messages
   validate constraint chat_messages_pdf_url_supabase_https_chk;
 
+alter table public.chat_messages
+  drop constraint if exists chat_messages_text_len_chk;
+alter table public.chat_messages
+  add constraint chat_messages_text_len_chk
+  check (
+    char_length(text) <= 4000
+    and (
+      char_length(trim(text)) >= 1
+      or image_url is not null
+      or pdf_url is not null
+    )
+  );
+
+create index if not exists idx_chat_messages_thread_created
+  on public.chat_messages (thread_id, created_at);
+
 -- 4. RELOCATION KIT TASKS
 create table if not exists public.kit_tasks (
   id uuid default gen_random_uuid() primary key,
@@ -141,6 +175,15 @@ create table if not exists public.kit_tasks (
   decision text not null default 'pending' check (decision in ('pending', 'accepted', 'declined')),
   created_at timestamptz not null default now()
 );
+
+alter table public.kit_tasks drop constraint if exists kit_tasks_title_max_len_chk;
+alter table public.kit_tasks add constraint kit_tasks_title_max_len_chk check (char_length(title) <= 200);
+alter table public.kit_tasks drop constraint if exists kit_tasks_mentor_note_max_len_chk;
+alter table public.kit_tasks add constraint kit_tasks_mentor_note_max_len_chk
+  check (mentor_note is null or char_length(mentor_note) <= 2000);
+
+create index if not exists idx_kit_tasks_user_mentor
+  on public.kit_tasks (user_id, mentor_id);
 
 -- 5. PEER GROUPS & APPROVALS
 create table if not exists public.peer_groups (
@@ -160,6 +203,9 @@ create table if not exists public.group_memberships (
   created_at timestamptz not null default now(),
   unique(group_id, user_id)
 );
+
+create index if not exists idx_group_memberships_user_id
+  on public.group_memberships (user_id);
 
 -- 6. PEER GROUP MESSAGES & MODERATION REPORTS (Migration 004)
 create table if not exists public.peer_group_messages (
@@ -345,10 +391,11 @@ create policy "Users can insert own profile"
     or public.is_admin()
   );
 
--- One verified edu_email per account (case-insensitive)
-create unique index if not exists uq_profiles_verified_edu_email
-  on public.profiles (lower(edu_email))
-  where edu_verified = true;
+-- One non-empty verified edu_email per account (case-insensitive; Migration 021 fixes empty-string collisions)
+drop index if exists public.uq_profiles_verified_edu_email;
+create unique index uq_profiles_verified_edu_email
+  on public.profiles (lower(trim(edu_email)))
+  where edu_verified = true and char_length(trim(coalesce(edu_email, ''))) > 0;
 
 drop policy if exists "Users can update own profile, admins can update any" on public.profiles;
 create policy "Users can update own profile, admins can update any"
@@ -773,6 +820,41 @@ create policy "Approved group members can view group member list"
     and public.is_approved_group_member(group_id)
   );
 
+-- Prevent non-admin group_memberships UPDATE from changing user_id/group_id, setting reviewed_by, or jumping status (Migration 021)
+create or replace function public.enforce_group_membership_update_integrity()
+returns trigger as $$
+declare
+  restricted boolean := pg_trigger_depth() <= 1
+    and coalesce(auth.role(), '') not in ('', 'service_role')
+    and not public.is_admin();
+begin
+  if restricted then
+    if new.user_id is distinct from old.user_id
+       or new.group_id is distinct from old.group_id then
+      raise exception 'Group membership user and group cannot be modified';
+    end if;
+
+    if new.reviewed_by is distinct from old.reviewed_by then
+      raise exception 'Only admins can set reviewed_by';
+    end if;
+
+    if new.status is distinct from old.status then
+      if old.status = 'rejected' and new.status = 'pending' then
+        new.reviewed_by := null;
+      else
+        raise exception 'Only rejected memberships may be re-requested to pending';
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists trg_enforce_group_membership_update_integrity on public.group_memberships;
+create trigger trg_enforce_group_membership_update_integrity
+  before update on public.group_memberships
+  for each row execute function public.enforce_group_membership_update_integrity();
+
 -- Peer group messages & moderation report policies (Migration 004)
 drop policy if exists "Approved group members and admins can read group messages" on public.peer_group_messages;
 create policy "Approved group members and admins can read group messages"
@@ -1019,6 +1101,29 @@ create policy "Users and mentors can delete kit tasks"
   on public.kit_tasks for delete
   using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
+-- Prevent non-admin kit_tasks UPDATE from reassigning user_id or mentor_id (Migration 021)
+create or replace function public.enforce_kit_task_immutability()
+returns trigger as $$
+declare
+  restricted boolean := pg_trigger_depth() <= 1
+    and coalesce(auth.role(), '') not in ('', 'service_role')
+    and not public.is_admin();
+begin
+  if restricted then
+    if new.user_id is distinct from old.user_id
+       or new.mentor_id is distinct from old.mentor_id then
+      raise exception 'Kit task owner and mentor cannot be reassigned';
+    end if;
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists trg_enforce_kit_task_immutability on public.kit_tasks;
+create trigger trg_enforce_kit_task_immutability
+  before update on public.kit_tasks
+  for each row execute function public.enforce_kit_task_immutability();
+
 -- Auto-create public.profiles row whenever a new auth user signs up (Email, Google, Apple, or Dashboard)
 create or replace function public.handle_new_user()
 returns trigger as $$
@@ -1119,6 +1224,8 @@ revoke execute on function public.create_booking(uuid, text, timestamptz, text, 
 grant execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) to authenticated, service_role;
 revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
 revoke execute on function public.prevent_role_status_escalation() from public, anon, authenticated;
+revoke execute on function public.enforce_kit_task_immutability() from public, anon, authenticated;
+revoke execute on function public.enforce_group_membership_update_integrity() from public, anon, authenticated;
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
 revoke execute on function public.sync_mentor_aura_from_reviews() from public, anon, authenticated;
 
