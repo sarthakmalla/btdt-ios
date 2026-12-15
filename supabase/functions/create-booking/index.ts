@@ -1,5 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { moderateMessage, parseCsvSecret } from "../_shared/moderation.ts";
+import {
+  moderateLayer1,
+  moderateWithOpenAi,
+  parseCsvSecret,
+} from "../_shared/moderation.ts";
 import { createBookingHandler, corsHeaders } from "./handler.ts";
 
 Deno.serve(async (req: Request) => {
@@ -23,6 +27,7 @@ Deno.serve(async (req: Request) => {
 
   const blockedDomains = parseCsvSecret(Deno.env.get("MODERATION_BLOCKED_DOMAINS"));
   const blockedTerms = parseCsvSecret(Deno.env.get("MODERATION_BLOCKED_TERMS"));
+  const openAiApiKey = Deno.env.get("OPENAI_API_KEY");
 
   return await createBookingHandler(req, {
     getUser: async (token: string) => {
@@ -32,10 +37,23 @@ Deno.serve(async (req: Request) => {
         error,
       };
     },
-    moderate: moderateMessage,
+    isApprovedStudent: async (studentId: string) => {
+      const { data, error } = await admin
+        .from("profiles")
+        .select("status")
+        .eq("id", studentId)
+        .maybeSingle();
+      if (error) {
+        throw error;
+      }
+      return data?.status === "approved";
+    },
+    moderate: moderateLayer1,
+    moderateLayer2: moderateWithOpenAi,
     moderationOptions: {
       blockedDomains,
       blockedTerms,
+      openAiApiKey,
     },
     createBooking: async (params) => {
       const { data, error } = await admin.rpc("mod_create_booking", params);

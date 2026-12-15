@@ -6,7 +6,19 @@ import {
   type InsertMessageInput,
   type SendChatMessageDeps,
 } from "./index.ts";
-import { moderateMessage } from "../_shared/moderation.ts";
+import {
+  moderateLayer1,
+  moderateWithOpenAi,
+  type ModerationOptions,
+} from "../_shared/moderation.ts";
+
+function makeMockOpenAiFetch(flagged = false, status = 200): typeof fetch {
+  return async (_input, _init) =>
+    new Response(JSON.stringify({ results: [{ flagged }] }), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+}
 
 const USER_UID = "11111111-1111-4111-8111-111111111111";
 const OTHER_UID = "22222222-2222-4222-8222-222222222222";
@@ -42,7 +54,14 @@ function makeDeps(overrides: Partial<SendChatMessageDeps> = {}): {
     checkBurstLimit: () => true,
     isApprovedParticipant: async (_uid, _kind, _targetId) => true,
     checkRateLimit: async (_uid, _kind) => true,
-    moderate: moderateMessage,
+    moderate: moderateLayer1,
+    moderateLayer2: (input) =>
+      moderateWithOpenAi(input, {
+        openAiApiKey: "test-openai-key",
+        fetchFn: makeMockOpenAiFetch(false),
+      }),
+    createSignedImageUrl: async (storagePath) =>
+      `${ORIGIN}/storage/v1/object/sign/chat-attachments/${storagePath}?token=test-sig`,
     insertMessage: async (input) => {
       inserted.push(input);
       return {
@@ -238,7 +257,7 @@ Deno.test("R-1 F2: obfuscated contact info and profanity are blocked with 422", 
 Deno.test("R-1 F2: secret-configured external domain/term blocklists block off-platform links and extra terms", async () => {
   const { deps, inserted } = makeDeps({
     moderate: (text) =>
-      moderateMessage(text, {
+      moderateLayer1(text, {
         blockedDomains: ["wa.me", "t.me", "discord.gg"],
         blockedTerms: ["arschloch"],
       }),
@@ -478,7 +497,11 @@ Deno.test("R-1 F8: real createSupabaseDeps enforces pending/rejected/other-party
     },
   });
 
-  const deps = createSupabaseDeps(fakeAdmin, ORIGIN);
+  const testModOpts: ModerationOptions = {
+    openAiApiKey: "test-openai-key",
+    fetchFn: makeMockOpenAiFetch(false),
+  };
+  const deps = createSupabaseDeps(fakeAdmin, ORIGIN, testModOpts);
   deps.checkBurstLimit = () => true;
   const handler = createSendChatMessageHandler(deps);
 
@@ -522,7 +545,7 @@ Deno.test("R-1 F8: real createSupabaseDeps enforces pending/rejected/other-party
     jwtUsers: { "tok-approved": USER_UID },
     profiles: { [USER_UID]: "error" },
   });
-  const errDeps = createSupabaseDeps(errAdmin, ORIGIN);
+  const errDeps = createSupabaseDeps(errAdmin, ORIGIN, testModOpts);
   errDeps.checkBurstLimit = () => true;
   const resDbErr = await createSendChatMessageHandler(errDeps)(
     makeRequest({ kind: "dm", target_id: "thread-approved", text: "Hi" }, "tok-approved"),
@@ -536,10 +559,210 @@ Deno.test("R-1 F8: real createSupabaseDeps enforces pending/rejected/other-party
     threads: { "thread-approved": { student_id: USER_UID, mentor_id: THIRD_UID } },
     rpcResult: { data: [{ id: "array-not-object" }], error: null },
   });
-  const badRpcDeps = createSupabaseDeps(badRpcAdmin, ORIGIN);
+  const badRpcDeps = createSupabaseDeps(badRpcAdmin, ORIGIN, testModOpts);
   badRpcDeps.checkBurstLimit = () => true;
   const resBadRpc = await createSendChatMessageHandler(badRpcDeps)(
     makeRequest({ kind: "dm", target_id: "thread-approved", text: "Hi" }, "tok-approved"),
   );
   assertEquals(resBadRpc.status, 500);
+});
+
+Deno.test("Layer 2 OpenAI: Layer 1 PII block short-circuits before OpenAI or image signing", async () => {
+  let openAiCalls = 0;
+  let signedCalls = 0;
+  const { deps, inserted } = makeDeps({
+    createSignedImageUrl: async () => {
+      signedCalls++;
+      return `${ORIGIN}/storage/v1/object/sign/chat-attachments/${USER_UID}/photo.jpg?token=sig`;
+    },
+    moderateLayer2: (input) => {
+      openAiCalls++;
+      return moderateWithOpenAi(input, {
+        openAiApiKey: "test-openai-key",
+        fetchFn: makeMockOpenAiFetch(false),
+      });
+    },
+  });
+
+  const res = await createSendChatMessageHandler(deps)(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Reach me at sarah@gmail.com",
+      image_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/photo.jpg`,
+    }),
+  );
+  assertEquals(res.status, 422);
+  assertEquals((await res.json()).code, "pii_contact");
+  assertEquals(openAiCalls, 0);
+  assertEquals(signedCalls, 0);
+  assertEquals(inserted.length, 0);
+});
+
+Deno.test("Layer 2 OpenAI: flagged text returns 422 unsafe_content and does not insert", async () => {
+  let capturedBody: Record<string, unknown> | null = null;
+  const { deps, inserted } = makeDeps({
+    moderateLayer2: (input) =>
+      moderateWithOpenAi(input, {
+        openAiApiKey: "test-openai-key",
+        fetchFn: async (_url, init) => {
+          capturedBody = JSON.parse(String(init?.body ?? "{}"));
+          return new Response(JSON.stringify({ results: [{ flagged: true }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      }),
+  });
+
+  const res = await createSendChatMessageHandler(deps)(
+    makeRequest({ kind: "dm", target_id: "thread-1", text: "Subtle threat message" }),
+  );
+  assertEquals(res.status, 422);
+  assertEquals((await res.json()).code, "unsafe_content");
+  assertEquals(inserted.length, 0);
+  assertEquals(capturedBody?.["model"], "omni-moderation-latest");
+});
+
+Deno.test("Layer 2 OpenAI: image-only DM signs validated path and blocks flagged image with 422 unsafe_content", async () => {
+  const signedPaths: string[] = [];
+  let sentInputs: unknown[] = [];
+  const { deps, inserted } = makeDeps({
+    createSignedImageUrl: async (path) => {
+      signedPaths.push(path);
+      return `${ORIGIN}/storage/v1/object/sign/chat-attachments/${path}?token=short-sig`;
+    },
+    moderateLayer2: (input) =>
+      moderateWithOpenAi(input, {
+        openAiApiKey: "test-openai-key",
+        fetchFn: async (_url, init) => {
+          const parsed = JSON.parse(String(init?.body ?? "{}"));
+          sentInputs = parsed.input ?? [];
+          return new Response(JSON.stringify({ results: [{ flagged: true }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      }),
+  });
+
+  const res = await createSendChatMessageHandler(deps)(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "",
+      image_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/unsafe_img.jpg`,
+    }),
+  );
+  assertEquals(res.status, 422);
+  assertEquals((await res.json()).code, "unsafe_content");
+  assertEquals(signedPaths.length, 1);
+  assertEquals(signedPaths[0], `${USER_UID}/unsafe_img.jpg`);
+  assertEquals(sentInputs.length, 1);
+  assertEquals((sentInputs[0] as { type?: string }).type, "image_url");
+  assertEquals(inserted.length, 0);
+});
+
+Deno.test("Layer 2 OpenAI: missing key, upstream 500, timeout, malformed JSON, and signing failure all fail closed with 503", async () => {
+  // 1. Missing OPENAI_API_KEY
+  {
+    const { deps, inserted } = makeDeps({
+      moderateLayer2: (input) => moderateWithOpenAi(input, { openAiApiKey: "" }),
+    });
+    const res = await createSendChatMessageHandler(deps)(
+      makeRequest({ kind: "dm", target_id: "thread-1", text: "Hello campus" }),
+    );
+    assertEquals(res.status, 503);
+    assertEquals((await res.json()).code, "moderation_unavailable");
+    assertEquals(inserted.length, 0);
+  }
+
+  // 2. Upstream 500
+  {
+    const { deps, inserted } = makeDeps({
+      moderateLayer2: (input) =>
+        moderateWithOpenAi(input, {
+          openAiApiKey: "test-openai-key",
+          fetchFn: makeMockOpenAiFetch(false, 500),
+        }),
+    });
+    const res = await createSendChatMessageHandler(deps)(
+      makeRequest({ kind: "dm", target_id: "thread-1", text: "Hello campus" }),
+    );
+    assertEquals(res.status, 503);
+    assertEquals((await res.json()).code, "moderation_unavailable");
+    assertEquals(inserted.length, 0);
+  }
+
+  // 3. Timeout aborts cleanly and fails closed with 503
+  {
+    const { deps, inserted } = makeDeps({
+      moderateLayer2: (input) =>
+        moderateWithOpenAi(input, {
+          openAiApiKey: "test-openai-key",
+          openAiTimeoutMs: 25,
+          fetchFn: (_url, init) =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("Aborted", "AbortError")),
+              );
+            }),
+        }),
+    });
+    const res = await createSendChatMessageHandler(deps)(
+      makeRequest({ kind: "dm", target_id: "thread-1", text: "Hello campus" }),
+    );
+    assertEquals(res.status, 503);
+    assertEquals((await res.json()).code, "moderation_unavailable");
+    assertEquals(inserted.length, 0);
+  }
+
+  // 4. Malformed OpenAI payload or results.length !== 1 (R-1 F2) fails closed with 503
+  for (const badPayload of [
+    { results: [{}] },
+    { results: [] },
+    { results: [{ flagged: false }, { flagged: false }] },
+  ]) {
+    const { deps, inserted } = makeDeps({
+      moderateLayer2: (input) =>
+        moderateWithOpenAi(input, {
+          openAiApiKey: "test-openai-key",
+          fetchFn: async () =>
+            new Response(JSON.stringify(badPayload), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+        }),
+    });
+    const res = await createSendChatMessageHandler(deps)(
+      makeRequest({ kind: "dm", target_id: "thread-1", text: "Hello campus" }),
+    );
+    assertEquals(res.status, 503);
+    assertEquals((await res.json()).code, "moderation_unavailable");
+    assertEquals(inserted.length, 0);
+  }
+
+  // 5. Image signed URL failure fails closed with 503 without calling OpenAI
+  {
+    let openAiCalls = 0;
+    const { deps, inserted } = makeDeps({
+      createSignedImageUrl: async () => null,
+      moderateLayer2: async () => {
+        openAiCalls++;
+        return { allowed: true };
+      },
+    });
+    const res = await createSendChatMessageHandler(deps)(
+      makeRequest({
+        kind: "dm",
+        target_id: "thread-1",
+        text: "See photo",
+        image_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/missing.jpg`,
+      }),
+    );
+    assertEquals(res.status, 503);
+    assertEquals((await res.json()).code, "moderation_unavailable");
+    assertEquals(openAiCalls, 0);
+    assertEquals(inserted.length, 0);
+  }
 });

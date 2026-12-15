@@ -5,11 +5,13 @@ import {
   jsonResponse,
 } from "../_shared/edu-otp.ts";
 import {
-  moderateMessage,
+  moderateLayer1,
+  moderateWithOpenAi,
   normalizeAttachmentFilenameForModeration,
   parseCsvSecret,
   type ModerationOptions,
   type ModerationResult,
+  type OpenAiModerationInput,
 } from "../_shared/moderation.ts";
 
 export type ChatMessageKind = "dm" | "group";
@@ -35,7 +37,12 @@ export interface SendChatMessageDeps {
   ) => Promise<boolean>;
   /** Advisory DB-backed per-minute stored-message limit (atomic enforcement lives in Phase-B RPC). */
   checkRateLimit: (uid: string, kind: ChatMessageKind) => Promise<boolean>;
+  /** Layer 1 (local OpenRedaction + Obscenity + denylists) checked on text and attachment filenames. */
   moderate: (text: string) => Promise<ModerationResult>;
+  /** Layer 2 (OpenAI `omni-moderation-latest`) checked once after Layer 1 passes (text + optional signed image URL). */
+  moderateLayer2: (input: OpenAiModerationInput) => Promise<ModerationResult>;
+  /** Generates a short-lived signed URL for a validated `chat-attachments` object path (`<uid>/<filename>`). */
+  createSignedImageUrl: (storagePath: string) => Promise<string | null>;
   insertMessage: (input: InsertMessageInput) => Promise<Record<string, unknown>>;
   allowedStorageOrigin?: string;
 }
@@ -235,6 +242,7 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
     const pdfName = pdfNameParsed.value;
     const pdfUrl = pdfUrlParsed.value;
     const attachmentFilenamesToModerate: string[] = [];
+    let validatedImageFilename: string | undefined;
 
     if (kind === "group") {
       if (imageUrl || pdfName || pdfUrl) {
@@ -258,6 +266,7 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
         if (!imgCheck.valid) {
           return jsonResponse({ error: "Invalid image attachment URL." }, 400);
         }
+        validatedImageFilename = imgCheck.filename;
         attachmentFilenamesToModerate.push(imgCheck.filename);
       }
       if (pdfUrl) {
@@ -341,6 +350,90 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
         return jsonResponse(
           {
             code: modResult.code,
+            error: "Message blocked by safety filter.",
+          },
+          422,
+        );
+      }
+    }
+
+    // Layer 2 (OpenAI `omni-moderation-latest`, fail-closed): runs ONCE after Layer 1 passes,
+    // covering message text (+ pdf_name) and any validated chat image attachment via a 60s signed URL.
+    let signedImageUrl: string | undefined;
+    if (validatedImageFilename) {
+      try {
+        const signed = await deps.createSignedImageUrl(`${uid}/${validatedImageFilename}`);
+        if (!signed) {
+          return jsonResponse(
+            {
+              code: "moderation_unavailable",
+              error: "Moderation service unavailable. Please try again.",
+            },
+            503,
+          );
+        }
+        signedImageUrl = signed;
+      } catch (err) {
+        console.error(
+          "Image signed URL fail-closed error:",
+          err instanceof Error ? err.message : "unknown",
+        );
+        return jsonResponse(
+          {
+            code: "moderation_unavailable",
+            error: "Moderation service unavailable. Please try again.",
+          },
+          503,
+        );
+      }
+    }
+
+    const layer2Text = [text, pdfName]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .join("\n");
+
+    if (layer2Text.length > 0 || signedImageUrl) {
+      let layer2Result: ModerationResult;
+      try {
+        layer2Result = await deps.moderateLayer2({
+          ...(layer2Text.length > 0 ? { text: layer2Text } : {}),
+          ...(signedImageUrl ? { imageUrl: signedImageUrl } : {}),
+        });
+      } catch (err) {
+        console.error(
+          "Layer 2 moderation fail-closed exception:",
+          err instanceof Error ? err.message : "unknown",
+        );
+        return jsonResponse(
+          {
+            code: "moderation_unavailable",
+            error: "Moderation service unavailable. Please try again.",
+          },
+          503,
+        );
+      }
+      if (!layer2Result || typeof layer2Result.allowed !== "boolean") {
+        return jsonResponse(
+          {
+            code: "moderation_unavailable",
+            error: "Moderation service unavailable. Please try again.",
+          },
+          503,
+        );
+      }
+      if (!layer2Result.allowed) {
+        if (layer2Result.code === "moderation_unavailable") {
+          return jsonResponse(
+            {
+              code: "moderation_unavailable",
+              error: "Moderation service unavailable. Please try again.",
+            },
+            503,
+          );
+        }
+        return jsonResponse(
+          {
+            code: layer2Result.code,
             error: "Message blocked by safety filter.",
           },
           422,
@@ -454,7 +547,20 @@ export function createSupabaseDeps(
       return (count ?? 0) < MAX_STORED_MESSAGES_PER_MINUTE;
     },
 
-    moderate: (text: string) => moderateMessage(text, moderationOptions),
+    moderate: (text: string) => moderateLayer1(text, moderationOptions),
+
+    moderateLayer2: (input: OpenAiModerationInput) =>
+      moderateWithOpenAi(input, moderationOptions),
+
+    createSignedImageUrl: async (storagePath: string): Promise<string | null> => {
+      const { data, error } = await admin.storage
+        .from("chat-attachments")
+        .createSignedUrl(storagePath, 60);
+      if (error || !data?.signedUrl) {
+        return null;
+      }
+      return data.signedUrl;
+    },
 
     // Wired to the service-role-only RPC that migration 025 will introduce.
     // Migration 025 contract: returns a single jsonb/row object (not an array).
@@ -487,6 +593,7 @@ if (import.meta.main) {
     const moderationOptions: ModerationOptions = {
       blockedDomains: parseCsvSecret(Deno.env.get("MODERATION_BLOCKED_DOMAINS")),
       blockedTerms: parseCsvSecret(Deno.env.get("MODERATION_BLOCKED_TERMS")),
+      openAiApiKey: Deno.env.get("OPENAI_API_KEY"),
     };
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {

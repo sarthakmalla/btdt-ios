@@ -1,4 +1,8 @@
-import type { ModerationOptions, ModerationResult } from "../_shared/moderation.ts";
+import type {
+  ModerationOptions,
+  ModerationResult,
+  OpenAiModerationInput,
+} from "../_shared/moderation.ts";
 
 export const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -42,7 +46,15 @@ export interface CreateBookingDeps {
   getUser: (
     token: string,
   ) => Promise<{ user: { id: string } | null; error: { message?: string } | null }>;
+  /** Verifies caller has status = 'approved' BEFORE running moderation or upstream OpenAI calls. */
+  isApprovedStudent: (studentId: string) => Promise<boolean>;
+  /** Layer 1 (local OpenRedaction + Obscenity + denylists). */
   moderate: (text: string, options?: ModerationOptions) => Promise<ModerationResult>;
+  /** Layer 2 (OpenAI `omni-moderation-latest`), invoked once after Layer 1 passes. */
+  moderateLayer2: (
+    input: OpenAiModerationInput,
+    options?: ModerationOptions,
+  ) => Promise<ModerationResult>;
   moderationOptions?: ModerationOptions;
   createBooking: (
     params: ModCreateBookingParams,
@@ -144,6 +156,37 @@ async function runModerationFailClosed(
     result = await deps.moderate(text, deps.moderationOptions);
   } catch (err) {
     console.error("create-booking moderation fail-closed error:", err);
+    return jsonResponse({ code: "moderation_unavailable" }, 503);
+  }
+
+  if (!result || typeof result.allowed !== "boolean") {
+    return jsonResponse({ code: "moderation_unavailable" }, 503);
+  }
+
+  if (!result.allowed) {
+    if (result.code === "moderation_unavailable") {
+      return jsonResponse({ code: "moderation_unavailable" }, 503);
+    }
+    return jsonResponse({ code: result.code }, 422);
+  }
+
+  return null;
+}
+
+async function runLayer2ModerationFailClosed(
+  text: string,
+  deps: CreateBookingDeps,
+): Promise<Response | null> {
+  // Always invoke moderateLayer2 (even for empty text) so a missing OPENAI_API_KEY fails closed with 503;
+  // when the key is configured and text is empty, moderateWithOpenAi returns allowed without an upstream call.
+  let result: ModerationResult;
+  try {
+    result = await deps.moderateLayer2({ text }, deps.moderationOptions);
+  } catch (err) {
+    console.error(
+      "create-booking Layer 2 moderation fail-closed error:",
+      err instanceof Error ? err.message : "unknown",
+    );
     return jsonResponse({ code: "moderation_unavailable" }, 503);
   }
 
@@ -270,12 +313,35 @@ export async function createBookingHandler(
     notes = body.notes;
   }
 
-  // Fail-closed content moderation on both notes and slot_label before touching Postgres.
+  // Authz before moderation so pending/rejected accounts cannot probe filters or trigger OpenAI calls.
+  // mod_create_booking still enforces public.is_approved(p_student_id) at the DB boundary as backstop.
+  let isApproved = false;
+  try {
+    isApproved = await deps.isApprovedStudent(studentId);
+  } catch (err) {
+    console.error(
+      "create-booking isApprovedStudent error:",
+      err instanceof Error ? err.message : "unknown",
+    );
+    return jsonResponse({ error: "Could not verify booking permissions" }, 500);
+  }
+  if (!isApproved) {
+    return jsonResponse({ error: "Forbidden", code: "forbidden" }, 403);
+  }
+
+  // Layer 1 (local, fail-closed) on both notes and slot_label before Layer 2 / Postgres.
   const notesBlock = await runModerationFailClosed(notes, deps);
   if (notesBlock) return notesBlock;
 
   const slotLabelBlock = await runModerationFailClosed(slotLabel, deps);
   if (slotLabelBlock) return slotLabelBlock;
+
+  // Layer 2 (OpenAI `omni-moderation-latest`, fail-closed): one combined check after Layer 1 passes.
+  const combinedBookingText = [notes, slotLabel]
+    .filter((part) => part.trim().length > 0)
+    .join("\n");
+  const layer2Block = await runLayer2ModerationFailClosed(combinedBookingText, deps);
+  if (layer2Block) return layer2Block;
 
   let rpcResult: { data: Record<string, unknown> | null; error: RpcError | null };
   try {

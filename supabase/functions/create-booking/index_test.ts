@@ -1,9 +1,19 @@
 import { deepStrictEqual as assertEquals, ok as assertExists } from "node:assert/strict";
 import {
-  moderateMessage,
+  moderateLayer1,
+  moderateWithOpenAi,
   parseCsvSecret,
   type ModerationOptions,
+  type OpenAiModerationInput,
 } from "../_shared/moderation.ts";
+
+function makeMockOpenAiFetch(flagged = false, status = 200): typeof fetch {
+  return async () =>
+    new Response(JSON.stringify({ results: [{ flagged }] }), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+}
 import {
   createBookingHandler,
   type CreateBookingDeps,
@@ -45,10 +55,15 @@ function makeDeps(overrides: Partial<CreateBookingDeps> = {}): {
       }
       return { user: null, error: { message: "Invalid JWT" } };
     },
-    moderate: (text: string, opts?: ModerationOptions) => moderateMessage(text, opts),
+    isApprovedStudent: async () => true,
+    moderate: (text: string, opts?: ModerationOptions) => moderateLayer1(text, opts),
+    moderateLayer2: (input: OpenAiModerationInput, opts?: ModerationOptions) =>
+      moderateWithOpenAi(input, opts),
     moderationOptions: {
       blockedDomains: parseCsvSecret("t.me,wa.me,instagram.com"),
       blockedTerms: [],
+      openAiApiKey: "test-openai-key",
+      fetchFn: makeMockOpenAiFetch(false),
     },
     createBooking: async (params: ModCreateBookingParams) => {
       rpcCalls.push(params);
@@ -310,4 +325,196 @@ Deno.test("create-booking: rejects oversized request body (>16 KB) with HTTP 413
   const res = await createBookingHandler(req, deps);
   assertEquals(res.status, 413);
   assertEquals(rpcCalls.length, 0);
+});
+
+Deno.test("create-booking Layer 2 OpenAI: single combined call on clean booking, short-circuits on Layer 1 block, 422 on flagged, 503 on missing key", async () => {
+  // 1. Clean booking with both notes + slot_label invokes OpenAI exactly ONCE
+  {
+    let openAiCalls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: parseCsvSecret("t.me,wa.me,instagram.com"),
+        blockedTerms: [],
+        openAiApiKey: "test-openai-key",
+        fetchFn: async () => {
+          openAiCalls++;
+          return new Response(JSON.stringify({ results: [{ flagged: false }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Mon 14:00 CET",
+        notes: "Questions about housing registration",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 201);
+    assertEquals(openAiCalls, 1);
+    assertEquals(rpcCalls.length, 1);
+  }
+
+  // 2. Layer 1 PII block short-circuits (0 OpenAI calls)
+  {
+    let openAiCalls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: parseCsvSecret("t.me,wa.me,instagram.com"),
+        blockedTerms: [],
+        openAiApiKey: "test-openai-key",
+        fetchFn: async () => {
+          openAiCalls++;
+          return new Response(JSON.stringify({ results: [{ flagged: false }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Mon 14:00 CET",
+        notes: "Email me at sarah.miller@gmail.com",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 422);
+    assertEquals(openAiCalls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 3. Layer 2 flagged -> 422 unsafe_content, no RPC insert
+  {
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: [],
+        blockedTerms: [],
+        openAiApiKey: "test-openai-key",
+        fetchFn: makeMockOpenAiFetch(true),
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Flexible",
+        notes: "Flagged harmful booking note",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 422);
+    assertEquals(await res.json(), { code: "unsafe_content" });
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 4. Missing OPENAI_API_KEY -> 503 moderation_unavailable, no RPC insert
+  {
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: [],
+        blockedTerms: [],
+        openAiApiKey: "",
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Flexible",
+        notes: "Normal housing question",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 503);
+    assertEquals(await res.json(), { code: "moderation_unavailable" });
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 5. R-1 F6: Empty notes + slot_label still fails closed 503 if OPENAI_API_KEY is missing,
+  //    and succeeds with 0 upstream HTTP calls when key is configured
+  {
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: [],
+        blockedTerms: [],
+        openAiApiKey: "",
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "",
+        notes: "",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 503);
+    assertEquals(await res.json(), { code: "moderation_unavailable" });
+    assertEquals(rpcCalls.length, 0);
+  }
+  {
+    let fetchCalls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: [],
+        blockedTerms: [],
+        openAiApiKey: "test-openai-key",
+        fetchFn: async () => {
+          fetchCalls++;
+          return new Response(JSON.stringify({ results: [{ flagged: false }] }), { status: 200 });
+        },
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "",
+        notes: "",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 201);
+    assertEquals(fetchCalls, 0);
+    assertEquals(rpcCalls.length, 1);
+  }
+
+  // 6. R-1 F3: Pending/rejected caller blocked with 403 BEFORE Layer 1 or Layer 2 moderation
+  {
+    let l1Calls = 0;
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      isApprovedStudent: async () => false,
+      moderate: async (text, opts) => {
+        l1Calls++;
+        return await moderateLayer1(text, opts);
+      },
+      moderateLayer2: async (input, opts) => {
+        l2Calls++;
+        return await moderateWithOpenAi(input, opts);
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Flexible",
+        notes: "Probe text for oracle",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 403);
+    assertEquals(await res.json(), { error: "Forbidden", code: "forbidden" });
+    assertEquals(l1Calls, 0);
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
 });

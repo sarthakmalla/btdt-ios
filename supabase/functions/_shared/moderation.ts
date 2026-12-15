@@ -7,7 +7,11 @@ import {
   skipNonAlphabeticTransformer,
 } from "npm:obscenity@0.4";
 
-export type ModerationCode = "pii_contact" | "profanity" | "moderation_unavailable";
+export type ModerationCode =
+  | "pii_contact"
+  | "profanity"
+  | "unsafe_content"
+  | "moderation_unavailable";
 
 export type ModerationResult =
   | { allowed: true }
@@ -18,7 +22,22 @@ export interface ModerationOptions {
   blockedDomains?: readonly string[];
   /** Optional external term deny-list loaded from server secrets (never hardcoded in git). */
   blockedTerms?: readonly string[];
+  /** OpenAI API key for Layer 2 (`omni-moderation-latest`). Missing/blank fails closed. */
+  openAiApiKey?: string;
+  /** Request timeout in milliseconds for OpenAI Moderation API (default: 3000ms). */
+  openAiTimeoutMs?: number;
+  /** Injectable fetch implementation for unit tests (defaults to globalThis.fetch). */
+  fetchFn?: typeof fetch;
 }
+
+export interface OpenAiModerationInput {
+  text?: string;
+  imageUrl?: string;
+}
+
+const OPENAI_MODERATION_URL = "https://api.openai.com/v1/moderations";
+const OPENAI_MODERATION_MODEL = "omni-moderation-latest";
+const DEFAULT_OPENAI_TIMEOUT_MS = 3_000;
 
 // OpenRedaction built-in entity types representing off-platform contact or PII.
 // Excludes noisy non-contact types like NAME or DATE so normal student chat is not blocked.
@@ -160,11 +179,11 @@ export function normalizeAttachmentFilenameForModeration(filename: string): stri
 }
 
 /**
- * Moderates message text using OpenRedaction (PII/contact info) and Obscenity (profanity),
- * plus optional env-supplied domain/term blocklists (never hardcoded in git).
+ * Layer 1 (local, <5ms): Moderates text using OpenRedaction (PII/contact info) and
+ * Obscenity (profanity), plus optional env-supplied domain/term blocklists.
  * Fail-closed: any runtime/library error returns { allowed: false, code: "moderation_unavailable" }.
  */
-export async function moderateMessage(
+export async function moderateLayer1(
   text: string,
   options: ModerationOptions = {},
 ): Promise<ModerationResult> {
@@ -216,7 +235,95 @@ export async function moderateMessage(
 
     return { allowed: true };
   } catch (err) {
-    console.error("moderateMessage fail-closed error:", err);
+    console.error("moderateLayer1 fail-closed error:", err instanceof Error ? err.message : "unknown");
     return { allowed: false, code: "moderation_unavailable" };
+  }
+}
+
+/**
+ * Layer 2 (OpenAI `omni-moderation-latest`): Multimodal safety check for text and/or
+ * signed image URLs. Strictly fail-closed on missing API key, timeout, non-2xx, or malformed JSON.
+ *
+ * Note on OpenAI response shape: for a single multimodal content array (`input: [{type:"text"}, {type:"image_url"}]`),
+ * `omni-moderation-latest` evaluates the combined payload and returns exactly 1 result object (`results.length === 1`).
+ */
+export async function moderateWithOpenAi(
+  input: OpenAiModerationInput,
+  options: ModerationOptions = {},
+): Promise<ModerationResult> {
+  // Check API key before the empty-input shortcut so a missing secret fails closed consistently.
+  const apiKey = options.openAiApiKey?.trim();
+  if (!apiKey) {
+    console.error("moderateWithOpenAi fail-closed: OPENAI_API_KEY is missing");
+    return { allowed: false, code: "moderation_unavailable" };
+  }
+
+  const items: Array<
+    { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
+  > = [];
+
+  if (typeof input.text === "string" && input.text.trim().length > 0) {
+    items.push({ type: "text", text: input.text });
+  }
+  if (typeof input.imageUrl === "string" && input.imageUrl.trim().length > 0) {
+    items.push({ type: "image_url", image_url: { url: input.imageUrl } });
+  }
+  if (items.length === 0) {
+    return { allowed: true };
+  }
+
+  const timeoutMs =
+    typeof options.openAiTimeoutMs === "number" && options.openAiTimeoutMs > 0
+      ? options.openAiTimeoutMs
+      : DEFAULT_OPENAI_TIMEOUT_MS;
+  const fetchFn = options.fetchFn ?? fetch;
+
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetchFn(OPENAI_MODERATION_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: OPENAI_MODERATION_MODEL,
+        input: items,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      console.error("moderateWithOpenAi fail-closed: upstream HTTP status", res.status);
+      return { allowed: false, code: "moderation_unavailable" };
+    }
+
+    const payload = await res.json();
+    const results = payload?.results;
+    if (
+      !Array.isArray(results) ||
+      results.length !== 1 ||
+      typeof results[0] !== "object" ||
+      results[0] === null ||
+      typeof (results[0] as { flagged?: unknown }).flagged !== "boolean"
+    ) {
+      console.error("moderateWithOpenAi fail-closed: malformed response shape");
+      return { allowed: false, code: "moderation_unavailable" };
+    }
+
+    if ((results[0] as { flagged: boolean }).flagged === true) {
+      return { allowed: false, code: "unsafe_content" };
+    }
+
+    return { allowed: true };
+  } catch (err) {
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : "unknown";
+    console.error("moderateWithOpenAi fail-closed error:", reason);
+    return { allowed: false, code: "moderation_unavailable" };
+  } finally {
+    clearTimeout(timerId);
   }
 }
