@@ -21,3 +21,8 @@ Native SwiftUI iOS app connecting incoming international students with verified 
 3. Deploy the Edge Functions under [`supabase/functions/`](supabase/functions/) (`send-edu-otp`, `verify-edu-otp`, `send-chat-message`, `create-booking`). See [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md) §5 for secrets and deploy order.
 4. Local/staging verification scripts live in [`supabase/tests/`](supabase/tests/) and [`docs/ci/`](docs/ci/). **Never run any SQL file in [`archive/`](archive/)** (contains historical rollbacks that reintroduce fixed vulnerabilities).
 5. Optionally run [`docs/seed_test_data.sql`](docs/seed_test_data.sql) on local/staging only to populate sample mentors, mentees, peer groups, bookings, chat threads, and checklist tasks for testing.
+
+## Open-Source Acknowledgements
+Server-side Safe-Chat and booking moderation in [`supabase/functions/_shared/moderation.ts`](supabase/functions/_shared/moderation.ts) is powered by:
+- **[OpenRedaction](https://github.com/sam247/openredaction)** — PII and off-platform contact detection.
+- **[Obscenity](https://github.com/jo3-l/obscenity)** — Profanity and confusable-character matching.
