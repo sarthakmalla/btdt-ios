@@ -718,6 +718,7 @@ private struct BookSessionSheet: View {
     @State private var topicNote = ""
     @State private var isBooking = false
     @State private var bookingError: String? = nil
+    @State private var blockedWarning: String? = nil
     @State private var mentorBusySlots: [DateInterval] = []
 
     private var tiers: [String] {
@@ -886,6 +887,20 @@ private struct BookSessionSheet: View {
                         }
                     }
 
+                    if let warning = blockedWarning {
+                        HStack(spacing: 6) {
+                            Image(systemName: "shield.lefthalf.filled")
+                            Text(warning)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.red.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
                     if let bookingError {
                         Text(bookingError)
                             .font(.caption.weight(.semibold))
@@ -896,6 +911,7 @@ private struct BookSessionSheet: View {
                         guard !isBooking, !tiers.isEmpty else { return }
                         let trimmedTopic = topicNote.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmedTopic.isEmpty else {
+                            blockedWarning = nil
                             bookingError = String(localized: "booking.error.empty_topic", defaultValue: "Please enter a topic or question so your mentor can prepare.")
                             return
                         }
@@ -912,12 +928,15 @@ private struct BookSessionSheet: View {
                             chosenDate = customDate
                             chosenSlotLabel = BTDTStore.formatScheduledSlot(customDate)
                         }
+                        blockedWarning = nil
                         bookingError = nil
                         isBooking = true
                         Task {
                             defer { isBooking = false }
                             do {
                                 try await onConfirm(chosenTier, chosenDate, chosenSlotLabel, trimmedTopic)
+                            } catch let modError as ChatModerationError {
+                                blockedWarning = modError.localizedDescription
                             } catch {
                                 bookingError = error.localizedDescription
                             }

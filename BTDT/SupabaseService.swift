@@ -1595,19 +1595,16 @@ final class SupabaseService: ObservableObject {
             throw NSError(domain: "SupabaseBooking", code: 400, userInfo: [NSLocalizedDescriptionKey: "You cannot book a session with yourself."])
         }
         let body = try JSONSerialization.data(withJSONObject: [
-            "student_id": uid,
             "mentor_id": mentorId,
             "tier": tier,
             "price_eur": priceEur,
-            "status": "pending",
             "scheduled_at": BTDTStore.iso8601String(from: scheduledAt),
             "slot_label": slotLabel,
             "notes": notes
         ])
-        guard var req = makeRequest(path: "/rest/v1/bookings", method: "POST", body: body) else { return nil }
-        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        let data = try await perform(req)
-        return try JSONDecoder().decode([RemoteBooking].self, from: data).first
+        guard let req = makeRequest(path: "/functions/v1/create-booking", method: "POST", body: body) else { return nil }
+        let data = try await performChatMessageSend(req)
+        return try JSONDecoder().decode(RemoteBooking.self, from: data)
     }
 
     func fetchBookings() async throws -> [RemoteBooking] {
