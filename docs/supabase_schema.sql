@@ -777,22 +777,9 @@ create policy "Users see own bookings, admins see all"
   on public.bookings for select
   using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
 
+-- Direct authenticated INSERT revoked in Migration 028 (Phase E2); all booking inserts
+-- must go through create-booking -> public.mod_create_booking (Migration 027).
 drop policy if exists "Students can create bookings" on public.bookings;
-create policy "Students can create bookings"
-  on public.bookings for insert
-  to authenticated
-  with check (
-    public.is_approved((select auth.uid()))
-    and student_id = (select auth.uid())
-    and student_id <> mentor_id
-    and exists (
-      select 1
-      from public.profiles mp
-      where mp.id = mentor_id
-        and mp.role = 'mentor'
-        and mp.status = 'approved'
-    )
-  );
 
 drop policy if exists "Participants or admins can update bookings" on public.bookings;
 create policy "Participants or admins can update bookings"
@@ -1947,7 +1934,7 @@ grant update (
   calendar_connected
 ) on public.profiles to authenticated;
 
--- Narrow/explicit table grants (Migrations 011, 012, 015, 024, 026):
+-- Narrow/explicit table grants (Migrations 011, 012, 015, 024, 026, 028):
 -- Tables with SELECT/INSERT/DELETE policies only (no UPDATE policy):
 revoke update on public.chat_reports, public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
 grant select, insert, delete on public.chat_reports to authenticated;
@@ -1959,6 +1946,10 @@ grant select, insert, delete on public.mentor_busy_slots to authenticated;
 -- Direct chat INSERT revoked (Migration 026; MUST follow the blanket grant above).
 -- All inserts route via send-chat-message -> public.mod_insert_chat_message (service_role).
 revoke insert on public.chat_messages, public.peer_group_messages from public, anon, authenticated;
+
+-- Direct bookings INSERT revoked (Migration 028; MUST follow the blanket grant above).
+-- All inserts route via create-booking -> public.mod_create_booking (service_role).
+revoke insert on public.bookings from public, anon, authenticated;
 
 -- edu_otp_codes is service_role-only; revoke MUST follow the blanket grant above.
 revoke all on table public.edu_otp_codes from public, anon, authenticated;
