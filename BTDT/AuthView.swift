@@ -512,7 +512,7 @@ struct AuthView: View {
                                 if let profile = try await SupabaseService.shared.signInWithGoogle() {
                                     store.applyRemoteProfile(profile)
                                     let name = profile.full_name.isEmpty ? "Student" : profile.full_name
-                                    store.completeAuth(name: name, email: profile.email, admin: profile.role == "admin")
+                                    store.completeAuth(name: name, email: profile.email ?? "", admin: profile.role == "admin")
                                 }
                             } catch {
                                 errorMessage = error.localizedDescription
@@ -562,7 +562,7 @@ struct AuthView: View {
                                         if let profile = try await SupabaseService.shared.signInWithApple(idToken: idToken, fullName: fullName, email: emailAddr) {
                                             store.applyRemoteProfile(profile)
                                             let name = profile.full_name.isEmpty ? (fullName.isEmpty ? "Student" : fullName) : profile.full_name
-                                            store.completeAuth(name: name, email: profile.email, admin: profile.role == "admin")
+                                            store.completeAuth(name: name, email: profile.email ?? "", admin: profile.role == "admin")
                                         } else {
                                             errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                                         }

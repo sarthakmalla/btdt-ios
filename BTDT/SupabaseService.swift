@@ -16,7 +16,7 @@ enum SupabaseConfig {
 
 struct RemoteProfile: Codable, Identifiable {
     let id: String
-    let email: String
+    let email: String?
     var full_name: String
     var role: String       // "student", "mentor", "admin"
     var status: String     // "pending", "approved", "rejected"
@@ -45,6 +45,10 @@ struct RemoteProfile: Codable, Identifiable {
     var available_tz: String?
     var calendar_connected: Bool?
 }
+
+// Columns granted to authenticated on public.profiles (docs/supabase_schema.sql:1877-1905);
+// excludes email, edu_email, student_id_url, which are served only via the private RPCs below.
+let publicProfileSelect = "id,full_name,role,status,home_country,target_country,target_university,degree,year,bio,languages,aura,is_online,last_online_at,reply_minutes,edu_verified,avatar_url,student_stage,accept_async,accept_calls,accept_pickup,available_days,available_start,available_end,available_tz,calendar_connected,created_at"
 
 struct RemoteChatThread: Codable, Identifiable {
     let id: String
@@ -397,7 +401,7 @@ final class SupabaseService: ObservableObject {
             if let newRt = auth.refresh_token { self.refreshToken = newRt }
             if let uid = auth.user?.id {
                 self.currentUserId = uid
-                if let pReq = self.makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1"),
+                if let pReq = self.makeRequest(path: "/rest/v1/profiles?select=\(publicProfileSelect)&id=eq.\(uid)&limit=1"),
                    let pData = try? await self.perform(pReq, retryOnUnauthorized: false),
                    let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
                     self.currentRole = profile.role
@@ -1050,8 +1054,8 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchMyProfile() async throws -> RemoteProfile? {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)&limit=1") else {
+        guard SupabaseConfig.isConfigured, currentUserId != nil,
+              let req = makeRequest(path: "/rest/v1/rpc/get_my_private_profile", method: "POST", body: Data("{}".utf8)) else {
             return nil
         }
         let data = try await perform(req)
@@ -1064,7 +1068,7 @@ final class SupabaseService: ObservableObject {
         var map: [String: RemoteProfile] = [:]
         for start in stride(from: 0, to: unique.count, by: 40) {
             let chunk = unique[start..<min(start + 40, unique.count)].joined(separator: ",")
-            guard let req = makeRequest(path: "/rest/v1/profiles?id=in.(\(chunk))") else { continue }
+            guard let req = makeRequest(path: "/rest/v1/profiles?select=\(publicProfileSelect)&id=in.(\(chunk))") else { continue }
             let data = try await perform(req)
             let listRes = try JSONDecoder().decode([RemoteProfile].self, from: data)
             for item in listRes { map[item.id] = item }
@@ -1073,17 +1077,13 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchPendingProfiles() async throws -> [RemoteProfile] {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(path: "/rest/v1/profiles?status=eq.pending&order=created_at.desc") else {
-            return []
-        }
-        let data = try await perform(req)
-        return try JSONDecoder().decode([RemoteProfile].self, from: data)
+        guard SupabaseConfig.isConfigured else { return [] }
+        return try await fetchAllProfiles().filter { $0.status == "pending" }
     }
 
     func fetchAllProfiles() async throws -> [RemoteProfile] {
         guard SupabaseConfig.isConfigured,
-              let req = makeRequest(path: "/rest/v1/profiles?order=created_at.desc") else {
+              let req = makeRequest(path: "/rest/v1/rpc/admin_list_profiles", method: "POST", body: Data("{}".utf8)) else {
             return []
         }
         let data = try await perform(req)
@@ -1228,7 +1228,7 @@ final class SupabaseService: ObservableObject {
 
     func fetchApprovedMentors() async throws -> [RemoteProfile] {
         guard SupabaseConfig.isConfigured else { return [] }
-        var path = "/rest/v1/profiles?role=eq.mentor&status=eq.approved&order=aura.desc"
+        var path = "/rest/v1/profiles?select=\(publicProfileSelect)&role=eq.mentor&status=eq.approved&order=aura.desc"
         if let uid = currentUserId, !uid.isEmpty {
             path += "&id=neq.\(uid)"
         }

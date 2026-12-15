@@ -856,7 +856,7 @@ final class BTDTStore: ObservableObject {
 
     func applyRemoteProfile(_ me: RemoteProfile) {
         if !me.full_name.isEmpty { self.userName = me.full_name }
-        if !me.email.isEmpty { self.userEmail = me.email }
+        if let email = me.email, !email.isEmpty { self.userEmail = email }
         self.accountStatus = me.status
         self.isAdmin = (me.role == "admin")
         self.avatarUrl = me.avatar_url
@@ -989,7 +989,7 @@ final class BTDTStore: ObservableObject {
                 return Peer(
                     id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "peer:\(m.id)"),
                     remoteId: m.id,
-                    name: m.full_name.isEmpty ? m.email : m.full_name,
+                    name: m.full_name.isEmpty ? (m.email ?? "") : m.full_name,
                     degree: m.degree ?? "Mentor",
                     year: m.year ?? "",
                     languages: m.languages ?? ["English"],

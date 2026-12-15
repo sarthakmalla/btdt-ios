@@ -22,7 +22,7 @@ struct BTDTApp: App {
     private func finishEmailVerification(with profile: RemoteProfile) {
         store.applyRemoteProfile(profile)
         let displayName = profile.full_name.isEmpty ? (store.userName.isEmpty ? "Student" : store.userName) : profile.full_name
-        let displayEmail = profile.email.isEmpty ? store.userEmail : profile.email
+        let displayEmail = (profile.email?.isEmpty == false) ? profile.email! : store.userEmail
         store.completeAuth(name: displayName, email: displayEmail, admin: profile.role == "admin")
         bannerDismissTask?.cancel()
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {

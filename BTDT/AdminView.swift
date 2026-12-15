@@ -102,7 +102,7 @@ struct AdminView: View {
                         ForEach(pendingProfiles) { profile in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text(profile.full_name.isEmpty ? profile.email : profile.full_name)
+                                    Text(profile.full_name.isEmpty ? (profile.email ?? "") : profile.full_name)
                                         .font(.headline)
                                     Spacer()
                                     Text(profile.role.uppercased())
@@ -111,7 +111,7 @@ struct AdminView: View {
                                         .padding(.vertical, 2)
                                         .background(Color.crimzon.opacity(0.15), in: Capsule())
                                 }
-                                Text(profile.email)
+                                Text(profile.email ?? "")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if let uni = profile.target_university, !uni.isEmpty {
@@ -180,7 +180,7 @@ struct AdminView: View {
                     } else {
                         ForEach(pendingGroups) { req in
                             HStack {
-                                let userName = allProfiles.first(where: { $0.id == req.user_id }).map { $0.full_name.isEmpty ? $0.email : $0.full_name } ?? String(req.user_id.prefix(8))
+                                let userName = allProfiles.first(where: { $0.id == req.user_id }).map { $0.full_name.isEmpty ? ($0.email ?? "") : $0.full_name } ?? String(req.user_id.prefix(8))
                                 let groupName = peerGroups.first(where: { $0.id == req.group_id })?.name ?? String(req.group_id.prefix(8))
                                 VStack(alignment: .leading) {
                                     Text(userName)
@@ -236,7 +236,7 @@ struct AdminView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(user.full_name.isEmpty ? user.email : user.full_name)
+                                    Text(user.full_name.isEmpty ? (user.email ?? "") : user.full_name)
                                         .font(.subheadline.bold())
                                     Text("\(user.role.uppercased()) • \(user.status.uppercased())")
                                         .font(.caption2)
@@ -449,7 +449,7 @@ struct AdminView: View {
                 eduVerified: verifyEdu
             )
             pendingProfiles.removeAll { $0.id == profile.id }
-            statusMessage = String(localized: "admin.status.approved_user", defaultValue: "Approved \(profile.email)")
+            statusMessage = String(localized: "admin.status.approved_user", defaultValue: "Approved \(profile.email ?? "")")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
@@ -467,7 +467,7 @@ struct AdminView: View {
                 status: profile.status == "rejected" ? "approved" : profile.status,
                 eduVerified: true
             )
-            statusMessage = String(localized: "admin.status.verified_id", defaultValue: "Verified Student ID for \(profile.email)")
+            statusMessage = String(localized: "admin.status.verified_id", defaultValue: "Verified Student ID for \(profile.email ?? "")")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
@@ -480,7 +480,7 @@ struct AdminView: View {
         defer { busyActionId = nil }
         do {
             try await supabase.updateProfile(id: profile.id, role: "student", status: "approved", eduVerified: false)
-            statusMessage = String(localized: "admin.status.switched_student", defaultValue: "Switched \(profile.email) to student")
+            statusMessage = String(localized: "admin.status.switched_student", defaultValue: "Switched \(profile.email ?? "") to student")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
@@ -494,7 +494,7 @@ struct AdminView: View {
         do {
             try await supabase.updateProfile(id: profile.id, status: "rejected")
             pendingProfiles.removeAll { $0.id == profile.id }
-            statusMessage = String(localized: "admin.status.rejected_user", defaultValue: "Rejected \(profile.email)")
+            statusMessage = String(localized: "admin.status.rejected_user", defaultValue: "Rejected \(profile.email ?? "")")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
