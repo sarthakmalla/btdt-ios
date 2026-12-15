@@ -16,7 +16,8 @@ Native SwiftUI iOS app connecting incoming international students with verified 
 - **Mentor Studio & Admin Console:** Dedicated mentor workspace (Mentee Chat, Request Inbox, Earnings & Verified Sessions, custom mentee checklist push, and availability controls) alongside Admin approval & peer-group management.
 
 ## Backend Setup & Seed Data
-1. Run [`docs/supabase_schema.sql`](docs/supabase_schema.sql) in the Supabase SQL Editor to create tables, triggers, RLS policies, and storage buckets.
-2. Apply forward migrations under [`docs/migrations/`](docs/migrations/) in strictly ascending order (`001`–`013`, `015`, `016`, `017`; `014` is retired). See [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md) for the exact apply sequence.
-3. Local/staging verification scripts live in [`supabase/tests/`](supabase/tests/) and [`docs/ci/`](docs/ci/). **Never run any SQL file in [`archive/`](archive/)** (contains historical rollbacks that reintroduce fixed vulnerabilities).
-4. Optionally run [`docs/seed_test_data.sql`](docs/seed_test_data.sql) on local/staging only to populate sample mentors, mentees, peer groups, bookings, chat threads, and checklist tasks for testing.
+1. Replace all `REPLACE_ME_PROJECT_REF` occurrences in [`docs/supabase_schema.sql`](docs/supabase_schema.sql) with your Supabase project reference, then run [`docs/supabase_schema.sql`](docs/supabase_schema.sql) in the Supabase SQL Editor to create tables, triggers, RLS policies, and storage buckets.
+2. Apply forward migrations under [`docs/migrations/`](docs/migrations/) in strictly ascending order (`001`–`013`, `015`–`028`; `014` is retired). `026` and `028` are adoption-gated — see [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md) for the exact apply sequence and gates.
+3. Deploy the Edge Functions under [`supabase/functions/`](supabase/functions/) (`send-edu-otp`, `verify-edu-otp`, `send-chat-message`, `create-booking`). See [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md) §5 for secrets and deploy order.
+4. Local/staging verification scripts live in [`supabase/tests/`](supabase/tests/) and [`docs/ci/`](docs/ci/). **Never run any SQL file in [`archive/`](archive/)** (contains historical rollbacks that reintroduce fixed vulnerabilities).
+5. Optionally run [`docs/seed_test_data.sql`](docs/seed_test_data.sql) on local/staging only to populate sample mentors, mentees, peer groups, bookings, chat threads, and checklist tasks for testing.
