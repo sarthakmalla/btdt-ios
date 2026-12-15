@@ -362,8 +362,9 @@ alter table public.edu_otp_codes enable row level security;
 --   Tier 1 (Onboarding — preserved for pending users): own profiles INSERT/UPDATE,
 --     mentor-ids & avatars storage uploads, and .edu OTP via Edge Functions.
 --   Tier 2 (Post-Approval — gated by public.is_approved((select auth.uid()))):
---     bookings, chat_threads, chat_messages, kit_tasks, mentor_busy_slots,
---     peer_group_messages, and chat-attachments storage INSERTs.
+--     bookings, chat_threads, kit_tasks, mentor_busy_slots, and chat-attachments
+--     storage INSERTs (chat_messages and peer_group_messages direct INSERTs are
+--     revoked in Migration 026 and routed exclusively via mod_insert_chat_message).
 
 -- Helper: check whether a profile exists and is approved (Migration 019)
 create or replace function public.is_approved(uid uuid)
@@ -1023,18 +1024,9 @@ create policy "Thread participants can view messages"
     ) or public.is_admin()
   );
 
+-- Direct authenticated INSERT revoked in Migration 026 (Phase D); all DM inserts
+-- must go through send-chat-message -> public.mod_insert_chat_message (Migration 025).
 drop policy if exists "Thread participants can send messages" on public.chat_messages;
-create policy "Thread participants can send messages"
-  on public.chat_messages for insert
-  to authenticated
-  with check (
-    public.is_approved((select auth.uid()))
-    and sender_id = (select auth.uid())
-    and exists (
-      select 1 from public.chat_threads t
-      where t.id = thread_id and (t.student_id = (select auth.uid()) or t.mentor_id = (select auth.uid()))
-    )
-  );
 
 -- Enforce sender folder prefix and storage.objects existence on chat_messages attachments (Migration 022)
 -- Runs AFTER INSERT OR UPDATE (after RLS WITH CHECK) to prevent cross-user object-existence oracles.
@@ -1430,15 +1422,9 @@ create policy "Approved group members and admins can read group messages"
     or public.is_admin()
   );
 
+-- Direct authenticated INSERT revoked in Migration 026 (Phase D); all group inserts
+-- must go through send-chat-message -> public.mod_insert_chat_message (Migration 025).
 drop policy if exists "Approved group members can send group messages" on public.peer_group_messages;
-create policy "Approved group members can send group messages"
-  on public.peer_group_messages for insert
-  to authenticated
-  with check (
-    public.is_approved((select auth.uid()))
-    and sender_id = (select auth.uid())
-    and public.is_approved_group_member(group_id)
-  );
 
 drop policy if exists "Admins can delete group messages" on public.peer_group_messages;
 create policy "Admins can delete group messages"
@@ -1792,14 +1778,18 @@ grant update (
   calendar_connected
 ) on public.profiles to authenticated;
 
--- Narrow/explicit table grants (Migrations 011, 012, 015, 024):
+-- Narrow/explicit table grants (Migrations 011, 012, 015, 024, 026):
 -- Tables with SELECT/INSERT/DELETE policies only (no UPDATE policy):
 revoke update on public.chat_reports, public.peer_group_messages, public.peer_group_message_reports, public.mentor_reviews, public.mentor_busy_slots from authenticated;
 grant select, insert, delete on public.chat_reports to authenticated;
-grant select, insert, delete on public.peer_group_messages to authenticated;
+grant select, delete on public.peer_group_messages to authenticated;
 grant select, insert, delete on public.peer_group_message_reports to authenticated;
 grant select, insert, delete on public.mentor_reviews to authenticated;
 grant select, insert, delete on public.mentor_busy_slots to authenticated;
+
+-- Direct chat INSERT revoked (Migration 026; MUST follow the blanket grant above).
+-- All inserts route via send-chat-message -> public.mod_insert_chat_message (service_role).
+revoke insert on public.chat_messages, public.peer_group_messages from public, anon, authenticated;
 
 -- edu_otp_codes is service_role-only; revoke MUST follow the blanket grant above.
 revoke all on table public.edu_otp_codes from public, anon, authenticated;
