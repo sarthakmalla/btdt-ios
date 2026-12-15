@@ -116,6 +116,8 @@ create index if not exists idx_bookings_mentor_scheduled_at
   on public.bookings (mentor_id, scheduled_at);
 create index if not exists idx_bookings_student_id
   on public.bookings (student_id);
+create index if not exists idx_bookings_student_created
+  on public.bookings (student_id, created_at desc);
 
 -- 3. CHAT THREADS & MESSAGES
 create table if not exists public.chat_threads (
@@ -845,6 +847,23 @@ begin
       end if;
     end if;
 
+    -- Enforce mentor service toggle centrally across all INSERT paths (Migration 027).
+    if new.status in ('pending', 'confirmed') then
+      if not exists (
+        select 1
+        from public.profiles mp
+        where mp.id = new.mentor_id
+          and (
+            (new.tier = 'Async Q&A' and mp.accept_async)
+            or (new.tier = '1-on-1 Video Call' and mp.accept_calls)
+            or (new.tier = 'Airport Concierge' and mp.accept_pickup)
+          )
+      ) then
+        raise exception 'Mentor is not accepting bookings for tier %', new.tier
+          using errcode = '22023';
+      end if;
+    end if;
+
     -- Atomic per-mentor overlap protection against active bookings and busy slots.
     if new.scheduled_at is not null and new.status in ('pending', 'confirmed') then
       perform pg_advisory_xact_lock(hashtextextended(new.mentor_id::text, 0));
@@ -975,6 +994,156 @@ begin
     p_scheduled_at,
     coalesce(p_slot_label, ''),
     coalesce(p_notes, '')
+  )
+  returning * into v_booking;
+
+  return v_booking;
+end;
+$$;
+
+-- Service-role-only moderated booking creation RPC (Migration 027; Phase E1)
+-- Re-enforces strict service_role JWT, approved student & approved mentor, mentor service
+-- toggles (accept_async / accept_calls / accept_pickup), self-booking, Free Beta price_eur = 0,
+-- future timed-tier scheduled_at, text length bounds, atomic per-student rate limit (10/hour),
+-- and mentor advisory lock; trg_enforce_booking_integrity enforces toggles & overlaps (23P01).
+create or replace function public.mod_create_booking(
+  p_student_id uuid,
+  p_mentor_id uuid,
+  p_tier text,
+  p_scheduled_at timestamptz default null,
+  p_slot_label text default '',
+  p_notes text default '',
+  p_price_eur integer default 0
+)
+returns public.bookings
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_max_per_hour  constant integer := 10;
+  v_slot_label    text;
+  v_notes         text;
+  v_recent_count  integer;
+  v_accept_async  boolean;
+  v_accept_calls  boolean;
+  v_accept_pickup boolean;
+  v_booking       public.bookings;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Permission denied: mod_create_booking is restricted to service_role'
+      using errcode = '42501';
+  end if;
+
+  if p_student_id is null or p_mentor_id is null then
+    raise exception 'student_id and mentor_id are required'
+      using errcode = '22023';
+  end if;
+
+  if p_student_id = p_mentor_id then
+    raise exception 'Cannot book a session with yourself'
+      using errcode = '22023';
+  end if;
+
+  if p_tier is null or p_tier not in ('Async Q&A', '1-on-1 Video Call', 'Airport Concierge') then
+    raise exception 'Unsupported booking tier'
+      using errcode = '22023';
+  end if;
+
+  if coalesce(p_price_eur, 0) <> 0 then
+    raise exception 'Free Beta: bookings must be created with price_eur = 0'
+      using errcode = '22023';
+  end if;
+
+  if p_tier in ('1-on-1 Video Call', 'Airport Concierge') then
+    if p_scheduled_at is null then
+      raise exception 'Timed bookings require a scheduled_at timestamp'
+        using errcode = '22023';
+    end if;
+    if p_scheduled_at <= now() then
+      raise exception 'Booking scheduled_at must be in the future'
+        using errcode = '22023';
+    end if;
+  elsif p_scheduled_at is not null and p_scheduled_at <= now() then
+    raise exception 'Booking scheduled_at must be in the future'
+      using errcode = '22023';
+  end if;
+
+  v_slot_label := coalesce(p_slot_label, '');
+  v_notes := coalesce(p_notes, '');
+
+  if char_length(v_slot_label) > 1000 then
+    raise exception 'slot_label exceeds maximum length (1000)'
+      using errcode = '22023';
+  end if;
+
+  if char_length(v_notes) > 1000 then
+    raise exception 'notes exceeds maximum length (1000)'
+      using errcode = '22023';
+  end if;
+
+  if not public.is_approved(p_student_id) then
+    raise exception 'Student is not approved'
+      using errcode = '42501';
+  end if;
+
+  select mp.accept_async, mp.accept_calls, mp.accept_pickup
+    into v_accept_async, v_accept_calls, v_accept_pickup
+  from public.profiles mp
+  where mp.id = p_mentor_id
+    and mp.role = 'mentor'
+    and mp.status = 'approved';
+
+  if not found then
+    raise exception 'Mentor is not an approved mentor'
+      using errcode = '42501';
+  end if;
+
+  if (p_tier = 'Async Q&A' and not v_accept_async)
+     or (p_tier = '1-on-1 Video Call' and not v_accept_calls)
+     or (p_tier = 'Airport Concierge' and not v_accept_pickup) then
+    raise exception 'Mentor is not accepting bookings for tier %', p_tier
+      using errcode = '22023';
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended('mod_create_booking:student:' || p_student_id::text, 0)
+  );
+
+  select count(*)
+    into v_recent_count
+  from public.bookings b
+  where b.student_id = p_student_id
+    and b.created_at >= now() - interval '1 hour';
+
+  if v_recent_count >= v_max_per_hour then
+    raise exception 'Rate limit exceeded: maximum % bookings per hour', v_max_per_hour
+      using errcode = 'P0429';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_mentor_id::text, 0));
+
+  insert into public.bookings (
+    student_id,
+    mentor_id,
+    tier,
+    price_eur,
+    status,
+    scheduled_at,
+    completed_at,
+    slot_label,
+    notes
+  )
+  values (
+    p_student_id,
+    p_mentor_id,
+    p_tier,
+    0,
+    'pending',
+    p_scheduled_at,
+    null,
+    v_slot_label,
+    v_notes
   )
   returning * into v_booking;
 
@@ -1814,6 +1983,8 @@ revoke all on function public.set_my_avatar_url() from public, anon;
 grant execute on function public.set_my_avatar_url() to authenticated, service_role;
 revoke execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) from public, anon;
 grant execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) to authenticated, service_role;
+revoke all on function public.mod_create_booking(uuid, uuid, text, timestamptz, text, text, integer) from public, anon, authenticated;
+grant execute on function public.mod_create_booking(uuid, uuid, text, timestamptz, text, text, integer) to service_role;
 revoke all on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text) to service_role;
 revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
