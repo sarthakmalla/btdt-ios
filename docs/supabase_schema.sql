@@ -2120,3 +2120,97 @@ create policy "Users update own avatar"
     and public.is_not_rejected()
     and name = lower((select auth.uid())::text) || '.jpg'
   );
+
+-- Owner and approved-admin DELETE policies across all 3 buckets (Migration 029 / F-15)
+drop policy if exists "Users delete own mentor ID, admins delete any" on storage.objects;
+create policy "Users delete own mentor ID, admins delete any"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'mentor-ids'
+    and (
+      public.is_admin()
+      or (
+        public.is_not_rejected()
+        and name = lower((select auth.uid())::text) || '.jpg'
+      )
+    )
+  );
+
+drop policy if exists "Users delete own avatar, admins delete any" on storage.objects;
+create policy "Users delete own avatar, admins delete any"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (
+      public.is_admin()
+      or (
+        public.is_not_rejected()
+        and name = lower((select auth.uid())::text) || '.jpg'
+      )
+    )
+  );
+
+drop policy if exists "Approved owners delete own chat attachments, admins delete any" on storage.objects;
+create policy "Approved owners delete own chat attachments, admins delete any"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'chat-attachments'
+    and (
+      public.is_admin()
+      or (
+        public.is_approved((select auth.uid()))
+        and array_length(storage.foldername(name), 1) = 1
+        and lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
+        and position('..' in name) = 0
+        and not exists (
+          select 1
+          from public.chat_messages m
+          where m.sender_id = (select auth.uid())
+            and (
+              m.image_url = 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/chat-attachments/' || name
+              or m.pdf_url = 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/chat-attachments/' || name
+            )
+        )
+      )
+    )
+  );
+
+-- Per-user storage usage view (Migration 029 / F-15: security_invoker = true, service_role only)
+create or replace view public.storage_usage_by_user
+with (security_invoker = true) as
+select
+  coalesce(
+    case
+      when o.bucket_id in ('mentor-ids', 'avatars')
+           and o.name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.jpg$'
+        then lower(left(o.name, 36))::uuid
+      when o.bucket_id = 'chat-attachments'
+           and split_part(o.name, '/', 1) ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        then lower(split_part(o.name, '/', 1))::uuid
+      else null
+    end,
+    o.owner
+  ) as user_id,
+  o.bucket_id,
+  count(*)::bigint as object_count,
+  coalesce(
+    sum(
+      case
+        when char_length(o.metadata ->> 'size') <= 18
+             and (o.metadata ->> 'size') ~ '^[0-9]+$'
+          then (o.metadata ->> 'size')::bigint
+        else 0::bigint
+      end
+    ),
+    0::bigint
+  )::bigint as total_bytes,
+  max(o.created_at) as last_upload_at
+from storage.objects o
+where o.bucket_id in ('mentor-ids', 'chat-attachments', 'avatars')
+group by 1, o.bucket_id;
+
+revoke all on public.storage_usage_by_user from public, anon, authenticated;
+grant select on public.storage_usage_by_user to service_role;
