@@ -30,7 +30,7 @@ struct AuthView: View {
             case .terms:
                 return String(localized: "auth.legal.terms_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Terms of Service before launch.]\n\nBy creating a BTDT account, you agree to provide accurate academic details and follow the Safe Student Protocol (no sharing of personal phone numbers, emails, external links, or off-platform payments).")
             case .privacy:
-                return String(localized: "auth.legal.privacy_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety.")
+                return String(localized: "auth.legal.privacy_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety.\n\nAutomated Safety Moderation: To protect user safety, Safe-Chat messages, chat image attachments (via short-lived 60-second signed URLs), and booking notes/slot labels are screened for harmful content using OpenAI's Moderation API (omni-moderation-latest) as a third-party safety sub-processor after initial server-side contact and profanity checks.")
             }
         }
     }
