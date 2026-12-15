@@ -2,197 +2,6 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
-enum SafeChatFilter {
-    static var liveWarning: String {
-        String(localized: "chat.safe.live_warning", defaultValue: "Sharing phone numbers, emails, or off-platform apps is blocked.")
-    }
-    static var sendBlockedWarning: String {
-        String(localized: "chat.safe.send_blocked", defaultValue: "Blocked: Do not share phone numbers, emails, or external apps.")
-    }
-    static var profanityLiveWarning: String {
-        String(localized: "chat.safe.profanity_live_warning", defaultValue: "Please keep chat respectful. Profanity is blocked.")
-    }
-    static var profanitySendBlockedWarning: String {
-        String(localized: "chat.safe.profanity_send_blocked", defaultValue: "Blocked: Please keep chat respectful and avoid profanity.")
-    }
-
-    static func liveWarning(for text: String) -> String? {
-        if containsPersonalContact(text) { return liveWarning }
-        if containsProfanity(text) { return profanityLiveWarning }
-        return nil
-    }
-
-    static func sendBlockedWarning(for text: String) -> String? {
-        if containsPersonalContact(text) { return sendBlockedWarning }
-        if containsProfanity(text) { return profanitySendBlockedWarning }
-        return nil
-    }
-
-    static func containsPersonalContact(_ text: String) -> Bool {
-        let lower = text.lowercased()
-        let blockedKeywords = ["whatsapp", "telegram", "instagram", "snapchat", "signal", "gmail", "yahoo", "outlook", "http://", "https://", "wa.me/", "t.me/"]
-        if blockedKeywords.contains(where: { lower.contains($0) }) { return true }
-
-        // Block spaced email providers and messaging apps (e.g. "g mail", "w h a t s a p p")
-        let spacedProviderPatterns = [
-            #"\bg\s*m\s*a\s*i\s*l\b"#,
-            #"\by\s*a\s*h\s*o\s*o\b"#,
-            #"\bo\s*u\s*t\s*l\s*o\s*o\s*k\b"#,
-            #"\bh\s*o\s*t\s*m\s*a\s*i\s*l\b"#,
-            #"\bi\s*c\s*l\s*o\s*u\s*d\b"#,
-            #"\bp\s*r\s*o\s*t\s*o\s*n\s*m\s*a\s*i\s*l\b"#,
-            #"\bw\s*h\s*a\s*t\s*s\s*a\s*p\s*p\b"#,
-            #"\bt\s*e\s*l\s*e\s*g\s*r\s*a\s*m\b"#,
-            #"\bi\s*n\s*s\s*t\s*a\s*g\s*r\s*a\s*m\b"#,
-            #"\bs\s*n\s*a\s*p\s*c\s*h\s*a\s*t\b"#
-        ]
-        if spacedProviderPatterns.contains(where: { lower.range(of: $0, options: .regularExpression) != nil }) {
-            return true
-        }
-
-        // Block email addresses (e.g. user@domain.com) while allowing standalone '@' like "meet @ mensa"
-        let emailPattern = #"[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#
-        if text.range(of: emailPattern, options: .regularExpression) != nil { return true }
-
-        // Block obfuscated emails (e.g. "sarthakmalla17 at g mail com", "user [at] domain dot com")
-        let obfuscatedEmailWithDot = #"\b[a-z0-9._%+-]+(?:\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\bdot\b|\.)\s*[a-z0-9._%+-]+)*\s*(?:@|\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|\bat\b)\s*[a-z0-9-]+(?:\s+[a-z0-9-]+){0,3}\s*(?:\.|\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\}|\bdot\b|\bpunkt\b)\s*(?:c\s*o\s*m|n\s*e\s*t|o\s*r\s*g|e\s*d\s*u|g\s*o\s*v|d\s*e|i\s*o|c\s*o|u\s*k|c\s*h|a\s*t|f\s*r|i\s*n|p\s*l|r\s*u|u\s*a|e\s*u|m\s*e|a\s*p\s*p|g\s*g|info|biz)\b"#
-        if lower.range(of: obfuscatedEmailWithDot, options: .regularExpression) != nil { return true }
-
-        let obfuscatedEmailNoDot = #"\b[a-z0-9._%+-]{2,}\s*(?:@|\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|\bat\b)\s*[a-z0-9-]+(?:\s+[a-z0-9-]+){0,3}\s+(?:com|net|org|edu|gov|co\s*\.?\s*uk|c\s+o\s+m|n\s+e\s+t|o\s+r\s+g|e\s+d\s+u)\b"#
-        if lower.range(of: obfuscatedEmailNoDot, options: .regularExpression) != nil { return true }
-
-        let obfuscatedDomain = #"\b[a-z0-9-]{2,}\s+(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\bdot\b)\s+(?:com|net|org|edu|io|gg|ly|me|de)\b"#
-        if lower.range(of: obfuscatedDomain, options: .regularExpression) != nil { return true }
-
-        // Block @handles (e.g. @alex_muc, (@john.doe)) while ignoring clock times like @5pm or @10:30
-        let handlePattern = #"(?:^|[\s(\[{,:;])@([A-Za-z0-9_][A-Za-z0-9_.]{1,30})"#
-        if let handleRegex = try? NSRegularExpression(pattern: handlePattern) {
-            let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
-            for match in handleRegex.matches(in: text, range: nsRange) {
-                if let r = Range(match.range(at: 1), in: text) {
-                    let body = String(text[r]).lowercased()
-                    let isClockTime = body.range(of: #"^\d{1,2}(?:[:.]\d{2})?(?:am|pm|h|uhr)?$"#, options: .regularExpression) != nil
-                    if !isClockTime { return true }
-                }
-            }
-        }
-
-        // Detect links, mailto:, and bare URLs via NSDataDetector + bare domain/shortlink regex
-        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
-           detector.firstMatch(in: text, options: [], range: fullRange) != nil {
-            return true
-        }
-        let bareLinkPattern = #"\b(?:www\.[a-z0-9-]+\.[a-z]{2,24}|(?:instagram\.com|instagr\.am|discord\.gg|discord\.com|bit\.ly|tinyurl\.com|t\.co|linktr\.ee|wa\.me|t\.me|telegram\.me|linkedin\.com|facebook\.com|fb\.com|x\.com|twitter\.com|tiktok\.com|zoom\.us|calendly\.com|meet\.google\.com)(?:/[^\s]*)?|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|io|gg|ly|app|edu|gov|co\.uk)(?:/[^\s]*)?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z]{2,12}/[^\s]+)"#
-        if lower.range(of: bareLinkPattern, options: .regularExpression) != nil { return true }
-
-        // Normalize spoken number words (zero-nine, oh) and "plus" so obfuscated numbers (e.g. "7780 eight 55959") are caught
-        let phoneNormalized = normalizeSpokenNumbers(lower)
-        // Preserve common calendar dates (e.g. 14.10.2026, 2026-10-14, 14 10 2026) so students can discuss arrival dates
-        let datePattern = #"\b(?:(?:0?[1-9]|[12]\d|3[01])[\s.\-\/](?:0?[1-9]|1[0-2])[\s.\-\/](?:19|20)\d{2}|(?:19|20)\d{2}[\s.\-\/](?:0?[1-9]|1[0-2])[\s.\-\/](?:0?[1-9]|[12]\d|3[01]))\b"#
-        let withoutDates = phoneNormalized.replacingOccurrences(of: datePattern, with: " | ", options: .regularExpression)
-
-        // Match contiguous phone-like sequences (7+ digits, including spaced single digits and mixed digits/words)
-        let phoneRegex = #"(?:\+|00)?\d(?:[\s\-().]*\d){6,}"#
-        if withoutDates.range(of: phoneRegex, options: .regularExpression) != nil {
-            return true
-        }
-        return false
-    }
-
-    private static let profanityPattern = #"\b(?:fuck(?:er|ers|ing|ed|s)?|shit(?:ty|ting|ted|s|head|heads)?|bitch(?:es|ing|y|ed)?|bastard(?:s)?|asshole(?:s)?|dick(?:head|heads|s)?|cunt(?:s)?|slut(?:s|ty)?|whore(?:s)?|motherfuck(?:er|ers|ing)?|bullshit(?:ting)?|dumbass(?:es)?|jackass(?:es)?|dipshit(?:s)?|piss(?:ed|ing)?|cock(?:s|sucker)?|pussy|retard(?:ed|s)?|faggot(?:s)?|nigger(?:s)?|nigga(?:s)?|wanker(?:s)?|twat(?:s)?|prick(?:s)?|scheiss(?:e)?|arschloch(?:er)?|hurensohn|fotze(?:n)?|wichser(?:n)?|schlampe(?:n)?)\b"#
-
-    static func containsProfanity(_ text: String) -> Bool {
-        let folded = text
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-            .lowercased()
-            .replacingOccurrences(of: "ß", with: "ss")
-
-        let leetNormalized = normalizeLeetspeakTokens(folded)
-        let collapsed = leetNormalized.replacingOccurrences(of: #"([a-z])\1{2,}"#, with: "$1", options: .regularExpression)
-        if leetNormalized.range(of: profanityPattern, options: .regularExpression) != nil ||
-           collapsed.range(of: profanityPattern, options: .regularExpression) != nil {
-            return true
-        }
-
-        // Catch spaced/delimited single-character profanity (e.g. "f u c k", "s.h.1.t", "b-i-t-c-h")
-        let spacedRunPattern = #"(?<![a-z0-9])([a-z0-9@$!])(?:[\s.\-_*]+([a-z0-9@$!])){2,}(?![a-z0-9])"#
-        if let regex = try? NSRegularExpression(pattern: spacedRunPattern) {
-            let nsRange = NSRange(folded.startIndex..<folded.endIndex, in: folded)
-            for match in regex.matches(in: folded, range: nsRange) {
-                if let range = Range(match.range, in: folded) {
-                    let compact = String(folded[range]).filter { $0.isLetter || $0.isNumber || "@$!".contains($0) }
-                    let compactLeet = applyLeetspeak(compact)
-                    let compactCollapsed = compactLeet.replacingOccurrences(of: #"([a-z])\1{2,}"#, with: "$1", options: .regularExpression)
-                    if compactLeet.range(of: profanityPattern, options: .regularExpression) != nil ||
-                       compactCollapsed.range(of: profanityPattern, options: .regularExpression) != nil {
-                        return true
-                    }
-                }
-            }
-        }
-
-        return false
-    }
-
-    private static func normalizeSpokenNumbers(_ text: String) -> String {
-        var result = text
-        let wordToDigit: [(String, String)] = [
-            ("zero", "0"), ("one", "1"), ("two", "2"), ("three", "3"), ("four", "4"),
-            ("five", "5"), ("six", "6"), ("seven", "7"), ("eight", "8"), ("nine", "9")
-        ]
-        for (word, digit) in wordToDigit {
-            result = result.replacingOccurrences(
-                of: "(?:(?<=^)|(?<=[^a-z]))\(word)(?:(?=$)|(?=[^a-z]))",
-                with: " \(digit) ",
-                options: .regularExpression
-            )
-        }
-        result = result.replacingOccurrences(
-            of: #"(?:(?<=^)|(?<=[\s\-().+0-9]))oh(?:(?=$)|(?=[\s\-().+0-9]))"#,
-            with: " 0 ",
-            options: .regularExpression
-        )
-        result = result.replacingOccurrences(
-            of: #"(?:(?<=^)|(?<=[\s(]))plus(?=\s*[0-9])"#,
-            with: "+",
-            options: .regularExpression
-        )
-        return result
-    }
-
-    private static func normalizeLeetspeakTokens(_ text: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: #"[a-z0-9@$!]+"#) else { return text }
-        let nsText = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
-        var result = text
-        for match in matches.reversed() {
-            guard let range = Range(match.range, in: result) else { continue }
-            let token = String(result[range])
-            guard token.contains(where: { $0.isASCII && $0.isLetter }) else { continue }
-            result.replaceSubrange(range, with: applyLeetspeak(token))
-        }
-        return result
-    }
-
-    private static func applyLeetspeak(_ token: String) -> String {
-        var out = ""
-        out.reserveCapacity(token.count)
-        for ch in token {
-            switch ch {
-            case "@", "4": out.append("a")
-            case "3": out.append("e")
-            case "1", "!": out.append("i")
-            case "0": out.append("o")
-            case "$", "5": out.append("s")
-            case "7": out.append("t")
-            default: out.append(ch)
-            }
-        }
-        return out
-    }
-}
-
 struct ChatView: View {
     @EnvironmentObject var store: BTDTStore
 
@@ -484,10 +293,6 @@ struct ChatThreadView: View {
         blockedWarning = reason
     }
 
-    private func containsPersonalContact(_ text: String) -> Bool {
-        SafeChatFilter.containsPersonalContact(text)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
@@ -649,15 +454,10 @@ struct ChatThreadView: View {
                     .onTapGesture { inputFocused = true }
                     .onChange(of: draft) { _, newValue in
                         if !newValue.isEmpty { lastChatActivity = Date() }
-                        blockedWarning = SafeChatFilter.liveWarning(for: newValue)
                     }
                 Button {
                     let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
-                    if let warning = SafeChatFilter.sendBlockedWarning(for: trimmed) {
-                        blockedWarning = warning
-                        return
-                    }
                     blockedWarning = nil
                     lastChatActivity = Date()
                     let localMsg = ChatMessage(text: trimmed, isFromMe: true, timestamp: String(localized: "time.now", defaultValue: "Now"))
@@ -676,6 +476,9 @@ struct ChatThreadView: View {
                             try await SupabaseService.shared.sendChatMessage(threadId: tid, text: trimmed)
                             inFlightIds.remove(localMsg.id)
                             await refreshMessages()
+                        } catch let modError as ChatModerationError {
+                            if draft.isEmpty { draft = trimmed }
+                            failLocalMessage(localMsg.id, reason: modError.localizedDescription)
                         } catch {
                             failLocalMessage(localMsg.id, reason: String(localized: "chat.error.send_message", defaultValue: "Failed to send message: \(error.localizedDescription)"))
                         }
@@ -767,6 +570,12 @@ struct ChatThreadView: View {
                         inFlightIds.remove(localMsg.id)
                         await refreshMessages()
                     }
+                } catch let modError as ChatModerationError {
+                    if let localId {
+                        failLocalMessage(localId, reason: modError.localizedDescription)
+                    } else {
+                        blockedWarning = modError.localizedDescription
+                    }
                 } catch {
                     if let localId {
                         failLocalMessage(localId, reason: String(localized: "chat.photo.error.failed", defaultValue: "Photo failed: \(error.localizedDescription)"))
@@ -811,6 +620,8 @@ struct ChatThreadView: View {
                         try await SupabaseService.shared.sendChatMessage(threadId: tid, text: "", pdfName: name, pdfUrl: pdfUrl)
                         inFlightIds.remove(localMsg.id)
                         await refreshMessages()
+                    } catch let modError as ChatModerationError {
+                        failLocalMessage(localMsg.id, reason: modError.localizedDescription)
                     } catch {
                         failLocalMessage(localMsg.id, reason: String(localized: "chat.pdf.error.failed", defaultValue: "PDF failed: \(error.localizedDescription)"))
                     }

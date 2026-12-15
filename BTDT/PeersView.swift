@@ -1033,10 +1033,6 @@ private struct PeerGroupChatSheet: View {
     private func sendMessage() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSending else { return }
-        if let warning = SafeChatFilter.sendBlockedWarning(for: trimmed) {
-            blockedWarning = warning
-            return
-        }
         blockedWarning = nil
         errorMessage = nil
         lastGroupActivity = Date()
@@ -1052,8 +1048,11 @@ private struct PeerGroupChatSheet: View {
                 } else {
                     await loadAll()
                 }
+            } catch let modError as ChatModerationError {
+                if draft.isEmpty { draft = trimmed }
+                blockedWarning = modError.localizedDescription
             } catch {
-                draft = trimmed
+                if draft.isEmpty { draft = trimmed }
                 errorMessage = String(localized: "peers.group_chat.error.send", defaultValue: "Could not send message: \(error.localizedDescription)")
             }
         }
@@ -1236,9 +1235,6 @@ private struct PeerGroupChatSheet: View {
                         .padding(.vertical, 9)
                         .background(Color.black.opacity(0.05))
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .onChange(of: draft) { _, newValue in
-                            blockedWarning = SafeChatFilter.liveWarning(for: newValue)
-                        }
 
                     Button(action: sendMessage) {
                         Image(systemName: "arrow.up.circle.fill")

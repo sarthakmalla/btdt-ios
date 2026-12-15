@@ -153,6 +153,27 @@ struct RemotePeerGroupMessage: Codable, Identifiable {
     }
 }
 
+enum ChatModerationError: LocalizedError {
+    case blocked(code: String?, serverMessage: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .blocked(let code, let serverMessage):
+            switch code {
+            case "pii_contact":
+                return String(localized: "chat.safe.send_blocked", defaultValue: "Blocked: Do not share phone numbers, emails, or external apps.")
+            case "profanity":
+                return String(localized: "chat.safe.profanity_send_blocked", defaultValue: "Blocked: Please keep chat respectful and avoid profanity.")
+            default:
+                let trimmed = serverMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty
+                    ? String(localized: "chat.safe.send_blocked_generic", defaultValue: "Message blocked by safety filter.")
+                    : trimmed
+            }
+        }
+    }
+}
+
 struct RemoteReviewerSummary: Codable {
     let id: String
     let full_name: String
@@ -1520,6 +1541,19 @@ final class SupabaseService: ObservableObject {
         return try await perform(req)
     }
 
+    private struct SendChatMessageEnvelope<Message: Decodable>: Decodable {
+        let message: Message
+    }
+
+    private func performChatMessageSend(_ req: URLRequest) async throws -> Data {
+        do {
+            return try await perform(req)
+        } catch let error as NSError where error.domain == "SupabaseAPI" && error.code == 422 {
+            let modCode = error.userInfo["pgCode"] as? String
+            throw ChatModerationError.blocked(code: modCode, serverMessage: error.localizedDescription)
+        }
+    }
+
     func sendChatMessage(threadId: String, text: String, imageUrl: String? = nil, pdfName: String? = nil, pdfUrl: String? = nil) async throws {
         let validateChatAttachment: (String) throws -> String = { rawUrl in
             guard let objectPath = Self.validatedPrivateStorageObjectPath(from: rawUrl),
@@ -1534,18 +1568,18 @@ final class SupabaseService: ObservableObject {
         }
         let validatedImageUrl = try imageUrl.map(validateChatAttachment)
         let validatedPdfUrl = try pdfUrl.map(validateChatAttachment)
-        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        guard SupabaseConfig.isConfigured, currentUserId != nil else { return }
         var payload: [String: Any] = [
-            "thread_id": threadId,
-            "sender_id": uid,
+            "kind": "dm",
+            "target_id": threadId,
             "text": text
         ]
         if let validatedImageUrl { payload["image_url"] = validatedImageUrl }
         if let pdfName { payload["pdf_name"] = pdfName }
         if let validatedPdfUrl { payload["pdf_url"] = validatedPdfUrl }
         let body = try JSONSerialization.data(withJSONObject: payload)
-        guard let req = makeRequest(path: "/rest/v1/chat_messages", method: "POST", body: body) else { return }
-        try await perform(req)
+        guard let req = makeRequest(path: "/functions/v1/send-chat-message", method: "POST", body: body) else { return }
+        _ = try await performChatMessageSend(req)
     }
 
     func createBooking(
@@ -1649,20 +1683,19 @@ final class SupabaseService: ObservableObject {
     }
 
     func sendPeerGroupMessage(groupId: String, content: String) async throws -> RemotePeerGroupMessage? {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        guard SupabaseConfig.isConfigured, currentUserId != nil else { return nil }
         let body = try JSONSerialization.data(withJSONObject: [
-            "group_id": groupId,
-            "sender_id": uid,
-            "content": content
+            "kind": "group",
+            "target_id": groupId,
+            "text": content
         ])
-        guard var req = makeRequest(
-            path: "/rest/v1/peer_group_messages?select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)",
+        guard let req = makeRequest(
+            path: "/functions/v1/send-chat-message",
             method: "POST",
             body: body
         ) else { return nil }
-        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        let data = try await perform(req)
-        return try JSONDecoder().decode([RemotePeerGroupMessage].self, from: data).first
+        let data = try await performChatMessageSend(req)
+        return try JSONDecoder().decode(SendChatMessageEnvelope<RemotePeerGroupMessage>.self, from: data).message
     }
 
     func fetchPeerGroupMembers(groupId: String) async throws -> [RemotePeerGroupMember] {
