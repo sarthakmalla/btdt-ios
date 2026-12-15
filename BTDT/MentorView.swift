@@ -14,9 +14,7 @@ struct MentorHeaderBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    store.mentorTab = 0
-                }
+                store.mentorTab = 0
             } label: {
                 HStack(spacing: 8) {
                     BTDTLogoMark(size: 20)
@@ -476,6 +474,7 @@ struct MentorVerificationCard: View {
 
 struct MentorView: View {
     @EnvironmentObject var store: BTDTStore
+    @State private var loadedTabs: Set<Int> = [0]
 
     private var tabs: [TopTabItem] {
         [
@@ -491,12 +490,30 @@ struct MentorView: View {
             ZStack {
                 AltiqBackground()
 
-                Group {
-                    switch store.mentorTab {
-                    case 0: MentorMenteesTab()
-                    case 1: MentorRequestsTab()
-                    case 2: MentorEarningsTab()
-                    default: MentorProfileTab()
+                ZStack {
+                    if loadedTabs.contains(0) || store.mentorTab == 0 {
+                        MentorMenteesTab()
+                            .opacity(store.mentorTab == 0 ? 1 : 0)
+                            .allowsHitTesting(store.mentorTab == 0)
+                            .accessibilityHidden(store.mentorTab != 0)
+                    }
+                    if loadedTabs.contains(1) || store.mentorTab == 1 {
+                        MentorRequestsTab()
+                            .opacity(store.mentorTab == 1 ? 1 : 0)
+                            .allowsHitTesting(store.mentorTab == 1)
+                            .accessibilityHidden(store.mentorTab != 1)
+                    }
+                    if loadedTabs.contains(2) || store.mentorTab == 2 {
+                        MentorEarningsTab()
+                            .opacity(store.mentorTab == 2 ? 1 : 0)
+                            .allowsHitTesting(store.mentorTab == 2)
+                            .accessibilityHidden(store.mentorTab != 2)
+                    }
+                    if loadedTabs.contains(3) || store.mentorTab == 3 {
+                        MentorProfileTab()
+                            .opacity(store.mentorTab == 3 ? 1 : 0)
+                            .allowsHitTesting(store.mentorTab == 3)
+                            .accessibilityHidden(store.mentorTab != 3)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -510,6 +527,7 @@ struct MentorView: View {
                                     get: { store.mentorTab },
                                     set: { newVal in
                                         store.isInChatThread = false
+                                        loadedTabs.insert(newVal)
                                         store.mentorTab = newVal
                                     }
                                 )
@@ -521,6 +539,12 @@ struct MentorView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear {
+                loadedTabs.insert(store.mentorTab)
+            }
+            .onChange(of: store.mentorTab) { _, newTab in
+                loadedTabs.insert(newTab)
+            }
         }
         .tint(.crimzon)
         .preferredColorScheme(.light)
@@ -1336,17 +1360,35 @@ private struct MentorProfileTab: View {
         }
     }
 
-    private func formatReviewDate(_ iso: String?) -> String {
-        guard let iso, !iso.isEmpty else { return "" }
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = withFrac.date(from: iso) ?? plain.date(from: iso) else { return "" }
+    private static let reviewISOFracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let reviewISOPlainFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let reviewDisplayFormatter: DateFormatter = {
         let out = DateFormatter()
         out.dateStyle = .medium
         out.timeStyle = .none
-        return out.string(from: date)
+        return out
+    }()
+
+    private static let campusTimeFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        return fmt
+    }()
+
+    private func formatReviewDate(_ iso: String?) -> String {
+        guard let iso, !iso.isEmpty else { return "" }
+        guard let date = Self.reviewISOFracFormatter.date(from: iso) ?? Self.reviewISOPlainFormatter.date(from: iso) else { return "" }
+        return Self.reviewDisplayFormatter.string(from: date)
     }
     @State private var profileSaveError: String? = nil
     @State private var availabilityError: String? = nil
@@ -1361,10 +1403,8 @@ private struct MentorProfileTab: View {
     private let weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     private func formatCampusTime(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        fmt.timeZone = TimeZone.current
-        return fmt.string(from: date)
+        Self.campusTimeFormatter.timeZone = TimeZone.current
+        return Self.campusTimeFormatter.string(from: date)
     }
 
     private var summaryHours: String {
@@ -1374,7 +1414,7 @@ private struct MentorProfileTab: View {
         return "\(dayLabel) · \(formatCampusTime(store.mentorStartTime))–\(formatCampusTime(store.mentorEndTime)) \(abbr)"
     }
 
-    private let homeCountries: [String] = {
+    private static let homeCountries: [String] = {
         let locale = Locale(identifier: "en_US")
         return Locale.Region.isoRegions
             .filter { $0.subRegions.isEmpty && $0.identifier.count == 2 }
@@ -1577,7 +1617,7 @@ private struct MentorProfileTab: View {
                 Section {
                     if isEditingOrigin {
                         Picker(String(localized: "mentor_verify.field.home_country", defaultValue: "Home Country"), selection: $store.mentorHomeCountry) {
-                            ForEach(homeCountries, id: \.self) { Text($0).tag($0) }
+                            ForEach(Self.homeCountries, id: \.self) { Text($0).tag($0) }
                         }
                         Picker(String(localized: "mentor.profile.field.study_country", defaultValue: "Study Country"), selection: $store.mentorHostCountry) {
                             ForEach(UniversityCatalog.countries, id: \.self) { Text($0).tag($0) }

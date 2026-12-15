@@ -81,7 +81,7 @@ struct RemoteBooking: Codable, Identifiable {
     let created_at: String?
 }
 
-struct RemotePeerGroup: Codable, Identifiable {
+struct RemotePeerGroup: Codable, Identifiable, Equatable {
     let id: String
     let name: String
     let university: String
@@ -99,7 +99,7 @@ struct RemoteKitTask: Codable, Identifiable {
     var is_done: Bool
 }
 
-struct RemoteGroupMembership: Codable, Identifiable {
+struct RemoteGroupMembership: Codable, Identifiable, Equatable {
     let id: String
     let group_id: String
     let user_id: String

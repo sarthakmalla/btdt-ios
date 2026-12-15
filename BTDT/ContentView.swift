@@ -16,9 +16,7 @@ struct TopTabStripView: View {
             ForEach(items, id: \.id) { tab in
                 let active = selection == tab.id
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        selection = tab.id
-                    }
+                    selection = tab.id
                 } label: {
                     VStack(spacing: 4) {
                         ZStack(alignment: .topTrailing) {
@@ -50,6 +48,7 @@ struct TopTabStripView: View {
                 .buttonStyle(.plain)
             }
         }
+        .animation(.easeInOut(duration: 0.18), value: selection)
         .padding(.bottom, 4)
     }
 }
@@ -113,7 +112,7 @@ struct ContentView: View {
                     ZStack {
                         AltiqBackground()
 
-                        Group {
+                        ZStack {
                             switch store.selectedTab {
                             case 0: HomeView()
                             case 1: PeersView()
@@ -129,9 +128,7 @@ struct ContentView: View {
                                     // Row 1: Brand Logo + User Profile Pill
                                     HStack(spacing: 10) {
                                         Button {
-                                            withAnimation(.easeInOut(duration: 0.18)) {
-                                                store.selectedTab = 0
-                                            }
+                                            store.selectedTab = 0
                                         } label: {
                                             HStack(spacing: 8) {
                                                 BTDTLogoMark(size: 20)

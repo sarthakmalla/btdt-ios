@@ -94,18 +94,39 @@ struct ActiveThreadPush: ViewModifier {
     }
 }
 
+private enum ChatImageDecodeCache {
+    static let cache: NSCache<NSUUID, UIImage> = {
+        let c = NSCache<NSUUID, UIImage>()
+        c.countLimit = 40
+        return c
+    }()
+
+    static func image(for id: UUID, data: Data) -> UIImage? {
+        let key = id as NSUUID
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let decoded = UIImage(data: data) else { return nil }
+        cache.setObject(decoded, forKey: key)
+        return decoded
+    }
+}
+
 private struct RemoteChatImage: View {
     let urlString: String
     let onTap: (Data) -> Void
     @State private var imageData: Data?
+    @State private var uiImage: UIImage?
     @State private var loadFailed = false
 
     private func loadImage() async {
         loadFailed = false
         do {
             let data = try await SupabaseService.shared.fetchAuthenticatedData(from: urlString)
-            if UIImage(data: data) != nil {
+            let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+                UIImage(data: data)
+            }.value
+            if let decoded {
                 self.imageData = data
+                self.uiImage = decoded
             } else {
                 self.loadFailed = true
             }
@@ -116,7 +137,7 @@ private struct RemoteChatImage: View {
 
     var body: some View {
         Group {
-            if let data = imageData, let uiImg = UIImage(data: data) {
+            if let data = imageData, let uiImg = uiImage {
                 Image(uiImage: uiImg)
                     .resizable()
                     .scaledToFill()
@@ -158,7 +179,9 @@ private struct PreviewImageItem: Identifiable {
     let data: Data
 }
 
-private struct ChatThreadBackdrop: View {
+private struct ChatThreadBackdrop: View, Equatable {
+    static func == (lhs: ChatThreadBackdrop, rhs: ChatThreadBackdrop) -> Bool { true }
+
     var body: some View {
         ZStack {
             AltiqBackground()
@@ -199,6 +222,92 @@ private struct ChatThreadBackdrop: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
+        .drawingGroup()
+        .ignoresSafeArea()
+    }
+}
+
+private final class ChatPollState {
+    var isPolling = false
+    var lastActivity = Date()
+    var isInputFocused = false
+}
+
+private struct ChatComposerBar: View {
+    let peerName: String
+    @Binding var restoredDraft: String?
+    let onTypingActivity: () -> Void
+    let onFocusChange: (Bool) -> Void
+    let onPickPhoto: () -> Void
+    let onPickPdf: () -> Void
+    let onSend: (String) -> Void
+
+    @State private var draft = ""
+    @FocusState private var inputFocused: Bool
+
+    var body: some View {
+        let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        HStack(spacing: 8) {
+            Menu {
+                Button {
+                    onPickPhoto()
+                } label: {
+                    Label(String(localized: "chat.attach.photo", defaultValue: "Photo from Gallery"), systemImage: "photo.on.rectangle")
+                }
+                Button {
+                    onPickPdf()
+                } label: {
+                    Label(String(localized: "chat.attach.pdf", defaultValue: "Attach PDF"), systemImage: "doc.fill")
+                }
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color.crimzon)
+            }
+
+            TextField(String(localized: "peers.group_chat.input_placeholder", defaultValue: "Message \(peerName)..."), text: $draft)
+                .focused($inputFocused)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Color.black.opacity(0.05))
+                .clipShape(Capsule())
+                .contentShape(Capsule())
+                .onTapGesture { inputFocused = true }
+                .onChange(of: draft) { _, newValue in
+                    if !newValue.isEmpty { onTypingActivity() }
+                }
+                .onChange(of: inputFocused) { _, focused in
+                    onFocusChange(focused)
+                }
+                .onChange(of: restoredDraft) { _, incoming in
+                    guard let incoming else { return }
+                    if draft.isEmpty { draft = incoming }
+                    restoredDraft = nil
+                }
+
+            Button {
+                let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                draft = ""
+                onSend(trimmed)
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color.crimzon)
+                    .opacity(canSend ? 1.0 : 0.38)
+                    .scaleEffect(canSend ? 1.0 : 0.88)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: canSend)
+            }
+            .disabled(!canSend)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.cardSurface)
+        .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
+        .clipShape(Capsule())
+        .shadow(color: Color.black.opacity(0.06), radius: 8, y: 3)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
     }
 }
 
@@ -206,17 +315,16 @@ struct ChatThreadView: View {
     @EnvironmentObject var store: BTDTStore
     @Environment(\.dismiss) private var dismiss
     @Binding var thread: ChatThread
-    @State private var draft = ""
+    @State private var restoredDraft: String? = nil
+    @State private var scrollToBottomTrigger = 0
     @State private var showSafetyPopup = false
     @State private var showPhotoPicker = false
     @State private var showPdfImporter = false
     @State private var selectedPhoto: PhotosPickerItem? = nil
     @State private var previewImage: PreviewImageItem? = nil
     @State private var blockedWarning: String? = nil
-    @State private var isPolling = false
     @State private var inFlightIds: Set<UUID> = []
-    @State private var lastChatActivity = Date()
-    @FocusState private var inputFocused: Bool
+    @State private var pollState = ChatPollState()
 
     private func ensureRemoteThreadId() async throws -> String? {
         if let rid = thread.remoteId { return rid }
@@ -242,9 +350,9 @@ struct ChatThreadView: View {
     }
 
     private func refreshMessages() async {
-        guard SupabaseConfig.isConfigured, !isPolling, let rid = thread.remoteId else { return }
-        isPolling = true
-        defer { isPolling = false }
+        guard SupabaseConfig.isConfigured, !pollState.isPolling, let rid = thread.remoteId else { return }
+        pollState.isPolling = true
+        defer { pollState.isPolling = false }
         guard let remote = try? await SupabaseService.shared.fetchMessages(threadId: rid) else { return }
         let uid = SupabaseService.shared.currentUserId
         let existingRemoteIds = Set(thread.messages.compactMap(\.remoteId))
@@ -278,7 +386,7 @@ struct ChatThreadView: View {
         }
         let pendingLocal = thread.messages.filter { $0.remoteId == nil && inFlightIds.contains($0.id) }
         merged.append(contentsOf: pendingLocal)
-        lastChatActivity = Date()
+        pollState.lastActivity = Date()
         withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
             thread.messages = merged
         }
@@ -288,7 +396,9 @@ struct ChatThreadView: View {
 
     private func failLocalMessage(_ id: UUID, reason: String) {
         inFlightIds.remove(id)
-        thread.messages.removeAll { $0.id == id }
+        withAnimation(.easeOut(duration: 0.2)) {
+            thread.messages.removeAll { $0.id == id }
+        }
         store.syncThread(thread)
         blockedWarning = reason
     }
@@ -302,7 +412,7 @@ struct ChatThreadView: View {
                         HStack {
                             if msg.isFromMe { Spacer() }
                             VStack(alignment: msg.isFromMe ? .trailing : .leading, spacing: 6) {
-                                if let data = msg.imageData, let uiImg = UIImage(data: data) {
+                                if let data = msg.imageData, let uiImg = ChatImageDecodeCache.image(for: msg.id, data: data) {
                                     Image(uiImage: uiImg)
                                         .resizable()
                                         .scaledToFill()
@@ -372,6 +482,7 @@ struct ChatThreadView: View {
                             }
                             if !msg.isFromMe { Spacer() }
                         }
+                        .opacity(inFlightIds.contains(msg.id) ? 0.65 : 1.0)
                         .transition(
                             .asymmetric(
                                 insertion: .move(edge: msg.isFromMe ? .trailing : .leading)
@@ -383,7 +494,6 @@ struct ChatThreadView: View {
                     }
                     Color.clear.frame(height: 1).id("chat_bottom_anchor")
                 }
-                .animation(.spring(response: 0.36, dampingFraction: 0.82), value: thread.messages.map(\.id))
                 .padding()
             }
             .scrollDismissesKeyboard(.interactively)
@@ -392,8 +502,7 @@ struct ChatThreadView: View {
                     proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
                 }
             }
-            .onChange(of: inputFocused) { _, focused in
-                guard focused else { return }
+            .onChange(of: scrollToBottomTrigger) { _, _ in
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 120_000_000)
                     withAnimation(.easeOut(duration: 0.25)) {
@@ -425,48 +534,25 @@ struct ChatThreadView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            HStack(spacing: 8) {
-                Menu {
-                    Button {
-                        showPhotoPicker = true
-                    } label: {
-                        Label(String(localized: "chat.attach.photo", defaultValue: "Photo from Gallery"), systemImage: "photo.on.rectangle")
-                    }
-                    Button {
-                        showPdfImporter = true
-                    } label: {
-                        Label(String(localized: "chat.attach.pdf", defaultValue: "Attach PDF"), systemImage: "doc.fill")
-                    }
-                } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.crimzon)
-                }
-
-                TextField(String(localized: "peers.group_chat.input_placeholder", defaultValue: "Message \(thread.peer.name)..."), text: $draft)
-                    .focused($inputFocused)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Color.black.opacity(0.05))
-                    .clipShape(Capsule())
-                    .contentShape(Capsule())
-                    .onTapGesture { inputFocused = true }
-                    .onChange(of: draft) { _, newValue in
-                        if !newValue.isEmpty { lastChatActivity = Date() }
-                    }
-                Button {
-                    let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
+            ChatComposerBar(
+                peerName: thread.peer.name,
+                restoredDraft: $restoredDraft,
+                onTypingActivity: { pollState.lastActivity = Date() },
+                onFocusChange: { focused in
+                    pollState.isInputFocused = focused
+                    if focused { scrollToBottomTrigger &+= 1 }
+                },
+                onPickPhoto: { showPhotoPicker = true },
+                onPickPdf: { showPdfImporter = true },
+                onSend: { trimmed in
                     blockedWarning = nil
-                    lastChatActivity = Date()
+                    pollState.lastActivity = Date()
                     let localMsg = ChatMessage(text: trimmed, isFromMe: true, timestamp: String(localized: "time.now", defaultValue: "Now"))
                     inFlightIds.insert(localMsg.id)
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
                         thread.messages.append(localMsg)
                     }
                     store.syncThread(thread)
-                    draft = ""
                     Task {
                         do {
                             guard let tid = try await ensureRemoteThreadId() else {
@@ -477,33 +563,17 @@ struct ChatThreadView: View {
                             inFlightIds.remove(localMsg.id)
                             await refreshMessages()
                         } catch let modError as ChatModerationError {
-                            if draft.isEmpty { draft = trimmed }
+                            restoredDraft = trimmed
                             failLocalMessage(localMsg.id, reason: modError.localizedDescription)
                         } catch {
                             failLocalMessage(localMsg.id, reason: String(localized: "chat.error.send_message", defaultValue: "Failed to send message: \(error.localizedDescription)"))
                         }
                     }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.crimzon)
-                        .opacity(canSend ? 1.0 : 0.38)
-                        .scaleEffect(canSend ? 1.0 : 0.88)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: canSend)
                 }
-                .disabled(!canSend)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.cardSurface)
-            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
-            .clipShape(Capsule())
-            .shadow(color: Color.black.opacity(0.06), radius: 8, y: 3)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
+            )
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: blockedWarning)
-        .background(ChatThreadBackdrop())
+        .background(ChatThreadBackdrop().equatable())
         .navigationTitle(thread.peer.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -529,8 +599,8 @@ struct ChatThreadView: View {
             _ = try? await ensureRemoteThreadId()
             await refreshMessages()
             while !Task.isCancelled {
-                let isActive = inputFocused || Date().timeIntervalSince(lastChatActivity) < 20
-                try? await Task.sleep(for: .seconds(isActive ? 1 : 3))
+                let isActive = pollState.isInputFocused || Date().timeIntervalSince(pollState.lastActivity) < 20
+                try? await Task.sleep(for: .seconds(isActive ? 1.5 : 4))
                 if Task.isCancelled { break }
                 if store.isInChatThread {
                     await refreshMessages()

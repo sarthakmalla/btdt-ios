@@ -57,7 +57,7 @@ struct ChatThread: Identifiable, Hashable {
     }
 }
 
-struct KitTask: Identifiable, Codable {
+struct KitTask: Identifiable, Codable, Equatable {
     var id = UUID()
     let phase: KitPhase
     let title: String
@@ -275,7 +275,7 @@ struct BookableSlotOption: Identifiable, Equatable {
     let startDate: Date
 }
 
-struct SessionBooking: Identifiable {
+struct SessionBooking: Identifiable, Equatable {
     var id = UUID()
     var remoteId: String? = nil
     var mentorId: String? = nil
@@ -288,7 +288,7 @@ struct SessionBooking: Identifiable {
     var status: String
 }
 
-struct MentorRequest: Identifiable {
+struct MentorRequest: Identifiable, Equatable {
     var id = UUID()
     var remoteId: String? = nil
     var studentId: String? = nil
@@ -854,64 +854,70 @@ final class BTDTStore: ObservableObject {
         )
     }
 
+    private func setIfChanged<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<BTDTStore, T>, _ newValue: T) {
+        if self[keyPath: keyPath] != newValue {
+            self[keyPath: keyPath] = newValue
+        }
+    }
+
     func applyRemoteProfile(_ me: RemoteProfile) {
-        if !me.full_name.isEmpty { self.userName = me.full_name }
-        if let email = me.email, !email.isEmpty { self.userEmail = email }
-        self.accountStatus = me.status
-        self.isAdmin = (me.role == "admin")
-        self.avatarUrl = me.avatar_url
-        self.studentIdUrl = me.student_id_url
+        if !me.full_name.isEmpty { setIfChanged(\.userName, me.full_name) }
+        if let email = me.email, !email.isEmpty { setIfChanged(\.userEmail, email) }
+        setIfChanged(\.accountStatus, me.status)
+        setIfChanged(\.isAdmin, me.role == "admin")
+        setIfChanged(\.avatarUrl, me.avatar_url)
+        setIfChanged(\.studentIdUrl, me.student_id_url)
         let hasStudentOnboarding = !(me.target_university ?? "").isEmpty
         let hasMentorDetails = !(me.degree ?? "").isEmpty
             && (!(me.edu_email ?? "").isEmpty || !(me.student_id_url ?? "").isEmpty)
         if me.role == "admin" {
-            self.userRole = "admin"
+            setIfChanged(\.userRole, "admin")
         } else if me.role == "mentor" {
-            self.userRole = "mentor"
-            self.mentorOnboarded = hasMentorDetails && hasStudentOnboarding
+            setIfChanged(\.userRole, "mentor")
+            setIfChanged(\.mentorOnboarded, hasMentorDetails && hasStudentOnboarding)
         } else if hasStudentOnboarding {
-            self.userRole = me.role
+            setIfChanged(\.userRole, me.role)
         } else if self.userRole != "mentor" && self.userRole != "student" {
-            self.userRole = ""
+            setIfChanged(\.userRole, "")
         }
         if let home = me.home_country, !home.isEmpty {
-            self.homeCountry = home
-            self.mentorHomeCountry = home
+            setIfChanged(\.homeCountry, home)
+            setIfChanged(\.mentorHomeCountry, home)
         }
         if let tc = me.target_country, !tc.isEmpty {
-            self.targetCountry = tc
-            self.mentorHostCountry = tc
+            setIfChanged(\.targetCountry, tc)
+            setIfChanged(\.mentorHostCountry, tc)
         }
         if let uni = me.target_university, !uni.isEmpty {
             let undecided = (uni == "Undecided" || uni.hasPrefix("Undecided"))
-            self.universityUndecided = undecided
+            setIfChanged(\.universityUndecided, undecided)
             let canonicalUni = UniversityCatalog.canonicalName(for: uni)
-            self.targetUniversity = undecided ? "Undecided (\(self.targetCountry))" : canonicalUni
-            if !undecided { self.mentorUniversity = canonicalUni }
-            self.studentOnboarded = true
+            setIfChanged(\.targetUniversity, undecided ? "Undecided (\(self.targetCountry))" : canonicalUni)
+            if !undecided { setIfChanged(\.mentorUniversity, canonicalUni) }
+            setIfChanged(\.studentOnboarded, true)
         }
-        if let stage = me.student_stage, !stage.isEmpty { self.studentStage = stage }
-        if let deg = me.degree, !deg.isEmpty { self.mentorDegree = deg }
+        if let stage = me.student_stage, !stage.isEmpty { setIfChanged(\.studentStage, stage) }
+        if let deg = me.degree, !deg.isEmpty { setIfChanged(\.mentorDegree, deg) }
         if let bio = me.bio, !bio.isEmpty {
-            self.mentorBio = bio
-            self.studentBio = bio
+            setIfChanged(\.mentorBio, bio)
+            setIfChanged(\.studentBio, bio)
         }
         if let langs = me.languages, !langs.isEmpty {
-            self.mentorLanguages = Set(langs)
+            setIfChanged(\.mentorLanguages, Set(langs))
         }
-        if let online = me.is_online { self.isMentorOnline = online }
-        self.lastOnlineDate = Self.parseISO8601(me.last_online_at)
-        if let aura = me.aura { self.mentorAura = aura }
-        self.mentorVerified = me.edu_verified ?? false
-        if let eduE = me.edu_email, !eduE.isEmpty { self.mentorEduEmail = eduE }
-        if let aAsync = me.accept_async { self.acceptAsync = aAsync }
-        if let aCalls = me.accept_calls { self.acceptCalls = aCalls }
-        if let aPickup = me.accept_pickup { self.acceptPickup = aPickup }
-        if let days = me.available_days, !days.isEmpty { self.availableDays = Set(days) }
+        if let online = me.is_online { setIfChanged(\.isMentorOnline, online) }
+        setIfChanged(\.lastOnlineDate, Self.parseISO8601(me.last_online_at))
+        if let aura = me.aura { setIfChanged(\.mentorAura, aura) }
+        setIfChanged(\.mentorVerified, me.edu_verified ?? false)
+        if let eduE = me.edu_email, !eduE.isEmpty { setIfChanged(\.mentorEduEmail, eduE) }
+        if let aAsync = me.accept_async { setIfChanged(\.acceptAsync, aAsync) }
+        if let aCalls = me.accept_calls { setIfChanged(\.acceptCalls, aCalls) }
+        if let aPickup = me.accept_pickup { setIfChanged(\.acceptPickup, aPickup) }
+        if let days = me.available_days, !days.isEmpty { setIfChanged(\.availableDays, Set(days)) }
         let savedTz = me.available_tz.flatMap(TimeZone.init(identifier:)) ?? .current
-        if let sStr = me.available_start, let d = Self.parseHHMM(sStr, in: savedTz) { self.mentorStartTime = d }
-        if let eStr = me.available_end, let d = Self.parseHHMM(eStr, in: savedTz) { self.mentorEndTime = d }
-        if let cal = me.calendar_connected { self.calendarConnected = cal }
+        if let sStr = me.available_start, let d = Self.parseHHMM(sStr, in: savedTz) { setIfChanged(\.mentorStartTime, d) }
+        if let eStr = me.available_end, let d = Self.parseHHMM(eStr, in: savedTz) { setIfChanged(\.mentorEndTime, d) }
+        if let cal = me.calendar_connected { setIfChanged(\.calendarConnected, cal) }
     }
 
     private func seenCountsMap() -> [String: Int] {
@@ -919,30 +925,34 @@ final class BTDTStore: ObservableObject {
     }
 
     func markThreadRead(threadId: String?, messageCount: Int) {
-        if let idx = threads.firstIndex(where: { $0.remoteId == threadId }) {
+        if let idx = threads.firstIndex(where: { $0.remoteId == threadId }), threads[idx].unread {
             threads[idx].unread = false
         }
-        if let idx = mentorThreads.firstIndex(where: { $0.remoteId == threadId }) {
+        if let idx = mentorThreads.firstIndex(where: { $0.remoteId == threadId }), mentorThreads[idx].unread {
             mentorThreads[idx].unread = false
         }
         guard let threadId else { return }
         var map = seenCountsMap()
-        map[threadId] = messageCount
-        UserDefaults.standard.set(map, forKey: "btdt_thread_seen_counts")
+        if map[threadId] != messageCount {
+            map[threadId] = messageCount
+            UserDefaults.standard.set(map, forKey: "btdt_thread_seen_counts")
+        }
     }
 
     func syncThread(_ updated: ChatThread) {
-        if let idx = threads.firstIndex(where: { $0.id == updated.id || ($0.remoteId != nil && $0.remoteId == updated.remoteId) }) {
+        if let idx = threads.firstIndex(where: { $0.id == updated.id || ($0.remoteId != nil && $0.remoteId == updated.remoteId) }),
+           threads[idx] != updated {
             threads[idx] = updated
         }
-        if let idx = mentorThreads.firstIndex(where: { $0.id == updated.id || ($0.remoteId != nil && $0.remoteId == updated.remoteId) }) {
+        if let idx = mentorThreads.firstIndex(where: { $0.id == updated.id || ($0.remoteId != nil && $0.remoteId == updated.remoteId) }),
+           mentorThreads[idx] != updated {
             mentorThreads[idx] = updated
         }
     }
 
     func loadFromSupabase() async {
         guard SupabaseConfig.isConfigured else {
-            self.isProfileLoaded = true
+            setIfChanged(\.isProfileLoaded, true)
             return
         }
         if isLoadingFromSupabase {
@@ -955,7 +965,7 @@ final class BTDTStore: ObservableObject {
         isLoadingFromSupabase = true
         defer {
             isLoadingFromSupabase = false
-            self.isProfileLoaded = self.isSignedIn
+            setIfChanged(\.isProfileLoaded, self.isSignedIn)
         }
         repeat {
             pendingReloadAfterCurrent = false
@@ -980,11 +990,11 @@ final class BTDTStore: ObservableObject {
             applyRemoteProfile(me)
         } else if SupabaseService.shared.currentRole == "admin" {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-            self.isAdmin = true
+            setIfChanged(\.isAdmin, true)
         }
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-            self.peers = mentors.map { m in
+            let nextPeers = mentors.map { m in
                 let days = Self.orderedWeekdays(m.available_days ?? ["Mon", "Tue", "Wed", "Thu", "Fri"]).joined(separator: ", ")
                 return Peer(
                     id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "peer:\(m.id)"),
@@ -1011,6 +1021,7 @@ final class BTDTStore: ObservableObject {
                     calendarConnected: m.calendar_connected ?? false
                 )
             }
+            setIfChanged(\.peers, nextPeers)
         }
         let uid = SupabaseService.shared.currentUserId
         let fetchedTasks = try? await SupabaseService.shared.fetchKitTasks()
@@ -1041,11 +1052,15 @@ final class BTDTStore: ObservableObject {
         }
         if fetchedTasks != nil {
             // Server is the source of truth: replace (not union) the local cache.
-            self.kitTasks = Self.mergeKitTasks(existing: mappedRemote, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
-            saveCustomKitTasks(self.kitTasks, for: uid)
+            let nextKitTasks = Self.mergeKitTasks(existing: mappedRemote, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
+            if self.kitTasks != nextKitTasks {
+                self.kitTasks = nextKitTasks
+                saveCustomKitTasks(self.kitTasks, for: uid)
+            }
         } else if !self.homeCountry.isEmpty {
             let localCustom = Self.loadCustomKitTasks(for: uid)
-            self.kitTasks = Self.mergeKitTasks(existing: localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
+            let nextKitTasks = Self.mergeKitTasks(existing: localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
+            setIfChanged(\.kitTasks, nextKitTasks)
         }
         let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
         let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
@@ -1133,10 +1148,10 @@ final class BTDTStore: ObservableObject {
                 }
             }
         }
-        self.threads = deduped
-        self.mentorThreads = deduped.filter { $0.isMentorThread || (expectMentor && !$0.messages.isEmpty) }
+        setIfChanged(\.threads, deduped)
+        setIfChanged(\.mentorThreads, deduped.filter { $0.isMentorThread || (expectMentor && !$0.messages.isEmpty) })
 
-        self.sessions = remoteBookings
+        let nextSessions = remoteBookings
             .filter { $0.student_id == uid }
             .map { b in
                 let otherProfile = profileMap[b.mentor_id]
@@ -1169,7 +1184,9 @@ final class BTDTStore: ObservableObject {
                     status: b.status.capitalized
                 )
             }
-        self.mentorRequests = remoteBookings
+        setIfChanged(\.sessions, nextSessions)
+
+        let nextMentorRequests = remoteBookings
             .filter { $0.mentor_id == uid }
             .map { b in
                 let student = profileMap[b.student_id]
@@ -1205,7 +1222,9 @@ final class BTDTStore: ObservableObject {
                     status: b.status == "confirmed" ? "accepted" : b.status
                 )
             }
-        self.mentorAssignedTasks = remoteMentorTasks.map { t in
+        setIfChanged(\.mentorRequests, nextMentorRequests)
+
+        let nextAssignedTasks = remoteMentorTasks.map { t in
             let student = profileMap[t.user_id]
             let sName = (student?.full_name.isEmpty == false ? student?.full_name : nil) ?? student?.email ?? "Mentee"
             return KitTask(
@@ -1221,13 +1240,14 @@ final class BTDTStore: ObservableObject {
                 isCustom: true
             )
         }
+        setIfChanged(\.mentorAssignedTasks, nextAssignedTasks)
         if let groups = try? await SupabaseService.shared.fetchPeerGroups() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-            self.peerGroups = groups
+            setIfChanged(\.peerGroups, groups)
         }
         if let memberships = try? await SupabaseService.shared.fetchMyGroupMemberships() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-            self.myGroupMemberships = memberships
+            setIfChanged(\.myGroupMemberships, memberships)
         }
     }
 
