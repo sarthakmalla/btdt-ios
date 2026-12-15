@@ -195,6 +195,8 @@ create index if not exists idx_chat_messages_image_url
 create index if not exists idx_chat_messages_pdf_url
   on public.chat_messages (pdf_url)
   where pdf_url is not null;
+create index if not exists idx_chat_messages_sender_created
+  on public.chat_messages (sender_id, created_at desc);
 
 -- 3b. 1-ON-1 CHAT MODERATION REPORTS (Migration 024)
 create table if not exists public.chat_reports (
@@ -281,6 +283,8 @@ create index if not exists idx_peer_group_messages_group_created
   on public.peer_group_messages (group_id, created_at desc);
 create index if not exists idx_peer_group_messages_sender
   on public.peer_group_messages (sender_id);
+create index if not exists idx_peer_group_messages_sender_created
+  on public.peer_group_messages (sender_id, created_at desc);
 create index if not exists idx_peer_group_message_reports_message
   on public.peer_group_message_reports (message_id);
 create index if not exists idx_peer_group_message_reports_reporter
@@ -1127,6 +1131,196 @@ create trigger trg_enforce_chat_message_attachment_integrity
   after insert or update on public.chat_messages
   for each row execute function public.enforce_chat_message_attachment_integrity();
 
+-- Service-role-only moderated chat insert RPC (Migration 025; Phase B of SafeChat write-proxy)
+-- Re-checks strict service_role JWT, sender approval, DM participant + recipient approval / group
+-- membership, and atomic per-kind rate limit (20 DM/min + 20 group/min); returns single jsonb row.
+create or replace function public.mod_insert_chat_message(
+  p_kind text,
+  p_target_id uuid,
+  p_sender_id uuid,
+  p_text text,
+  p_image_url text default null,
+  p_pdf_name text default null,
+  p_pdf_url text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_max_per_minute constant integer := 20;
+  v_text           text;
+  v_image_url      text;
+  v_pdf_name       text;
+  v_pdf_url        text;
+  v_student_id     uuid;
+  v_mentor_id      uuid;
+  v_other_id       uuid;
+  v_recent_count   integer;
+  v_dm_row         public.chat_messages%rowtype;
+  v_group_row      public.peer_group_messages%rowtype;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Permission denied: mod_insert_chat_message is restricted to service_role'
+      using errcode = '42501';
+  end if;
+
+  if p_kind is null or p_kind not in ('dm', 'group') then
+    raise exception 'Invalid message kind; expected dm or group'
+      using errcode = '22023';
+  end if;
+
+  if p_target_id is null or p_sender_id is null then
+    raise exception 'target_id and sender_id are required'
+      using errcode = '22023';
+  end if;
+
+  v_text := btrim(coalesce(p_text, ''));
+  v_image_url := nullif(btrim(coalesce(p_image_url, '')), '');
+  v_pdf_name := nullif(btrim(coalesce(p_pdf_name, '')), '');
+  v_pdf_url := nullif(btrim(coalesce(p_pdf_url, '')), '');
+
+  if p_kind = 'group' then
+    if p_image_url is not null or p_pdf_name is not null or p_pdf_url is not null then
+      raise exception 'Attachments are not supported for group messages'
+        using errcode = '22023';
+    end if;
+    if char_length(v_text) = 0 or char_length(v_text) > 2000 then
+      raise exception 'Group message content must be between 1 and 2000 characters'
+        using errcode = '22023';
+    end if;
+  else
+    if char_length(v_text) > 4000 then
+      raise exception 'Message exceeds maximum length (4000)'
+        using errcode = '22023';
+    end if;
+    if (v_pdf_url is null) <> (v_pdf_name is null) then
+      raise exception 'pdf_url and pdf_name must be provided together'
+        using errcode = '22023';
+    end if;
+    if v_pdf_name is not null and char_length(v_pdf_name) > 255 then
+      raise exception 'Attachment filename exceeds maximum length (255)'
+        using errcode = '22023';
+    end if;
+    if char_length(v_text) = 0 and v_image_url is null and v_pdf_url is null then
+      raise exception 'Message text or attachment is required'
+        using errcode = '22023';
+    end if;
+  end if;
+
+  if not public.is_approved(p_sender_id) then
+    raise exception 'Sender is not approved'
+      using errcode = '42501';
+  end if;
+
+  if p_kind = 'dm' then
+    select t.student_id, t.mentor_id
+      into v_student_id, v_mentor_id
+    from public.chat_threads t
+    where t.id = p_target_id;
+
+    if not found
+       or (v_student_id is distinct from p_sender_id and v_mentor_id is distinct from p_sender_id) then
+      raise exception 'Sender is not a participant in this chat thread'
+        using errcode = '42501';
+    end if;
+
+    v_other_id := case when v_student_id = p_sender_id then v_mentor_id else v_student_id end;
+    if not public.is_approved(v_other_id) then
+      raise exception 'Recipient is not approved'
+        using errcode = '42501';
+    end if;
+  else
+    if not exists (
+      select 1
+      from public.group_memberships gm
+      where gm.group_id = p_target_id
+        and gm.user_id = p_sender_id
+        and gm.status = 'approved'
+    ) then
+      raise exception 'Sender is not an approved member of this peer group'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended('mod_insert_chat_message:' || p_kind || ':' || p_sender_id::text, 0)
+  );
+
+  if p_kind = 'dm' then
+    select count(*)
+      into v_recent_count
+    from (
+      select 1
+      from public.chat_messages m
+      where m.sender_id = p_sender_id
+        and m.created_at >= now() - interval '1 minute'
+      limit v_max_per_minute
+    ) recent;
+
+    if v_recent_count >= v_max_per_minute then
+      raise exception 'Rate limit exceeded: max % messages per minute', v_max_per_minute
+        using errcode = 'P0429';
+    end if;
+
+    insert into public.chat_messages (
+      thread_id,
+      sender_id,
+      text,
+      image_url,
+      pdf_name,
+      pdf_url
+    )
+    values (
+      p_target_id,
+      p_sender_id,
+      v_text,
+      v_image_url,
+      v_pdf_name,
+      v_pdf_url
+    )
+    returning * into v_dm_row;
+
+    return to_jsonb(v_dm_row);
+  else
+    select count(*)
+      into v_recent_count
+    from (
+      select 1
+      from public.peer_group_messages m
+      where m.sender_id = p_sender_id
+        and m.created_at >= now() - interval '1 minute'
+      limit v_max_per_minute
+    ) recent;
+
+    if v_recent_count >= v_max_per_minute then
+      raise exception 'Rate limit exceeded: max % messages per minute', v_max_per_minute
+        using errcode = 'P0429';
+    end if;
+
+    insert into public.peer_group_messages (
+      group_id,
+      sender_id,
+      content
+    )
+    values (
+      p_target_id,
+      p_sender_id,
+      v_text
+    )
+    returning * into v_group_row;
+
+    return to_jsonb(v_group_row);
+  end if;
+end;
+$$;
+
+revoke all on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text)
+  from public, anon, authenticated;
+grant execute on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text)
+  to service_role;
+
 -- 1-on-1 chat reports RLS policies (Migration 024)
 drop policy if exists "Reporters see own chat reports and admins see all" on public.chat_reports;
 create policy "Reporters see own chat reports and admins see all"
@@ -1630,6 +1824,8 @@ revoke all on function public.set_my_avatar_url() from public, anon;
 grant execute on function public.set_my_avatar_url() to authenticated, service_role;
 revoke execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) from public, anon;
 grant execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) to authenticated, service_role;
+revoke all on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text) to service_role;
 revoke execute on function public.enforce_booking_integrity() from public, anon, authenticated;
 revoke execute on function public.prevent_role_status_escalation() from public, anon, authenticated;
 revoke execute on function public.enforce_kit_task_immutability() from public, anon, authenticated;
