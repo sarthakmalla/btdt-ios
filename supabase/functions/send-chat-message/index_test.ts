@@ -766,3 +766,47 @@ Deno.test("Layer 2 OpenAI: missing key, upstream 500, timeout, malformed JSON, a
     assertEquals(inserted.length, 0);
   }
 });
+
+Deno.test("Phone backstop: blocks international & spaced phones while allowing dates, prices, postcodes, and UUID filenames", async () => {
+  const { deps, inserted } = makeDeps();
+  const handler = createSendChatMessageHandler(deps);
+
+  for (const text of [
+    "Call me at +49 176 12345678",
+    "My number is 0 1 7 6 1 2 3 4 5 6 7 8",
+    "Reach me at (415) 555-2671",
+    "WhatsApp 0048 512 345 678",
+    "a017612345678",
+    "x4155552671",
+    "0176_1234_5678",
+  ]) {
+    const res = await handler(makeRequest({ kind: "dm", target_id: "thread-1", text }));
+    assertEquals(res.status, 422, `expected 422 for phone: ${text}`);
+    assertEquals((await res.json()).code, "pii_contact");
+  }
+
+  // R-1 F1: letter-prefixed phone inside attachment filename must also be blocked
+  const letterPrefixFileRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "see photo",
+      image_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/a017612345678.jpg`,
+    }),
+  );
+  assertEquals(letterPrefixFileRes.status, 422);
+  assertEquals((await letterPrefixFileRes.json()).code, "pii_contact");
+  assertEquals(inserted.length, 0);
+
+  // Clean student messages with dates, postcodes, prices, and UUID image filename must pass
+  const cleanRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Let's meet on 2026-12-15 at 14:30 in room 304, postcode 10115 (rent is 850 EUR)",
+      image_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/11111111-2222-4333-8444-555555555555_campus.jpg`,
+    }),
+  );
+  assertEquals(cleanRes.status, 201);
+  assertEquals(inserted.length, 1);
+});

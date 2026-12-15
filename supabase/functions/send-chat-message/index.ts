@@ -281,27 +281,27 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
       }
     }
 
-    // Authorization before moderation so non-participants cannot probe the filter.
-    let authorized = false;
-    try {
-      authorized = await deps.isApprovedParticipant(uid, kind, targetId);
-    } catch (err) {
-      console.error("isApprovedParticipant error:", err);
+    // Run participant authorization and advisory DB rate-limit check in parallel to cut sequential
+    // round-trips while preserving strict error precedence (403 authz always beats 429 rate limit
+    // so non-participants cannot probe rate limits or the moderation filter).
+    const [authOutcome, rateOutcome] = await Promise.allSettled([
+      deps.isApprovedParticipant(uid, kind, targetId),
+      deps.checkRateLimit(uid, kind),
+    ]);
+
+    if (authOutcome.status === "rejected") {
+      console.error("isApprovedParticipant error:", authOutcome.reason);
       return jsonResponse({ error: "Could not verify chat permissions." }, 500);
     }
-    if (!authorized) {
+    if (!authOutcome.value) {
       return jsonResponse({ error: "Forbidden." }, 403);
     }
 
-    // Advisory DB stored-message rate limit before moderation/insert (atomic enforcement in Phase-B RPC).
-    let withinLimit = false;
-    try {
-      withinLimit = await deps.checkRateLimit(uid, kind);
-    } catch (err) {
-      console.error("checkRateLimit error:", err);
+    if (rateOutcome.status === "rejected") {
+      console.error("checkRateLimit error:", rateOutcome.reason);
       return jsonResponse({ error: "Could not verify rate limit." }, 500);
     }
-    if (!withinLimit) {
+    if (!rateOutcome.value) {
       return jsonResponse({ error: "Too many messages. Please slow down." }, 429);
     }
 
@@ -315,9 +315,15 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
       }
     }
     for (const storedFilename of attachmentFilenamesToModerate) {
-      textsToCheck.push(storedFilename);
       const normalizedFilename = normalizeAttachmentFilenameForModeration(storedFilename);
-      if (normalizedFilename && normalizedFilename !== storedFilename) {
+      const rawWithoutLeadingUuid = storedFilename.replace(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[_-]/i,
+        "",
+      );
+      if (rawWithoutLeadingUuid) {
+        textsToCheck.push(rawWithoutLeadingUuid);
+      }
+      if (normalizedFilename && normalizedFilename !== rawWithoutLeadingUuid) {
         textsToCheck.push(normalizedFilename);
       }
     }
@@ -485,27 +491,17 @@ export function createSupabaseDeps(
       kind: ChatMessageKind,
       targetId: string,
     ): Promise<boolean> => {
-      const { data: profile, error: profileError } = await admin
-        .from("profiles")
-        .select("status")
-        .eq("id", uid)
-        .maybeSingle();
-      if (profileError) {
-        throw profileError;
-      }
-      if (!profile || profile.status !== "approved") {
-        return false;
-      }
-
       if (kind === "dm") {
-        const { data: thread, error: threadError } = await admin
-          .from("chat_threads")
-          .select("student_id, mentor_id")
-          .eq("id", targetId)
-          .maybeSingle();
-        if (threadError) {
-          throw threadError;
+        const [profileRes, threadRes] = await Promise.all([
+          admin.from("profiles").select("status").eq("id", uid).maybeSingle(),
+          admin.from("chat_threads").select("student_id, mentor_id").eq("id", targetId).maybeSingle(),
+        ]);
+        if (profileRes.error) throw profileRes.error;
+        if (!profileRes.data || profileRes.data.status !== "approved") {
+          return false;
         }
+        if (threadRes.error) throw threadRes.error;
+        const thread = threadRes.data;
         if (!thread || (thread.student_id !== uid && thread.mentor_id !== uid)) {
           return false;
         }
@@ -521,16 +517,21 @@ export function createSupabaseDeps(
         return otherProfile?.status === "approved";
       }
 
-      const { data: membership, error: memberError } = await admin
-        .from("group_memberships")
-        .select("status")
-        .eq("group_id", targetId)
-        .eq("user_id", uid)
-        .maybeSingle();
-      if (memberError) {
-        throw memberError;
+      const [profileRes, memberRes] = await Promise.all([
+        admin.from("profiles").select("status").eq("id", uid).maybeSingle(),
+        admin
+          .from("group_memberships")
+          .select("status")
+          .eq("group_id", targetId)
+          .eq("user_id", uid)
+          .maybeSingle(),
+      ]);
+      if (profileRes.error) throw profileRes.error;
+      if (!profileRes.data || profileRes.data.status !== "approved") {
+        return false;
       }
-      return membership?.status === "approved";
+      if (memberRes.error) throw memberRes.error;
+      return memberRes.data?.status === "approved";
     },
 
     checkRateLimit: async (uid: string, kind: ChatMessageKind): Promise<boolean> => {

@@ -1,11 +1,11 @@
-import { OpenRedaction } from "npm:openredaction@2";
+import { OpenRedaction } from "npm:openredaction@2.0.4";
 import {
   englishDataset,
   englishRecommendedTransformers,
   RegExpMatcher,
   resolveConfusablesTransformer,
   skipNonAlphabeticTransformer,
-} from "npm:obscenity@0.4";
+} from "npm:obscenity@0.4.6";
 
 export type ModerationCode =
   | "pii_contact"
@@ -174,13 +174,46 @@ export function parseCsvSecret(raw: string | undefined): string[] {
 export function normalizeAttachmentFilenameForModeration(filename: string): string {
   return filename
     .replace(/\.[a-z0-9]{1,8}$/i, "")
+    .replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[_-]/i, "")
     .replace(/[_-]+/g, " ")
     .trim();
 }
 
+const UUID_TOKEN_PATTERN =
+  /(?<![0-9a-f])[0-9a-f]{8}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{12}(?![0-9a-f])/gi;
+const PHONE_CANDIDATE_PATTERN =
+  /(?<![0-9])(?:\+|00)?(?:\(\d{1,4}\)|\d)(?:[\s.\-()_/]?\d){7,14}(?![0-9])/g;
+const ISO_OR_EURO_DATE_PATTERN =
+  /^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{4})$/;
+
+/**
+ * Deterministic international, spaced-digit, underscore-separated, and letter-prefixed phone
+ * backstop (e.g. `+49 176 12345678`, `0 1 7 6 1 2 3 4 5 6 7 8`, `0176_1234_5678`, `a017612345678`)
+ * while allowing dates, years, postcodes, prices, and UUIDs.
+ * Accepted SafeChat trade-off (R-1 F2): fails closed on arbitrary 10–15-digit numeric references
+ * rather than letting unformatted phone numbers slip past moderation.
+ */
+function containsPhoneNumber(text: string): boolean {
+  const withoutUuids = text.replace(UUID_TOKEN_PATTERN, " ");
+  const matches = withoutUuids.match(PHONE_CANDIDATE_PATTERN);
+  if (!matches) return false;
+  for (const raw of matches) {
+    const trimmed = raw.trim();
+    if (ISO_OR_EURO_DATE_PATTERN.test(trimmed)) continue;
+    const digits = trimmed.replace(/\D/g, "");
+    const hasIntlPrefix = trimmed.startsWith("+") || trimmed.startsWith("00");
+    const minDigits = hasIntlPrefix ? 9 : 10;
+    if (digits.length >= minDigits && digits.length <= 15) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Layer 1 (local, <5ms): Moderates text using OpenRedaction (PII/contact info) and
- * Obscenity (profanity), plus optional env-supplied domain/term blocklists.
+ * Obscenity (profanity), plus optional env-supplied domain/term blocklists and a
+ * deterministic international/spaced phone backstop.
  * Fail-closed: any runtime/library error returns { allowed: false, code: "moderation_unavailable" }.
  */
 export async function moderateLayer1(
@@ -194,6 +227,10 @@ export async function moderateLayer1(
   try {
     const folded = foldUnicodeAndConfusables(text);
     const normalized = normalizeForPiiDetection(folded);
+
+    if (containsPhoneNumber(folded) || containsPhoneNumber(normalized)) {
+      return { allowed: false, code: "pii_contact" };
+    }
 
     if (
       options.blockedDomains &&
