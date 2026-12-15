@@ -224,6 +224,23 @@ enum CalendarSyncManager {
         }
     }
 
+    static func chunkIntervals(_ intervals: [DateInterval], maxDuration: TimeInterval = 11 * 3600 + 59 * 60) -> [DateInterval] {
+        guard maxDuration > 0 else { return [] }
+        var result: [DateInterval] = []
+        result.reserveCapacity(intervals.count)
+        for interval in intervals {
+            guard interval.end > interval.start else { continue }
+            var chunkStart = interval.start
+            while chunkStart < interval.end {
+                let chunkEnd = min(chunkStart.addingTimeInterval(maxDuration), interval.end)
+                guard chunkEnd > chunkStart else { break }
+                result.append(DateInterval(start: chunkStart, end: chunkEnd))
+                chunkStart = chunkEnd
+            }
+        }
+        return result
+    }
+
     static func requestAccessAndFetchBusyIntervals(daysAhead: Int = 14) async throws -> [DateInterval] {
         let store = EKEventStore()
         let granted = try await store.requestFullAccessToEvents()
@@ -245,7 +262,7 @@ enum CalendarSyncManager {
                 merged.append(interval)
             }
         }
-        return merged
+        return chunkIntervals(merged)
     }
 }
 
@@ -1809,9 +1826,10 @@ final class SupabaseService: ObservableObject {
 
     func replaceMyBusySlots(_ intervals: [DateInterval]) async throws {
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let chunked = CalendarSyncManager.chunkIntervals(intervals)
         try await clearMyBusySlots()
-        guard !intervals.isEmpty else { return }
-        let rows: [[String: String]] = intervals.map { interval in
+        guard !chunked.isEmpty else { return }
+        let rows: [[String: String]] = chunked.map { interval in
             [
                 "mentor_id": uid,
                 "start_at": BTDTStore.iso8601String(from: interval.start),
