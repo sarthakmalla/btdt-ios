@@ -3,13 +3,12 @@ import {
   corsHeaders,
   extractBearerToken,
   hashOtp,
+  hasValidOtpPepper,
   isAcademicEmail,
+  isPlainObject,
   jsonResponse,
   normalizeEmail,
-  timingSafeEqualHex,
 } from "../_shared/edu-otp.ts";
-
-const MAX_ATTEMPTS = 5;
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -22,6 +21,9 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: "Server configuration error" }, 500);
+  }
+  if (!hasValidOtpPepper()) {
     return jsonResponse({ error: "Server configuration error" }, 500);
   }
 
@@ -40,15 +42,26 @@ Deno.serve(async (req: Request) => {
   }
   const userId = authData.user.id;
 
-  let payload: { edu_email?: string; code?: string };
+  let rawPayload: unknown;
   try {
-    payload = await req.json();
+    rawPayload = await req.json();
   } catch {
     return jsonResponse({ error: "Invalid JSON body." }, 400);
   }
 
-  const eduEmail = normalizeEmail(payload.edu_email ?? "");
-  const code = (payload.code ?? "").trim();
+  if (
+    !isPlainObject(rawPayload) ||
+    typeof rawPayload.edu_email !== "string" ||
+    typeof rawPayload.code !== "string"
+  ) {
+    return jsonResponse(
+      { error: "Invalid request payload: edu_email and code must be strings." },
+      400,
+    );
+  }
+
+  const eduEmail = normalizeEmail(rawPayload.edu_email);
+  const code = rawPayload.code.trim();
 
   if (!isAcademicEmail(eduEmail)) {
     return jsonResponse({ error: "Invalid university email address." }, 400);
@@ -57,98 +70,90 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Please enter the 6-digit verification code." }, 400);
   }
 
-  const { data: otpRow, error: fetchError } = await admin
-    .from("edu_otp_codes")
-    .select("id, code_hash, expires_at, attempts")
-    .eq("user_id", userId)
+  let candidateHash: string;
+  try {
+    candidateHash = await hashOtp(userId, eduEmail, code);
+  } catch {
+    return jsonResponse({ error: "Server configuration error" }, 500);
+  }
+
+  // Pre-check verified-email uniqueness before consuming (also enforced atomically inside RPC).
+  const { data: existingVerified, error: dupCheckError } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("edu_verified", true)
     .eq("edu_email", eduEmail)
-    .is("consumed_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
+    .neq("id", userId)
     .maybeSingle();
 
-  if (fetchError) {
-    console.error("edu_otp_codes lookup error:", fetchError);
+  if (dupCheckError) {
+    console.error("profiles edu_email uniqueness check error:", dupCheckError);
+    return jsonResponse({ error: "Could not verify code. Please try again." }, 500);
+  }
+  if (existingVerified) {
+    return jsonResponse(
+      { error: "This university email is already verified by another account." },
+      409,
+    );
+  }
+
+  // Atomic attempt increment & consumption via SQL RPC
+  const { data: consumeResult, error: consumeError } = await admin.rpc("consume_otp_attempt", {
+    p_user_id: userId,
+    p_edu_email: eduEmail,
+    p_code_hash: candidateHash,
+  });
+
+  if (consumeError || !isPlainObject(consumeResult)) {
+    console.error("consume_otp_attempt RPC error:", consumeError);
     return jsonResponse({ error: "Could not verify code. Please try again." }, 500);
   }
 
-  if (!otpRow) {
+  if (consumeResult.ok !== true) {
+    const status = typeof consumeResult.status === "string" ? consumeResult.status : "";
+    if (status === "account_rejected") {
+      return jsonResponse({ error: "Your account cannot perform verification." }, 403);
+    }
+    if (status === "email_already_verified") {
+      return jsonResponse(
+        { error: "This university email is already verified by another account." },
+        409,
+      );
+    }
+    if (status === "expired") {
+      return jsonResponse(
+        { error: "This verification code has expired. Please request a new one." },
+        400,
+      );
+    }
+    if (status === "too_many_attempts") {
+      return jsonResponse(
+        { error: "Too many incorrect attempts. Please request a new verification code." },
+        400,
+      );
+    }
+    if (status === "invalid_code") {
+      const remaining =
+        typeof consumeResult.attempts_remaining === "number"
+          ? Math.max(0, consumeResult.attempts_remaining)
+          : 0;
+      return jsonResponse(
+        {
+          error:
+            remaining > 0
+              ? `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+              : "Too many incorrect attempts. Please request a new verification code.",
+        },
+        400,
+      );
+    }
     return jsonResponse(
       { error: "No active verification code found. Please request a new code." },
       400,
     );
   }
 
-  if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
-    await admin
-      .from("edu_otp_codes")
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("id", otpRow.id);
-    return jsonResponse(
-      { error: "This verification code has expired. Please request a new one." },
-      400,
-    );
-  }
-
-  if (otpRow.attempts >= MAX_ATTEMPTS) {
-    await admin
-      .from("edu_otp_codes")
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("id", otpRow.id);
-    return jsonResponse(
-      { error: "Too many incorrect attempts. Please request a new verification code." },
-      400,
-    );
-  }
-
-  const candidateHash = await hashOtp(userId, eduEmail, code);
-  if (!timingSafeEqualHex(candidateHash, otpRow.code_hash)) {
-    const nextAttempts = otpRow.attempts + 1;
-    await admin
-      .from("edu_otp_codes")
-      .update({
-        attempts: nextAttempts,
-        ...(nextAttempts >= MAX_ATTEMPTS ? { consumed_at: new Date().toISOString() } : {}),
-      })
-      .eq("id", otpRow.id);
-
-    const remaining = Math.max(0, MAX_ATTEMPTS - nextAttempts);
-    return jsonResponse(
-      {
-        error:
-          remaining > 0
-            ? `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-            : "Too many incorrect attempts. Please request a new verification code.",
-      },
-      400,
-    );
-  }
-
-  // Mark OTP consumed
-  const { error: consumeError } = await admin
-    .from("edu_otp_codes")
-    .update({ consumed_at: new Date().toISOString() })
-    .eq("id", otpRow.id);
-
-  if (consumeError) {
-    console.error("edu_otp_codes consume error:", consumeError);
-    return jsonResponse({ error: "Could not complete verification." }, 500);
-  }
-
-  // Update profiles.edu_verified = true and profiles.edu_email (allowed for service_role by trigger)
-  const { error: profileError } = await admin
-    .from("profiles")
-    .update({
-      edu_verified: true,
-      edu_email: eduEmail,
-    })
-    .eq("id", userId);
-
-  if (profileError) {
-    console.error("profiles edu_verified update error:", profileError);
-    return jsonResponse({ error: "Verified code, but failed to update profile." }, 500);
-  }
-
+  // Profile update (edu_verified = true, edu_email) committed atomically inside consume_otp_attempt.
   return jsonResponse({
     ok: true,
     edu_email: eduEmail,

@@ -4,14 +4,14 @@ import {
   extractBearerToken,
   generateSixDigitOtp,
   hashOtp,
+  hasValidOtpPepper,
   isAcademicEmail,
+  isPlainObject,
   jsonResponse,
   normalizeEmail,
 } from "../_shared/edu-otp.ts";
 
 const OTP_TTL_MINUTES = 10;
-const COOLDOWN_SECONDS = 60;
-const MAX_PER_HOUR = 5;
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -27,6 +27,9 @@ Deno.serve(async (req: Request) => {
   const fromEmail = Deno.env.get("EDU_OTP_FROM_EMAIL");
 
   if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: "Server configuration error" }, 500);
+  }
+  if (!hasValidOtpPepper()) {
     return jsonResponse({ error: "Server configuration error" }, 500);
   }
   if (!resendApiKey || !fromEmail) {
@@ -51,14 +54,18 @@ Deno.serve(async (req: Request) => {
   }
   const userId = authData.user.id;
 
-  let payload: { edu_email?: string };
+  let rawPayload: unknown;
   try {
-    payload = await req.json();
+    rawPayload = await req.json();
   } catch {
     return jsonResponse({ error: "Invalid JSON body." }, 400);
   }
 
-  const eduEmail = normalizeEmail(payload.edu_email ?? "");
+  if (!isPlainObject(rawPayload) || typeof rawPayload.edu_email !== "string") {
+    return jsonResponse({ error: "Invalid request payload: edu_email must be a string." }, 400);
+  }
+
+  const eduEmail = normalizeEmail(rawPayload.edu_email);
   if (!isAcademicEmail(eduEmail)) {
     return jsonResponse(
       {
@@ -69,63 +76,60 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  // Rate limiting: 1 code per 60s, max 5 codes per hour per user
-  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { data: recentCodes, error: rateError } = await admin
-    .from("edu_otp_codes")
-    .select("id, created_at")
-    .eq("user_id", userId)
-    .gte("created_at", oneHourAgo)
-    .order("created_at", { ascending: false });
+  const code = generateSixDigitOtp();
+  let codeHash: string;
+  try {
+    codeHash = await hashOtp(userId, eduEmail, code);
+  } catch {
+    return jsonResponse({ error: "Server configuration error" }, 500);
+  }
+  const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000).toISOString();
 
-  if (rateError) {
-    console.error("edu_otp_codes rate check error:", rateError);
+  // Atomic rate-limit check (60s cooldown, 5/hr per user, 3/hr per edu_email) + single active code
+  const { data: issueResult, error: issueError } = await admin.rpc("issue_edu_otp_code", {
+    p_user_id: userId,
+    p_edu_email: eduEmail,
+    p_code_hash: codeHash,
+    p_expires_at: expiresAt,
+  });
+
+  if (issueError || !isPlainObject(issueResult)) {
+    console.error("issue_edu_otp_code RPC error:", issueError);
     return jsonResponse({ error: "Could not process verification request." }, 500);
   }
 
-  if (recentCodes && recentCodes.length > 0) {
-    const latestTs = new Date(recentCodes[0].created_at).getTime();
-    const elapsedSec = Math.floor((Date.now() - latestTs) / 1000);
-    if (elapsedSec < COOLDOWN_SECONDS) {
-      const waitSec = COOLDOWN_SECONDS - elapsedSec;
+  if (issueResult.ok !== true) {
+    const status = typeof issueResult.status === "string" ? issueResult.status : "";
+    if (status === "account_rejected") {
+      return jsonResponse({ error: "Your account cannot perform verification." }, 403);
+    }
+    if (status === "cooldown") {
+      const waitSec =
+        typeof issueResult.retry_after_seconds === "number"
+          ? issueResult.retry_after_seconds
+          : 60;
       return jsonResponse(
         { error: `Please wait ${waitSec}s before requesting another code.` },
         429,
       );
     }
-    if (recentCodes.length >= MAX_PER_HOUR) {
+    if (status === "user_rate_limit") {
       return jsonResponse(
         { error: "Too many verification codes requested. Please try again in an hour." },
         429,
       );
     }
+    if (status === "email_rate_limit") {
+      return jsonResponse(
+        { error: "Too many verification codes requested for this email. Please try again later." },
+        429,
+      );
+    }
+    return jsonResponse({ error: "Could not create verification code." }, 500);
   }
 
-  const code = generateSixDigitOtp();
-  const codeHash = await hashOtp(userId, eduEmail, code);
-  const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000).toISOString();
-
-  // Invalidate any prior unconsumed codes for this user + email
-  await admin
-    .from("edu_otp_codes")
-    .update({ consumed_at: new Date().toISOString() })
-    .eq("user_id", userId)
-    .eq("edu_email", eduEmail)
-    .is("consumed_at", null);
-
-  const { data: inserted, error: insertError } = await admin
-    .from("edu_otp_codes")
-    .insert({
-      user_id: userId,
-      edu_email: eduEmail,
-      code_hash: codeHash,
-      expires_at: expiresAt,
-    })
-    .select("id")
-    .single();
-
-  if (insertError || !inserted) {
-    console.error("edu_otp_codes insert error:", insertError);
+  const insertedId = typeof issueResult.id === "string" ? issueResult.id : null;
+  if (!insertedId) {
     return jsonResponse({ error: "Could not create verification code." }, 500);
   }
 
@@ -144,7 +148,7 @@ Deno.serve(async (req: Request) => {
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
           <h2 style="margin: 0 0 12px; color: #111827;">Verify your university email</h2>
           <p style="margin: 0 0 20px; color: #374151; font-size: 15px; line-height: 1.5;">
-            Enter this 6-digit code in the BTDT app to verify <strong>${eduEmail}</strong>:
+            Enter this 6-digit code in the BTDT app to verify your university email address:
           </p>
           <div style="font-size: 32px; font-weight: 700; letter-spacing: 6px; text-align: center; padding: 16px; background: #F3F4F6; border-radius: 12px; color: #111827;">
             ${code}
@@ -161,8 +165,14 @@ Deno.serve(async (req: Request) => {
   if (!emailRes.ok) {
     const errText = await emailRes.text().catch(() => "");
     console.error("Resend API error:", emailRes.status, errText);
-    // Clean up inserted OTP so the user isn't blocked by cooldown on delivery failure
-    await admin.from("edu_otp_codes").delete().eq("id", inserted.id);
+    // Consume (do NOT delete) failed OTP so it cannot be verified AND rate limits remain enforced.
+    const { error: invalidateError } = await admin
+      .from("edu_otp_codes")
+      .update({ consumed_at: new Date().toISOString() })
+      .eq("id", insertedId);
+    if (invalidateError) {
+      console.error("edu_otp_codes invalidate-on-failure error:", invalidateError);
+    }
     return jsonResponse(
       { error: "Failed to send verification email. Please check the address and try again." },
       502,

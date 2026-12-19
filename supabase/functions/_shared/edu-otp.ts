@@ -65,12 +65,28 @@ export function isAcademicEmail(rawEmail: string): boolean {
     return true;
   }
 
-  for (const allowed of ACADEMIC_INSTITUTION_DOMAINS) {
-    if (domain === allowed || domain.endsWith(`.${allowed}`)) {
-      return true;
-    }
+  return ACADEMIC_INSTITUTION_DOMAINS.has(domain);
+}
+
+export const MIN_OTP_PEPPER_LENGTH = 16;
+
+export function getOtpPepper(): string {
+  const pepper = Deno.env.get("EDU_OTP_PEPPER");
+  if (!pepper || pepper.length < MIN_OTP_PEPPER_LENGTH) {
+    throw new Error(
+      `EDU_OTP_PEPPER must be configured and at least ${MIN_OTP_PEPPER_LENGTH} characters long.`,
+    );
   }
-  return false;
+  return pepper;
+}
+
+export function hasValidOtpPepper(): boolean {
+  const pepper = Deno.env.get("EDU_OTP_PEPPER");
+  return typeof pepper === "string" && pepper.length >= MIN_OTP_PEPPER_LENGTH;
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function generateSixDigitOtp(): string {
@@ -90,7 +106,7 @@ export async function hashOtp(
   eduEmail: string,
   code: string,
 ): Promise<string> {
-  const pepper = Deno.env.get("EDU_OTP_PEPPER") ?? "";
+  const pepper = getOtpPepper();
   const input = `${userId.toLowerCase()}:${normalizeEmail(eduEmail)}:${code.trim()}:${pepper}`;
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
