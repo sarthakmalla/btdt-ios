@@ -12,6 +12,10 @@ Single end-to-end setup and upgrade checklist for **BTDT iOS** and **BTDT Web**.
 - [ ] In **Authentication → Providers / URL Configuration**:
   - Enable **Email** and **Google** (add redirect URL `btdt://auth-callback`).
   - Enable **Apple** if using Sign in with Apple on physical devices.
+- [ ] In **Authentication → Sessions / JWT Settings** (required for server-side token revocation):
+  - **Refresh Token Rotation:** **ON** (prevents replay of rotated refresh tokens; keep **Reuse Interval** at `10` seconds or lower).
+  - **JWT Expiry Limit:** `3600` seconds (1 hour) or shorter so revoked access tokens expire quickly.
+  - **Time-box user sessions / Inactivity timeout:** set maximum session/refresh token lifetimes (e.g., 30 days max, 7 days idle) to bound unrevoked device sessions. Note: iOS `signOut()` sends best-effort `POST /auth/v1/logout?scope=global` before clearing Keychain tokens so all refresh tokens for the user are revoked server-side.
 
 ## 2. Canonical Schema Install (Fresh Project)
 - [ ] Open **SQL Editor → New Query** and load [`docs/supabase_schema.sql`](./supabase_schema.sql).

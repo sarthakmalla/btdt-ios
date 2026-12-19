@@ -404,7 +404,7 @@ final class SupabaseService: ObservableObject {
             }
             if http.statusCode == 400 || http.statusCode == 401 {
                 let expiredUid = self.currentUserId
-                self.signOut()
+                self.signOut(revokeRemote: false)
                 let userInfo: [AnyHashable: Any]? = expiredUid.map { ["uid": $0] }
                 NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil, userInfo: userInfo)
                 return false
@@ -1127,11 +1127,65 @@ final class SupabaseService: ObservableObject {
         return try JSONDecoder().decode([RemoteGroupMembership].self, from: data)
     }
 
-    func signOut() {
+    func signOut(revokeRemote: Bool = true) {
+        let tokenToRevoke = accessToken
+        let refreshToRevoke = refreshToken
+        let logoutRequest: URLRequest? = {
+            guard revokeRemote,
+                  SupabaseConfig.isConfigured,
+                  let token = tokenToRevoke, !token.isEmpty,
+                  var req = makeRequest(path: "/auth/v1/logout?scope=global", method: "POST", useAuthHeader: false) else {
+                return nil
+            }
+            req.timeoutInterval = 5
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            return req
+        }()
+        let refreshRequest: URLRequest? = {
+            guard revokeRemote,
+                  SupabaseConfig.isConfigured,
+                  let rt = refreshToRevoke, !rt.isEmpty,
+                  let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]),
+                  var req = makeRequest(path: "/auth/v1/token?grant_type=refresh_token", method: "POST", body: body, useAuthHeader: false) else {
+                return nil
+            }
+            req.timeoutInterval = 5
+            return req
+        }()
+        let retryLogoutTemplate = revokeRemote && SupabaseConfig.isConfigured
+            ? makeRequest(path: "/auth/v1/logout?scope=global", method: "POST", useAuthHeader: false)
+            : nil
+
         accessToken = nil
         refreshToken = nil
+        recoveryAccessToken = nil
+        pendingEmailConfirmation = nil
         currentUserId = nil
         currentRole = "student"
+
+        guard logoutRequest != nil || refreshRequest != nil else { return }
+        Task {
+            var needsRefresh = (logoutRequest == nil)
+            if let req = logoutRequest,
+               let (_, res) = try? await URLSession.shared.data(for: req),
+               let http = res as? HTTPURLResponse,
+               http.statusCode == 401 {
+                needsRefresh = true
+            }
+            guard needsRefresh,
+                  let rReq = refreshRequest,
+                  let (data, res) = try? await URLSession.shared.data(for: rReq),
+                  let http = res as? HTTPURLResponse,
+                  http.statusCode < 400,
+                  let auth = try? JSONDecoder().decode(AuthResponse.self, from: data),
+                  let freshToken = auth.access_token, !freshToken.isEmpty,
+                  var retryReq = retryLogoutTemplate else {
+                return
+            }
+            retryReq.timeoutInterval = 5
+            retryReq.setValue("Bearer \(freshToken)", forHTTPHeaderField: "Authorization")
+            _ = try? await URLSession.shared.data(for: retryReq)
+        }
     }
 
     func saveProfileDetails(
