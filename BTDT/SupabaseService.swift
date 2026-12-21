@@ -465,6 +465,9 @@ final class SupabaseService: ObservableObject {
             if let pgCode = errObj["code"] as? String {
                 info["pgCode"] = pgCode
             }
+            if let authErrorCode = errObj["error_code"] as? String {
+                info["authErrorCode"] = authErrorCode
+            }
             throw NSError(domain: "SupabaseAPI", code: http.statusCode, userInfo: info)
         }
         return data
@@ -489,17 +492,109 @@ final class SupabaseService: ObservableObject {
         let user_metadata: AuthUserMetadata?
     }
 
+    enum AuthErrorContext {
+        case signIn
+        case signUp
+        case passwordResetRequest
+        case passwordResetVerify
+        case passwordResetComplete
+        case resendConfirmation
+        case oauthGoogle
+        case oauthApple
+    }
+
+    static func userFacingAuthError(_ error: Error, context: AuthErrorContext) -> String {
+        let nsErr = error as NSError
+        if nsErr.domain == NSURLErrorDomain {
+            return "Unable to connect. Check your internet connection and try again."
+        }
+        if nsErr.domain == "SupabaseAuth" || nsErr.domain == "SupabaseRecovery" {
+            return nsErr.localizedDescription
+        }
+        let code = nsErr.code
+        let raw = nsErr.localizedDescription.lowercased()
+        let errCode = ((nsErr.userInfo["authErrorCode"] as? String) ?? (nsErr.userInfo["pgCode"] as? String) ?? "").lowercased()
+
+        if code == 429 || errCode.contains("rate_limit") || raw.contains("rate limit") || raw.contains("too many requests") {
+            return "Too many attempts. Please wait a moment and try again."
+        }
+
+        switch context {
+        case .signIn:
+            if errCode == "email_not_confirmed" || raw.contains("email not confirmed") {
+                return "Please verify your email address before signing in."
+            }
+            if code == 400 || code == 401 || code == 422 || errCode == "invalid_credentials" || raw.contains("invalid login") || raw.contains("invalid_grant") {
+                return "Invalid email or password."
+            }
+            return "Sign-in failed. Please try again."
+
+        case .signUp:
+            if errCode == "weak_password" || raw.contains("weak_password") || (raw.contains("password") && (raw.contains("short") || raw.contains("weak") || raw.contains("character") || raw.contains("leaked") || raw.contains("pwned") || raw.contains("breach"))) {
+                return "Password does not meet security requirements. Choose a stronger password."
+            }
+            if errCode == "user_already_exists" || raw.contains("already registered") || raw.contains("already exists") {
+                return "Unable to complete sign-up. If you already have an account, try signing in or resetting your password."
+            }
+            return "Unable to create account right now. Please try again."
+
+        case .passwordResetRequest:
+            return "Unable to process your request right now. Please try again."
+
+        case .passwordResetVerify:
+            if code == 400 || code == 401 || code == 403 || code == 422 {
+                return "This reset code is invalid or expired. Check the code or request a new one."
+            }
+            return "Could not verify reset code. Please try again."
+
+        case .passwordResetComplete:
+            if code == 401 || code == 403 {
+                return "Your reset session expired before saving. Request a new code."
+            }
+            if code == 422 || errCode == "weak_password" || errCode == "same_password" || raw.contains("password") {
+                return "Password does not meet security requirements or matches your current password. Choose a different, stronger password."
+            }
+            return "Could not update password. Please try again."
+
+        case .resendConfirmation:
+            return "Unable to process your request right now. Please try again."
+
+        case .oauthGoogle:
+            return "Google sign-in could not be completed. Please try again."
+
+        case .oauthApple:
+            return "Apple sign-in could not be completed. Please try again."
+        }
+    }
+
+    private func mappedAuthError(_ error: Error, context: AuthErrorContext, domain: String = "SupabaseAuth") -> NSError {
+        let nsErr = error as NSError
+        let msg = Self.userFacingAuthError(error, context: context)
+        return NSError(domain: domain, code: nsErr.code, userInfo: [NSLocalizedDescriptionKey: msg])
+    }
+
     func signIn(email: String, password: String) async throws -> RemoteProfile? {
         guard SupabaseConfig.isConfigured else { return nil }
         let body = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
         guard let req = makeRequest(path: "/auth/v1/token?grant_type=password", method: "POST", body: body, useAuthHeader: false) else { return nil }
-        let data = try await perform(req, retryOnUnauthorized: false)
-        let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        let auth: AuthResponse
+        do {
+            let data = try await perform(req, retryOnUnauthorized: false)
+            auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        } catch {
+            throw mappedAuthError(error, context: .signIn)
+        }
         self.accessToken = auth.access_token
         self.refreshToken = auth.refresh_token
         self.currentUserId = auth.user?.id
         if let uid = auth.user?.id {
-            if let existing = try await fetchMyProfile() {
+            let existing: RemoteProfile?
+            do {
+                existing = try await fetchMyProfile()
+            } catch {
+                throw mappedAuthError(error, context: .signIn)
+            }
+            if let existing {
                 self.currentRole = existing.role
                 return existing
             }
@@ -511,7 +606,7 @@ final class SupabaseService: ObservableObject {
                 "email": email,
                 "full_name": fallbackName,
                 "role": "student",
-                "status": "pending"
+                "status": "approved"
             ]
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
@@ -519,7 +614,7 @@ final class SupabaseService: ObservableObject {
                 _ = try? await perform(iReq)
             }
             self.currentRole = "student"
-            return RemoteProfile(id: uid, email: email, full_name: fallbackName, role: "student", status: "pending")
+            return RemoteProfile(id: uid, email: email, full_name: fallbackName, role: "student", status: "approved")
         }
         return nil
     }
@@ -535,8 +630,13 @@ final class SupabaseService: ObservableObject {
         ])
         let encodedRedirect = "https%3A%2F%2Fbtdt.study%2Fauth-callback"
         guard let req = makeRequest(path: "/auth/v1/signup?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
-        let data = try await perform(req, retryOnUnauthorized: false)
-        let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        let auth: AuthResponse
+        do {
+            let data = try await perform(req, retryOnUnauthorized: false)
+            auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        } catch {
+            throw mappedAuthError(error, context: .signUp)
+        }
         self.accessToken = auth.access_token
         self.refreshToken = auth.refresh_token
         self.currentUserId = auth.user?.id
@@ -548,13 +648,17 @@ final class SupabaseService: ObservableObject {
                 "email": email,
                 "full_name": fullName,
                 "role": "student",
-                "status": "pending"
+                "status": "approved"
             ]
             if !homeCountry.isEmpty { profilePayload["home_country"] = homeCountry }
             let pBody = try JSONSerialization.data(withJSONObject: profilePayload)
             if var pReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: pBody) {
                 pReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-                try await perform(pReq)
+                do {
+                    try await perform(pReq)
+                } catch {
+                    throw mappedAuthError(error, context: .signUp)
+                }
             }
         }
     }
@@ -565,8 +669,12 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured else { return }
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let body = try JSONSerialization.data(withJSONObject: ["email": clean])
-        guard let req = makeRequest(path: "/auth/v1/recover", method: "POST", body: body, useAuthHeader: false) else { return }
-        try await perform(req, retryOnUnauthorized: false)
+        guard let req = makeRequest(path: "/functions/v1/send-recovery-otp", method: "POST", body: body, useAuthHeader: false) else { return }
+        do {
+            try await perform(req, retryOnUnauthorized: false)
+        } catch {
+            throw mappedAuthError(error, context: .passwordResetRequest)
+        }
     }
 
     func verifyPasswordResetOTP(email: String, code: String) async throws {
@@ -592,10 +700,9 @@ final class SupabaseService: ObservableObject {
 
         let body = try JSONSerialization.data(withJSONObject: [
             "email": cleanEmail,
-            "token": cleanCode,
-            "type": "recovery"
+            "code": cleanCode
         ])
-        guard let req = makeRequest(path: "/auth/v1/verify", method: "POST", body: body, useAuthHeader: false) else {
+        guard let req = makeRequest(path: "/functions/v1/verify-recovery-otp", method: "POST", body: body, useAuthHeader: false) else {
             let msg = "Could not verify reset code."
             recoveryError = msg
             throw NSError(domain: "SupabaseRecovery", code: 400, userInfo: [NSLocalizedDescriptionKey: msg])
@@ -617,12 +724,7 @@ final class SupabaseService: ObservableObject {
             if err.domain == "SupabaseRecovery" {
                 throw err
             }
-            let msg: String
-            if err.code == 400 || err.code == 401 || err.code == 403 || err.code == 422 {
-                msg = "This reset code is invalid or expired. Check the code or request a new one."
-            } else {
-                msg = err.localizedDescription
-            }
+            let msg = Self.userFacingAuthError(err, context: .passwordResetVerify)
             recoveryError = msg
             throw NSError(domain: "SupabaseRecovery", code: err.code, userInfo: [NSLocalizedDescriptionKey: msg])
         }
@@ -637,7 +739,11 @@ final class SupabaseService: ObservableObject {
             "email": clean
         ])
         guard let req = makeRequest(path: "/auth/v1/resend?redirect_to=\(encodedRedirect)", method: "POST", body: body, useAuthHeader: false) else { return }
-        try await perform(req, retryOnUnauthorized: false)
+        do {
+            try await perform(req, retryOnUnauthorized: false)
+        } catch {
+            throw mappedAuthError(error, context: .resendConfirmation)
+        }
     }
 
     nonisolated static func isPasswordRecoveryURL(_ url: URL) -> Bool {
@@ -730,7 +836,7 @@ final class SupabaseService: ObservableObject {
         }
 
         guard SupabaseConfig.isConfigured else {
-            let fallback = RemoteProfile(id: currentUserId ?? UUID().uuidString, email: "", full_name: "Student", role: "student", status: "pending")
+            let fallback = RemoteProfile(id: currentUserId ?? UUID().uuidString, email: "", full_name: "Student", role: "student", status: "approved")
             return .verified(fallback)
         }
 
@@ -812,7 +918,7 @@ final class SupabaseService: ObservableObject {
             "email": email,
             "full_name": resolvedName,
             "role": "student",
-            "status": "pending"
+            "status": "approved"
         ]
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
@@ -820,7 +926,7 @@ final class SupabaseService: ObservableObject {
             _ = try? await perform(iReq)
         }
         self.currentRole = "student"
-        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "pending")
+        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "approved")
     }
 
     func handlePasswordRecoveryURL(_ url: URL) async {
@@ -907,11 +1013,16 @@ final class SupabaseService: ObservableObject {
         do {
             try await perform(req, retryOnUnauthorized: false)
         } catch let err as NSError {
+            let mapped = mappedAuthError(err, context: .passwordResetComplete, domain: "SupabaseRecovery")
             if err.code == 401 || err.code == 403 {
                 recoveryAccessToken = nil
-                recoveryError = "Your reset session expired before saving. Request a new code."
+                recoveryError = mapped.localizedDescription
             }
-            throw err
+            throw mapped
+        }
+        if var logoutReq = makeRequest(path: "/auth/v1/logout?scope=global", method: "POST", useAuthHeader: false) {
+            logoutReq.setValue("Bearer \(recoveryToken)", forHTTPHeaderField: "Authorization")
+            _ = try? await perform(logoutReq, retryOnUnauthorized: false)
         }
         recoveryAccessToken = nil
         recoveryError = nil
@@ -973,29 +1084,38 @@ final class SupabaseService: ObservableObject {
 
         let queryParams = parseCallbackParams(callbackURL.query)
         let fragmentParams = parseCallbackParams(callbackURL.fragment)
-        if let errDesc = queryParams["error_description"] ?? fragmentParams["error_description"] ?? queryParams["error"] ?? fragmentParams["error"] {
-            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: errDesc])
+        if queryParams["error_description"] != nil || fragmentParams["error_description"] != nil || queryParams["error"] != nil || fragmentParams["error"] != nil {
+            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
 
         if let code = queryParams["code"] {
             let body = try JSONSerialization.data(withJSONObject: ["auth_code": code, "code_verifier": pkce.verifier])
             guard let exchReq = makeRequest(path: "/auth/v1/token?grant_type=pkce", method: "POST", body: body, useAuthHeader: false) else { return nil }
-            let data = try await perform(exchReq, retryOnUnauthorized: false)
-            let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
-            self.accessToken = auth.access_token
-            self.refreshToken = auth.refresh_token
+            do {
+                let data = try await perform(exchReq, retryOnUnauthorized: false)
+                let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+                self.accessToken = auth.access_token
+                self.refreshToken = auth.refresh_token
+            } catch {
+                throw mappedAuthError(error, context: .oauthGoogle)
+            }
         } else if let token = fragmentParams["access_token"] {
             self.accessToken = token
             if let rt = fragmentParams["refresh_token"] { self.refreshToken = rt }
         } else {
-            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in did not return a session code or token."])
+            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
 
         guard let userReq = makeRequest(path: "/auth/v1/user") else {
-            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to request signed-in Google user."])
+            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
-        let uData = try await perform(userReq)
-        let user = try JSONDecoder().decode(AuthUser.self, from: uData)
+        let user: AuthUser
+        do {
+            let uData = try await perform(userReq)
+            user = try JSONDecoder().decode(AuthUser.self, from: uData)
+        } catch {
+            throw mappedAuthError(error, context: .oauthGoogle)
+        }
         self.currentUserId = user.id
         let email = user.email ?? ""
         let metaName = user.user_metadata?.full_name ?? user.user_metadata?.name ?? ""
@@ -1016,7 +1136,7 @@ final class SupabaseService: ObservableObject {
             "email": email,
             "full_name": resolvedName,
             "role": "student",
-            "status": "pending"
+            "status": "approved"
         ]
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
@@ -1024,7 +1144,7 @@ final class SupabaseService: ObservableObject {
             _ = try? await perform(iReq)
         }
         self.currentRole = "student"
-        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "pending")
+        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "approved")
     }
 
     func signInWithApple(idToken: String, fullName: String, email: String) async throws -> RemoteProfile? {
@@ -1034,8 +1154,13 @@ final class SupabaseService: ObservableObject {
             "id_token": idToken
         ])
         guard let req = makeRequest(path: "/auth/v1/token?grant_type=id_token", method: "POST", body: body, useAuthHeader: false) else { return nil }
-        let data = try await perform(req, retryOnUnauthorized: false)
-        let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        let auth: AuthResponse
+        do {
+            let data = try await perform(req, retryOnUnauthorized: false)
+            auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        } catch {
+            throw mappedAuthError(error, context: .oauthApple)
+        }
         self.accessToken = auth.access_token
         self.refreshToken = auth.refresh_token
         self.currentUserId = auth.user?.id
@@ -1057,7 +1182,7 @@ final class SupabaseService: ObservableObject {
                 "email": resolvedEmail,
                 "full_name": resolvedName,
                 "role": "student",
-                "status": "pending"
+                "status": "approved"
             ]
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
@@ -1065,7 +1190,7 @@ final class SupabaseService: ObservableObject {
                 _ = try? await perform(iReq)
             }
             self.currentRole = "student"
-            return RemoteProfile(id: uid, email: resolvedEmail, full_name: resolvedName, role: "student", status: "pending")
+            return RemoteProfile(id: uid, email: resolvedEmail, full_name: resolvedName, role: "student", status: "approved")
         }
         return nil
     }

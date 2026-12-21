@@ -84,14 +84,20 @@ struct AuthView: View {
             defer { isSubmitting = false }
             do {
                 if let profile = try await SupabaseService.shared.signIn(email: trimmedEmail, password: password) {
+                    password = ""
+                    confirmPassword = ""
                     store.applyRemoteProfile(profile)
                     let displayName = profile.full_name.isEmpty ? (store.userName.isEmpty ? "Student" : store.userName) : profile.full_name
                     store.completeAuth(name: displayName, email: trimmedEmail, admin: profile.role == "admin")
                 } else {
+                    password = ""
+                    confirmPassword = ""
                     errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                password = ""
+                confirmPassword = ""
+                errorMessage = SupabaseService.userFacingAuthError(error, context: .signIn)
             }
         }
     }
@@ -146,10 +152,14 @@ struct AuthView: View {
                     acceptedTerms = false
                     mode = .signIn
                 } else {
+                    password = ""
+                    confirmPassword = ""
                     store.completeAuth(name: fullName, email: trimmedEmail)
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                password = ""
+                confirmPassword = ""
+                errorMessage = SupabaseService.userFacingAuthError(error, context: .signUp)
             }
         }
     }
@@ -174,6 +184,7 @@ struct AuthView: View {
                                 errorMessage = nil
                                 infoMessage = nil
                                 password = ""
+                                confirmPassword = ""
                                 mode = .signIn
                             }
                         } label: {
@@ -266,6 +277,8 @@ struct AuthView: View {
                         HStack {
                             Spacer()
                             Button(String(localized: "auth.action.forgot_password", defaultValue: "Forgot password?")) {
+                                password = ""
+                                confirmPassword = ""
                                 resetEmail = email
                                 showForgotPassword = true
                             }
@@ -504,6 +517,8 @@ struct AuthView: View {
                 HStack(spacing: 10) {
                     Button {
                         guard !isSubmitting else { return }
+                        password = ""
+                        confirmPassword = ""
                         isSubmitting = true
                         errorMessage = nil
                         Task {
@@ -515,7 +530,10 @@ struct AuthView: View {
                                     store.completeAuth(name: name, email: profile.email ?? "", admin: profile.role == "admin")
                                 }
                             } catch {
-                                errorMessage = error.localizedDescription
+                                let nsErr = error as NSError
+                                if !(nsErr.domain == ASWebAuthenticationSessionError.errorDomain && nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue) {
+                                    errorMessage = SupabaseService.userFacingAuthError(error, context: .oauthGoogle)
+                                }
                             }
                         }
                     } label: {
@@ -534,6 +552,8 @@ struct AuthView: View {
                     .disabled(isSubmitting)
 
                     SignInWithAppleButton(.continue) { request in
+                        password = ""
+                        confirmPassword = ""
                         request.requestedScopes = [.fullName, .email]
                     } onCompletion: { result in
                         guard !isSubmitting else { return }
@@ -567,12 +587,14 @@ struct AuthView: View {
                                             errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                                         }
                                     } catch {
-                                        errorMessage = error.localizedDescription
+                                        errorMessage = SupabaseService.userFacingAuthError(error, context: .oauthApple)
                                     }
                                 }
                             }
                         case .failure(let err):
-                            errorMessage = err.localizedDescription
+                            if (err as? ASAuthorizationError)?.code != .canceled {
+                                errorMessage = SupabaseService.userFacingAuthError(err, context: .oauthApple)
+                            }
                         }
                     }
                     .signInWithAppleButtonStyle(.black)
@@ -646,6 +668,10 @@ struct AuthView: View {
             .presentationDetents([.medium, .large])
             .preferredColorScheme(.light)
         }
+        .onDisappear {
+            password = ""
+            confirmPassword = ""
+        }
     }
 }
 
@@ -715,10 +741,10 @@ struct ForgotPasswordOTPSheet: View {
                 otpCode = ""
                 step = .verifyCode
                 infoMessage = isResend
-                    ? String(localized: "auth.reset.code_resent", defaultValue: "A new 6-digit code was sent to \(target).")
-                    : String(localized: "auth.reset.code_sent", defaultValue: "We sent a 6-digit code to \(target).")
+                    ? String(localized: "auth.reset.code_resent", defaultValue: "If an account exists for that email, a new 6-digit code has been sent.")
+                    : String(localized: "auth.reset.code_sent", defaultValue: "If an account exists for that email, a 6-digit code has been sent.")
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = SupabaseService.userFacingAuthError(error, context: .passwordResetRequest)
             }
         }
     }
@@ -739,7 +765,7 @@ struct ForgotPasswordOTPSheet: View {
                 try await supabase.verifyPasswordResetOTP(email: cleanEmail, code: digits)
                 step = .setNewPassword
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = SupabaseService.userFacingAuthError(error, context: .passwordResetVerify)
             }
         }
     }
@@ -761,9 +787,13 @@ struct ForgotPasswordOTPSheet: View {
             defer { isLoading = false }
             do {
                 try await supabase.completePasswordReset(newPassword: newPassword)
+                newPassword = ""
+                confirmPassword = ""
                 onComplete()
             } catch {
-                errorMessage = error.localizedDescription
+                newPassword = ""
+                confirmPassword = ""
+                errorMessage = SupabaseService.userFacingAuthError(error, context: .passwordResetComplete)
             }
         }
     }
@@ -1038,6 +1068,9 @@ struct ForgotPasswordOTPSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
+                        newPassword = ""
+                        confirmPassword = ""
+                        otpCode = ""
                         supabase.dismissPasswordReset()
                         onComplete()
                     }
@@ -1049,6 +1082,11 @@ struct ForgotPasswordOTPSheet: View {
                 if email.isEmpty {
                     email = initialEmail
                 }
+            }
+            .onDisappear {
+                newPassword = ""
+                confirmPassword = ""
+                otpCode = ""
             }
         }
         .presentationDetents([.medium, .large])
@@ -1068,6 +1106,8 @@ struct PasswordResetSheet: View {
     @State private var resendStatus: String? = nil
     @State private var resendSucceeded = false
     @State private var isResending = false
+    @State private var resendOtpCode = ""
+    @State private var isVerifyingCode = false
 
     private var passwordStrength: Int {
         var score = 0
@@ -1099,11 +1139,15 @@ struct PasswordResetSheet: View {
             defer { isUpdating = false }
             do {
                 try await supabase.completePasswordReset(newPassword: newPassword)
+                newPassword = ""
+                confirmPassword = ""
                 let notice = supabase.passwordResetSuccessNotice
                 store.signOut()
                 supabase.passwordResetSuccessNotice = notice
             } catch {
-                submitError = error.localizedDescription
+                newPassword = ""
+                confirmPassword = ""
+                submitError = SupabaseService.userFacingAuthError(error, context: .passwordResetComplete)
             }
         }
     }
@@ -1214,7 +1258,7 @@ struct PasswordResetSheet: View {
                             Text(String(localized: "auth.reset.expired_title", defaultValue: "Reset Link Expired or Invalid"))
                                 .font(.title3.bold())
                         }
-                        Text(supabase.recoveryError ?? String(localized: "auth.reset.expired_subtitle", defaultValue: "This password reset link has expired or was already used. Enter your email to receive a new link."))
+                        Text(supabase.recoveryError ?? String(localized: "auth.reset.expired_subtitle", defaultValue: "This password reset session has expired or was already used. Enter your email to receive a new 6-digit reset code."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
@@ -1248,11 +1292,12 @@ struct PasswordResetSheet: View {
                                 defer { isResending = false }
                                 do {
                                     try await supabase.resetPassword(email: target)
+                                    resendOtpCode = ""
                                     resendSucceeded = true
-                                    resendStatus = String(localized: "auth.reset.new_link_sent", defaultValue: "New reset link sent to \(target).")
+                                    resendStatus = String(localized: "auth.reset.code_resent", defaultValue: "If an account exists for that email, a new 6-digit code has been sent.")
                                 } catch {
                                     resendSucceeded = false
-                                    resendStatus = error.localizedDescription
+                                    resendStatus = SupabaseService.userFacingAuthError(error, context: .passwordResetRequest)
                                 }
                             }
                         } label: {
@@ -1260,7 +1305,7 @@ struct PasswordResetSheet: View {
                                 if isResending {
                                     ProgressView().tint(.white)
                                 } else {
-                                    Text(String(localized: "auth.reset.send_new_button", defaultValue: "Send New Reset Link"))
+                                    Text(String(localized: "auth.reset.send_new_code_button", defaultValue: "Send New Reset Code"))
                                         .font(.headline)
                                 }
                             }
@@ -1271,7 +1316,59 @@ struct PasswordResetSheet: View {
                             .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .disabled(isResending)
+                        .disabled(isResending || isVerifyingCode)
+
+                        if resendSucceeded {
+                            TextField(String(localized: "auth.reset.code_placeholder", defaultValue: "6-digit code"), text: $resendOtpCode)
+                                .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
+                                .onChange(of: resendOtpCode) { _, newValue in
+                                    let digits = String(newValue.filter(\.isNumber).prefix(6))
+                                    if digits != newValue { resendOtpCode = digits }
+                                }
+                                .padding(14)
+                                .background(Color.cardSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.8))
+
+                            Button {
+                                let target = resendEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let digits = resendOtpCode.filter(\.isNumber)
+                                guard digits.count == 6 else {
+                                    resendSucceeded = true
+                                    resendStatus = String(localized: "auth.reset.invalid_code", defaultValue: "Enter the 6-digit code from your email.")
+                                    return
+                                }
+                                guard !isVerifyingCode else { return }
+                                isVerifyingCode = true
+                                resendStatus = nil
+                                Task {
+                                    defer { isVerifyingCode = false }
+                                    do {
+                                        try await supabase.verifyPasswordResetOTP(email: target, code: digits)
+                                        resendOtpCode = ""
+                                    } catch {
+                                        resendStatus = SupabaseService.userFacingAuthError(error, context: .passwordResetVerify)
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if isVerifyingCode {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Text(String(localized: "auth.reset.verify_code_button", defaultValue: "Verify Code"))
+                                            .font(.headline)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Color.crimzon.opacity(isVerifyingCode ? 0.6 : 1.0))
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isVerifyingCode || resendOtpCode.filter(\.isNumber).count != 6)
+                        }
                     }
                 }
                 .padding(20)
@@ -1282,7 +1379,11 @@ struct PasswordResetSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { supabase.dismissPasswordReset() }
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
+                        newPassword = ""
+                        confirmPassword = ""
+                        supabase.dismissPasswordReset()
+                    }
                         .foregroundStyle(Color.crimzon)
                 }
                 .hideGlassBackground()
@@ -1291,6 +1392,10 @@ struct PasswordResetSheet: View {
                 if resendEmail.isEmpty, !store.userEmail.isEmpty {
                     resendEmail = store.userEmail
                 }
+            }
+            .onDisappear {
+                newPassword = ""
+                confirmPassword = ""
             }
         }
         .presentationDetents([.medium, .large])
@@ -1305,6 +1410,8 @@ struct EmailConfirmationErrorSheet: View {
     @State private var resendStatus: String? = nil
     @State private var resendSucceeded = false
     @State private var isResending = false
+    @State private var resendOtpCode = ""
+    @State private var isVerifyingCode = false
 
     private func isValidEmail(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1359,10 +1466,10 @@ struct EmailConfirmationErrorSheet: View {
                             do {
                                 try await supabase.resendConfirmationEmail(email: target)
                                 resendSucceeded = true
-                                resendStatus = String(localized: "auth.confirm.new_email_sent", defaultValue: "New confirmation email sent to \(target).")
+                                resendStatus = String(localized: "auth.confirm.new_email_sent", defaultValue: "If an account exists for that email, a new confirmation email has been sent.")
                             } catch {
                                 resendSucceeded = false
-                                resendStatus = error.localizedDescription
+                                resendStatus = SupabaseService.userFacingAuthError(error, context: .resendConfirmation)
                             }
                         }
                     } label: {
@@ -2205,10 +2312,6 @@ struct StudentOnboardingView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                }
-
-                if isEditingProfile {
-                    AcademicVerificationCard(context: .profile)
                 }
 
                 if let saveError {
