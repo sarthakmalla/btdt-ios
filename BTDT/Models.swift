@@ -808,6 +808,8 @@ final class BTDTStore: ObservableObject {
         let nextUni = targetUniversity ?? self.targetUniversity
         let nextStage = studentStage ?? self.studentStage
         let nextBio = studentBio ?? self.studentBio
+        // Client-side UX cap only; Postgres profiles_bio_max_len_chk is the server authority.
+        try SupabaseService.validateMaxLength(nextBio, max: SupabaseService.ClientInputLimits.profileBio, fieldName: "Bio")
         let uniPayload = nextUndecided ? "Undecided (\(nextCountry))" : nextUni
         let roleParam: String? = isAdmin ? nil : "student"
         try await SupabaseService.shared.saveProfileDetails(
@@ -830,6 +832,8 @@ final class BTDTStore: ObservableObject {
     }
 
     func syncMentorOnboardingToSupabase() async throws {
+        // Client-side UX cap only; Postgres profiles_bio_max_len_chk is the server authority.
+        try SupabaseService.validateMaxLength(mentorBio, max: SupabaseService.ClientInputLimits.profileBio, fieldName: "Bio")
         let roleParam: String? = isAdmin ? nil : "mentor"
         try await SupabaseService.shared.saveProfileDetails(
             role: roleParam,
@@ -1389,6 +1393,8 @@ final class BTDTStore: ObservableObject {
     }
 
     func addStudentCustomTask(phase: KitPhase, title: String) async throws {
+        // Client-side UX cap only; Postgres kit_tasks constraints are the server authority.
+        try SupabaseService.validateMaxLength(title, max: SupabaseService.ClientInputLimits.kitTaskTitle, fieldName: "Task title")
         let uid = SupabaseService.shared.currentUserId
         let newTask = KitTask(
             phase: phase,
@@ -1410,6 +1416,9 @@ final class BTDTStore: ObservableObject {
     }
 
     func addMentorChecklistTask(phase: KitPhase, title: String, subtitle: String, note: String, recipientEmail: String = "") async throws {
+        // Client-side UX caps only; Postgres kit_tasks constraints are the server authority.
+        try SupabaseService.validateMaxLength(title, max: SupabaseService.ClientInputLimits.kitTaskTitle, fieldName: "Task title")
+        try SupabaseService.validateMaxLength(note, max: SupabaseService.ClientInputLimits.kitTaskNote, fieldName: "Mentor note")
         let uid = SupabaseService.shared.currentUserId
         let targetUid = UUID(uuidString: recipientEmail) != nil ? recipientEmail : nil
         let task = KitTask(
@@ -1423,11 +1432,6 @@ final class BTDTStore: ObservableObject {
             mentorId: uid,
             isCustom: true
         )
-        // Only cache into local UserDefaults/store when the task belongs to the logged-in user
-        if targetUid == nil || targetUid == uid {
-            kitTasks.insert(task, at: 0)
-            saveCustomKitTasks(kitTasks, for: uid)
-        }
         try await SupabaseService.shared.upsertKitTask(
             id: task.id.uuidString.lowercased(),
             phase: phase.rawValue,
@@ -1438,6 +1442,11 @@ final class BTDTStore: ObservableObject {
             targetUserId: targetUid,
             mentorId: uid
         )
+        // Only cache into local UserDefaults/store when the task belongs to the logged-in user
+        if targetUid == nil || targetUid == uid {
+            kitTasks.insert(task, at: 0)
+            saveCustomKitTasks(kitTasks, for: uid)
+        }
         if let targetUid, targetUid != uid {
             let menteeName = mentorThreads.first(where: { $0.peer.remoteId == targetUid })?.peer.name
                 ?? mentorRequests.first(where: { $0.studentId == targetUid })?.studentName

@@ -418,7 +418,8 @@ final class SupabaseService: ObservableObject {
             if let newRt = auth.refresh_token { self.refreshToken = newRt }
             if let uid = auth.user?.id {
                 self.currentUserId = uid
-                if let pReq = self.makeRequest(path: "/rest/v1/profiles?select=\(publicProfileSelect)&id=eq.\(uid)&limit=1"),
+                let encodedUid = Self.encodePostgRESTFilterValue(uid)
+                if let pReq = self.makeRequest(path: "/rest/v1/profiles?select=\(publicProfileSelect)&id=eq.\(encodedUid)&limit=1"),
                    let pData = try? await self.perform(pReq, retryOnUnauthorized: false),
                    let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
                     self.currentRole = profile.role
@@ -428,6 +429,37 @@ final class SupabaseService: ObservableObject {
         }
         refreshTask = task
         return await task.value
+    }
+
+    // Client-side pre-send caps & PostgREST filter encoding are UX/hygiene guards only.
+    // The server (Postgres CHECK constraints, triggers, RLS, and Edge Functions) is the sole security authority.
+    enum ClientInputLimits {
+        static let chatMessage = 4000
+        static let peerGroupMessage = 2000
+        static let bookingSlotLabel = 120
+        static let bookingNotes = 1000
+        static let profileBio = 1000
+        static let kitTaskTitle = 200
+        static let kitTaskNote = 2000
+    }
+
+    private nonisolated static let postgRESTFilterValueAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
+
+    nonisolated static func encodePostgRESTFilterValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: postgRESTFilterValueAllowed) ?? value
+    }
+
+    nonisolated static func validateMaxLength(_ value: String, max: Int, fieldName: String) throws {
+        // Uses Unicode scalar count to align with Postgres char_length() while staying a client-only UX check.
+        guard value.unicodeScalars.count <= max else {
+            throw NSError(
+                domain: "SupabaseInput",
+                code: 400,
+                userInfo: [NSLocalizedDescriptionKey: "\(fieldName) must be at most \(max) characters."]
+            )
+        }
     }
 
     func makeRequest(path: String, method: String = "GET", body: Data? = nil, contentType: String = "application/json", useAuthHeader: Bool = true) -> URLRequest? {
@@ -1209,7 +1241,9 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured, !unique.isEmpty else { return [:] }
         var map: [String: RemoteProfile] = [:]
         for start in stride(from: 0, to: unique.count, by: 40) {
-            let chunk = unique[start..<min(start + 40, unique.count)].joined(separator: ",")
+            let chunk = unique[start..<min(start + 40, unique.count)]
+                .map(Self.encodePostgRESTFilterValue)
+                .joined(separator: ",")
             guard let req = makeRequest(path: "/rest/v1/profiles?select=\(publicProfileSelect)&id=in.(\(chunk))") else { continue }
             let data = try await perform(req)
             let listRes = try JSONDecoder().decode([RemoteProfile].self, from: data)
@@ -1239,7 +1273,8 @@ final class SupabaseService: ObservableObject {
         if let status { payload["status"] = status }
         if let eduVerified { payload["edu_verified"] = eduVerified }
         let body = try JSONSerialization.data(withJSONObject: payload)
-        guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(id)", method: "PATCH", body: body) else { return }
+        let encodedId = Self.encodePostgRESTFilterValue(id)
+        guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(encodedId)", method: "PATCH", body: body) else { return }
         try await perform(req)
     }
 
@@ -1336,6 +1371,10 @@ final class SupabaseService: ObservableObject {
         availableTz: String? = nil,
         calendarConnected: Bool? = nil
     ) async throws {
+        // Pre-send UX cap only; server enforces profiles_bio_max_len_chk.
+        if let bio {
+            try Self.validateMaxLength(bio, max: ClientInputLimits.profileBio, fieldName: "Bio")
+        }
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         var corePayload: [String: Any] = [:]
         if let fullName { corePayload["full_name"] = fullName }
@@ -1364,7 +1403,8 @@ final class SupabaseService: ObservableObject {
         guard !payload.isEmpty else { return }
 
         let body = try JSONSerialization.data(withJSONObject: payload)
-        guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: body) else { return }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(encodedUid)", method: "PATCH", body: body) else { return }
         do {
             try await perform(req)
         } catch {
@@ -1379,7 +1419,7 @@ final class SupabaseService: ObservableObject {
             guard isMissingColumn, payload.count > corePayload.count else { throw error }
             if !corePayload.isEmpty {
                 let fallbackBody = try JSONSerialization.data(withJSONObject: corePayload)
-                if let fallbackReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(uid)", method: "PATCH", body: fallbackBody) {
+                if let fallbackReq = makeRequest(path: "/rest/v1/profiles?id=eq.\(encodedUid)", method: "PATCH", body: fallbackBody) {
                     try await perform(fallbackReq)
                     return
                 }
@@ -1426,7 +1466,7 @@ final class SupabaseService: ObservableObject {
         guard SupabaseConfig.isConfigured else { return [] }
         var path = "/rest/v1/profiles?select=\(publicProfileSelect)&role=eq.mentor&status=eq.approved&order=aura.desc"
         if let uid = currentUserId, !uid.isEmpty {
-            path += "&id=neq.\(uid)"
+            path += "&id=neq.\(Self.encodePostgRESTFilterValue(uid))"
         }
         guard let req = makeRequest(path: path) else { return [] }
         let data = try await perform(req)
@@ -1434,8 +1474,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchChatThreads() async throws -> [RemoteChatThread] {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/chat_threads?or=(student_id.eq.\(uid),mentor_id.eq.\(uid))&order=created_at.desc") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return [] }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/chat_threads?or=(student_id.eq.\(encodedUid),mentor_id.eq.\(encodedUid))&order=created_at.desc") else {
             return []
         }
         let data = try await perform(req)
@@ -1448,7 +1489,9 @@ final class SupabaseService: ObservableObject {
         guard sId != mentorId else {
             throw NSError(domain: "SupabaseChat", code: 400, userInfo: [NSLocalizedDescriptionKey: "You cannot start a chat with yourself."])
         }
-        if let checkReq = makeRequest(path: "/rest/v1/chat_threads?student_id=eq.\(sId)&mentor_id=eq.\(mentorId)&limit=1") {
+        let encodedStudentId = Self.encodePostgRESTFilterValue(sId)
+        let encodedMentorId = Self.encodePostgRESTFilterValue(mentorId)
+        if let checkReq = makeRequest(path: "/rest/v1/chat_threads?student_id=eq.\(encodedStudentId)&mentor_id=eq.\(encodedMentorId)&limit=1") {
             let cData = try await perform(checkReq)
             if let existing = try? JSONDecoder().decode([RemoteChatThread].self, from: cData), let first = existing.first {
                 return first
@@ -1465,8 +1508,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchMessages(threadId: String) async throws -> [RemoteChatMessage] {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(path: "/rest/v1/chat_messages?thread_id=eq.\(threadId)&order=created_at.asc") else {
+        guard SupabaseConfig.isConfigured else { return [] }
+        let encodedThreadId = Self.encodePostgRESTFilterValue(threadId)
+        guard let req = makeRequest(path: "/rest/v1/chat_messages?thread_id=eq.\(encodedThreadId)&order=created_at.asc") else {
             return []
         }
         let data = try await perform(req)
@@ -1751,6 +1795,8 @@ final class SupabaseService: ObservableObject {
     }
 
     func sendChatMessage(threadId: String, text: String, imageUrl: String? = nil, pdfName: String? = nil, pdfUrl: String? = nil) async throws {
+        // Pre-send UX cap only; server enforces chat_messages length and moderation rules.
+        try Self.validateMaxLength(text, max: ClientInputLimits.chatMessage, fieldName: "Message")
         let validateChatAttachment: (String) throws -> String = { rawUrl in
             guard let objectPath = Self.validatedPrivateStorageObjectPath(from: rawUrl),
                   objectPath.hasPrefix("chat-attachments/") else {
@@ -1786,6 +1832,11 @@ final class SupabaseService: ObservableObject {
         slotLabel: String,
         notes: String
     ) async throws -> RemoteBooking? {
+        // Server is the sole authority for booking price/status and length enforcement (F-07);
+        // priceEur is ignored and never sent in the payload, and caps below are client UX guards only.
+        _ = priceEur
+        try Self.validateMaxLength(slotLabel, max: ClientInputLimits.bookingSlotLabel, fieldName: "Booking slot label")
+        try Self.validateMaxLength(notes, max: ClientInputLimits.bookingNotes, fieldName: "Booking notes")
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
         guard uid != mentorId else {
             throw NSError(domain: "SupabaseBooking", code: 400, userInfo: [NSLocalizedDescriptionKey: "You cannot book a session with yourself."])
@@ -1793,7 +1844,6 @@ final class SupabaseService: ObservableObject {
         let body = try JSONSerialization.data(withJSONObject: [
             "mentor_id": mentorId,
             "tier": tier,
-            "price_eur": priceEur,
             "scheduled_at": BTDTStore.iso8601String(from: scheduledAt),
             "slot_label": slotLabel,
             "notes": notes
@@ -1804,8 +1854,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchBookings() async throws -> [RemoteBooking] {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/bookings?or=(student_id.eq.\(uid),mentor_id.eq.\(uid))&order=created_at.desc") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return [] }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/bookings?or=(student_id.eq.\(encodedUid),mentor_id.eq.\(encodedUid))&order=created_at.desc") else {
             return []
         }
         let data = try await perform(req)
@@ -1815,7 +1866,8 @@ final class SupabaseService: ObservableObject {
     func updateBookingStatus(id: String, status: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["status": status])
-        guard let req = makeRequest(path: "/rest/v1/bookings?id=eq.\(id)", method: "PATCH", body: body) else { return }
+        let encodedId = Self.encodePostgRESTFilterValue(id)
+        guard let req = makeRequest(path: "/rest/v1/bookings?id=eq.\(encodedId)", method: "PATCH", body: body) else { return }
         try await perform(req)
     }
 
@@ -1842,8 +1894,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchMyGroupMemberships() async throws -> [RemoteGroupMembership] {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/group_memberships?user_id=eq.\(uid)") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return [] }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/group_memberships?user_id=eq.\(encodedUid)") else {
             return []
         }
         let data = try await perform(req)
@@ -1865,10 +1918,11 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchPeerGroupMessages(groupId: String) async throws -> [RemotePeerGroupMessage] {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(
-                path: "/rest/v1/peer_group_messages?group_id=eq.\(groupId)&select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)&order=created_at.asc"
-              ) else {
+        guard SupabaseConfig.isConfigured else { return [] }
+        let encodedGroupId = Self.encodePostgRESTFilterValue(groupId)
+        guard let req = makeRequest(
+            path: "/rest/v1/peer_group_messages?group_id=eq.\(encodedGroupId)&select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)&order=created_at.asc"
+        ) else {
             return []
         }
         let data = try await perform(req)
@@ -1876,6 +1930,8 @@ final class SupabaseService: ObservableObject {
     }
 
     func sendPeerGroupMessage(groupId: String, content: String) async throws -> RemotePeerGroupMessage? {
+        // Pre-send UX cap only; server enforces peer_group_messages length and moderation rules.
+        try Self.validateMaxLength(content, max: ClientInputLimits.peerGroupMessage, fieldName: "Message")
         guard SupabaseConfig.isConfigured, currentUserId != nil else { return nil }
         let body = try JSONSerialization.data(withJSONObject: [
             "kind": "group",
@@ -1892,10 +1948,11 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchPeerGroupMembers(groupId: String) async throws -> [RemotePeerGroupMember] {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(
-                path: "/rest/v1/group_memberships?group_id=eq.\(groupId)&status=eq.approved&select=id,group_id,user_id,status,member:profiles!user_id(id,full_name,role,home_country,target_university)&order=created_at.asc"
-              ) else {
+        guard SupabaseConfig.isConfigured else { return [] }
+        let encodedGroupId = Self.encodePostgRESTFilterValue(groupId)
+        guard let req = makeRequest(
+            path: "/rest/v1/group_memberships?group_id=eq.\(encodedGroupId)&status=eq.approved&select=id,group_id,user_id,status,member:profiles!user_id(id,full_name,role,home_country,target_university)&order=created_at.asc"
+        ) else {
             return []
         }
         let data = try await perform(req)
@@ -1919,26 +1976,29 @@ final class SupabaseService: ObservableObject {
     }
 
     func deletePeerGroupMessage(messageId: String) async throws {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(path: "/rest/v1/peer_group_messages?id=eq.\(messageId)", method: "DELETE") else {
+        guard SupabaseConfig.isConfigured else { return }
+        let encodedMessageId = Self.encodePostgRESTFilterValue(messageId)
+        guard let req = makeRequest(path: "/rest/v1/peer_group_messages?id=eq.\(encodedMessageId)", method: "DELETE") else {
             return
         }
         try await perform(req)
     }
 
     func dismissPeerGroupMessageReports(messageId: String) async throws {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(path: "/rest/v1/peer_group_message_reports?message_id=eq.\(messageId)", method: "DELETE") else {
+        guard SupabaseConfig.isConfigured else { return }
+        let encodedMessageId = Self.encodePostgRESTFilterValue(messageId)
+        guard let req = makeRequest(path: "/rest/v1/peer_group_message_reports?message_id=eq.\(encodedMessageId)", method: "DELETE") else {
             return
         }
         try await perform(req)
     }
 
     func fetchMentorReviews(mentorId: String) async throws -> [RemoteMentorReview] {
-        guard SupabaseConfig.isConfigured,
-              let req = makeRequest(
-                path: "/rest/v1/mentor_reviews?mentor_id=eq.\(mentorId)&select=id,booking_id,student_id,mentor_id,rating,comment,created_at,student:profiles!student_id(id,full_name)&order=created_at.desc"
-              ) else {
+        guard SupabaseConfig.isConfigured else { return [] }
+        let encodedMentorId = Self.encodePostgRESTFilterValue(mentorId)
+        guard let req = makeRequest(
+            path: "/rest/v1/mentor_reviews?mentor_id=eq.\(encodedMentorId)&select=id,booking_id,student_id,mentor_id,rating,comment,created_at,student:profiles!student_id(id,full_name)&order=created_at.desc"
+        ) else {
             return []
         }
         let data = try await perform(req)
@@ -1946,8 +2006,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchMyReviewedBookingIds() async throws -> Set<String> {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/mentor_reviews?student_id=eq.\(uid)&select=booking_id") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return [] }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/mentor_reviews?student_id=eq.\(encodedUid)&select=booking_id") else {
             return []
         }
         let data = try await perform(req)
@@ -1979,9 +2040,10 @@ final class SupabaseService: ObservableObject {
     func fetchMentorBusySlots(mentorId: String) async throws -> [DateInterval] {
         guard SupabaseConfig.isConfigured else { return [] }
         let nowIso = BTDTStore.iso8601String(from: Date())
-        let encodedNow = nowIso.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? nowIso
+        let encodedMentorId = Self.encodePostgRESTFilterValue(mentorId)
+        let encodedNow = Self.encodePostgRESTFilterValue(nowIso)
         guard let req = makeRequest(
-            path: "/rest/v1/mentor_busy_slots?mentor_id=eq.\(mentorId)&end_at=gte.\(encodedNow)&select=start_at,end_at&order=start_at.asc"
+            path: "/rest/v1/mentor_busy_slots?mentor_id=eq.\(encodedMentorId)&end_at=gte.\(encodedNow)&select=start_at,end_at&order=start_at.asc"
         ) else {
             return []
         }
@@ -1996,8 +2058,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func clearMyBusySlots() async throws {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/mentor_busy_slots?mentor_id=eq.\(uid)", method: "DELETE") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/mentor_busy_slots?mentor_id=eq.\(encodedUid)", method: "DELETE") else {
             return
         }
         try await perform(req)
@@ -2021,8 +2084,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchKitTasks() async throws -> [RemoteKitTask] {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/kit_tasks?user_id=eq.\(uid)&order=created_at.desc") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return [] }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/kit_tasks?user_id=eq.\(encodedUid)&order=created_at.desc") else {
             return []
         }
         let data = try await perform(req)
@@ -2030,8 +2094,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func fetchMentorAssignedTasks() async throws -> [RemoteKitTask] {
-        guard SupabaseConfig.isConfigured, let uid = currentUserId,
-              let req = makeRequest(path: "/rest/v1/kit_tasks?mentor_id=eq.\(uid)&order=created_at.desc") else {
+        guard SupabaseConfig.isConfigured, let uid = currentUserId else { return [] }
+        let encodedUid = Self.encodePostgRESTFilterValue(uid)
+        guard let req = makeRequest(path: "/rest/v1/kit_tasks?mentor_id=eq.\(encodedUid)&order=created_at.desc") else {
             return []
         }
         let data = try await perform(req)
@@ -2039,6 +2104,9 @@ final class SupabaseService: ObservableObject {
     }
 
     func upsertKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String, isDone: Bool, targetUserId: String? = nil, mentorId: String? = nil) async throws {
+        // Pre-send UX caps only; server enforces kit_tasks CHECK constraints.
+        try Self.validateMaxLength(title, max: ClientInputLimits.kitTaskTitle, fieldName: "Task title")
+        try Self.validateMaxLength(mentorNote, max: ClientInputLimits.kitTaskNote, fieldName: "Mentor note")
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         var payload: [String: Any] = [
             "id": id,
@@ -2059,11 +2127,15 @@ final class SupabaseService: ObservableObject {
     func toggleKitTask(id: String, isDone: Bool) async throws {
         guard SupabaseConfig.isConfigured else { return }
         let body = try JSONSerialization.data(withJSONObject: ["is_done": isDone])
-        guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(id)", method: "PATCH", body: body) else { return }
+        let encodedId = Self.encodePostgRESTFilterValue(id)
+        guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(encodedId)", method: "PATCH", body: body) else { return }
         try await perform(req)
     }
 
     func createKitTask(id: String, phase: String, title: String, subtitle: String, mentorNote: String) async throws {
+        // Pre-send UX caps only; server enforces kit_tasks CHECK constraints.
+        try Self.validateMaxLength(title, max: ClientInputLimits.kitTaskTitle, fieldName: "Task title")
+        try Self.validateMaxLength(mentorNote, max: ClientInputLimits.kitTaskNote, fieldName: "Mentor note")
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return }
         let body = try JSONSerialization.data(withJSONObject: [
             "id": id,
@@ -2080,7 +2152,8 @@ final class SupabaseService: ObservableObject {
 
     func deleteKitTask(id: String) async throws {
         guard SupabaseConfig.isConfigured else { return }
-        guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(id)", method: "DELETE") else { return }
+        let encodedId = Self.encodePostgRESTFilterValue(id)
+        guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(encodedId)", method: "DELETE") else { return }
         try await perform(req)
     }
 
@@ -2101,7 +2174,8 @@ final class SupabaseService: ObservableObject {
             payload["reviewed_by"] = uid
         }
         let body = try JSONSerialization.data(withJSONObject: payload)
-        guard let req = makeRequest(path: "/rest/v1/group_memberships?id=eq.\(id)", method: "PATCH", body: body) else { return }
+        let encodedId = Self.encodePostgRESTFilterValue(id)
+        guard let req = makeRequest(path: "/rest/v1/group_memberships?id=eq.\(encodedId)", method: "PATCH", body: body) else { return }
         try await perform(req)
     }
 
