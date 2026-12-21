@@ -336,9 +336,8 @@ final class SupabaseService: ObservableObject {
     @Published var currentUserId: String? {
         didSet { UserDefaults.standard.set(currentUserId, forKey: "btdt_sb_user_id") }
     }
-    @Published var currentRole: String = "student" {
-        didSet { UserDefaults.standard.set(currentRole, forKey: "btdt_sb_role") }
-    }
+    // Authoritative role is in-memory only (populated from verified server profile; never read from UserDefaults).
+    @Published var currentRole: String = "student"
 
     // Isolated in-memory password recovery state (never written to Keychain or active session)
     @Published var showPasswordResetSheet: Bool = false
@@ -382,7 +381,8 @@ final class SupabaseService: ObservableObject {
         self.accessToken = TokenKeychain.read(key: "btdt_sb_access_token")
         self.refreshToken = TokenKeychain.read(key: "btdt_sb_refresh_token")
         self.currentUserId = UserDefaults.standard.string(forKey: "btdt_sb_user_id")
-        self.currentRole = UserDefaults.standard.string(forKey: "btdt_sb_role") ?? "student"
+        UserDefaults.standard.removeObject(forKey: "btdt_sb_role")
+        self.currentRole = "student"
     }
 
     @discardableResult

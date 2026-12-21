@@ -12,7 +12,7 @@ struct BTDTApp: App {
 
     private func dismissSplashIfReady() {
         guard showSplash, splashMinElapsed else { return }
-        if !store.isSignedIn || store.isProfileLoaded {
+        if !store.isSignedIn || store.isProfileLoaded || store.profileLoadFailed {
             withAnimation(.easeOut(duration: 0.4)) {
                 showSplash = false
             }
@@ -44,16 +44,45 @@ struct BTDTApp: App {
                     if !store.isSignedIn {
                         AuthView()
                     } else if !store.isProfileLoaded {
-                        VStack(spacing: 12) {
-                            ProgressView()
-                                .tint(Color.crimzon)
-                            Text(String(localized: "app.loading_workspace", defaultValue: "Loading your workspace..."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        if store.profileLoadFailed {
+                            VStack(spacing: 16) {
+                                Image(systemName: "wifi.exclamationmark")
+                                    .font(.system(size: 32, weight: .semibold))
+                                    .foregroundStyle(Color.crimzon)
+                                Text(String(localized: "app.profile_load_failed_title", defaultValue: "Couldn't load your profile"))
+                                    .font(.headline)
+                                Text(String(localized: "app.profile_load_failed_body", defaultValue: "Please check your connection and try again, or sign out."))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 32)
+                                HStack(spacing: 12) {
+                                    Button(String(localized: "common.retry", defaultValue: "Retry")) {
+                                        Task { await store.loadFromSupabase() }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Color.crimzon)
+
+                                    Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
+                                        store.signOut()
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(AltiqBackground())
+                        } else {
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                    .tint(Color.crimzon)
+                                Text(String(localized: "app.loading_workspace", defaultValue: "Loading your workspace..."))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(AltiqBackground())
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(AltiqBackground())
-                    } else if store.isAdmin || store.userRole == "admin" {
+                    } else if store.isAdmin {
                         ContentView()
                     } else if store.accountStatus == "rejected" {
                         AccountRestrictedView()
@@ -73,8 +102,8 @@ struct BTDTApp: App {
                 .opacity(showSplash ? 0 : 1)
 
                 if showSplash {
-                    SplashView(isLoading: splashMinElapsed && store.isSignedIn && !store.isProfileLoaded) {
-                        if !store.isSignedIn || store.isProfileLoaded {
+                    SplashView(isLoading: splashMinElapsed && store.isSignedIn && !store.isProfileLoaded && !store.profileLoadFailed) {
+                        if !store.isSignedIn || store.isProfileLoaded || store.profileLoadFailed {
                             withAnimation(.easeOut(duration: 0.4)) {
                                 showSplash = false
                             }
@@ -122,6 +151,11 @@ struct BTDTApp: App {
             }
             .onChange(of: store.isProfileLoaded) { _, loaded in
                 if loaded {
+                    dismissSplashIfReady()
+                }
+            }
+            .onChange(of: store.profileLoadFailed) { _, failed in
+                if failed {
                     dismissSplashIfReady()
                 }
             }

@@ -304,15 +304,12 @@ struct MentorRequest: Identifiable, Equatable {
 
 @MainActor
 final class BTDTStore: ObservableObject {
+    // Non-authoritative UI hints (session/onboarding/display preferences; overwritten by server profile on load)
     @AppStorage("btdt_signed_in") var isSignedIn = false
-    @AppStorage("btdt_is_admin") var isAdmin = false
     @AppStorage("btdt_safe_protocol_accepted") var safeProtocolAccepted = false
     @AppStorage("btdt_user_name") var userName = ""
     @AppStorage("btdt_user_email") var userEmail = ""
-    @AppStorage("btdt_user_role") var userRole = ""
-    @AppStorage("btdt_account_status") var accountStatus = "pending"
     @AppStorage("btdt_mentor_onboarded") var mentorOnboarded = false
-    @AppStorage("btdt_mentor_verified") var mentorVerified = false
     @AppStorage("btdt_mentor_aura") var mentorAura = 0
     @AppStorage("btdt_mentor_edu") var mentorEduEmail = ""
     @AppStorage("btdt_mentor_home") var mentorHomeCountry = "India"
@@ -321,6 +318,13 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_mentor_degree") var mentorDegree = ""
     @AppStorage("btdt_mentor_bio") var mentorBio = ""
     @AppStorage("btdt_mentor_langs") private var mentorLanguagesRaw = "English"
+
+    // Authoritative privilege & account state: in-memory only, derived solely from last successful server profile.
+    @Published var isAdmin = false
+    @Published var userRole = ""
+    @Published var accountStatus = "pending"
+    @Published var mentorVerified = false
+    @Published var profileLoadFailed = false
     var mentorLanguages: Set<String> {
         get { Set(mentorLanguagesRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty }) }
         set {
@@ -336,6 +340,7 @@ final class BTDTStore: ObservableObject {
     private var pendingReloadAfterCurrent = false
     private var loadGeneration = 0
     private var cancellables: Set<AnyCancellable> = []
+    // Non-authoritative UI hints for student onboarding, tabs, and mentor availability preferences
     @AppStorage("btdt_student_home") var homeCountry = "India"
     @AppStorage("btdt_student_target_country") var targetCountry = "Germany"
     @AppStorage("btdt_student_uni") var targetUniversity = "TU Munich"
@@ -769,11 +774,10 @@ final class BTDTStore: ObservableObject {
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 
-    func completeAuth(name: String, email: String, admin: Bool = false) {
+    func completeAuth(name: String, email: String, admin _: Bool = false) {
         userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         userEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        isAdmin = admin
-        if admin { mentorVerified = true }
+        profileLoadFailed = false
         if !SupabaseConfig.isConfigured {
             isProfileLoaded = true
         }
@@ -864,14 +868,15 @@ final class BTDTStore: ObservableObject {
         if !me.full_name.isEmpty { setIfChanged(\.userName, me.full_name) }
         if let email = me.email, !email.isEmpty { setIfChanged(\.userEmail, email) }
         setIfChanged(\.accountStatus, me.status)
-        setIfChanged(\.isAdmin, me.role == "admin")
+        setIfChanged(\.isAdmin, me.role == "admin" && me.status == "approved")
+        setIfChanged(\.profileLoadFailed, false)
         setIfChanged(\.avatarUrl, me.avatar_url)
         setIfChanged(\.studentIdUrl, me.student_id_url)
         let hasStudentOnboarding = !(me.target_university ?? "").isEmpty
         let hasMentorDetails = !(me.degree ?? "").isEmpty
             && (!(me.edu_email ?? "").isEmpty || !(me.student_id_url ?? "").isEmpty)
         if me.role == "admin" {
-            setIfChanged(\.userRole, "admin")
+            setIfChanged(\.userRole, me.status == "approved" ? "admin" : "")
         } else if me.role == "mentor" {
             setIfChanged(\.userRole, "mentor")
             setIfChanged(\.mentorOnboarded, hasMentorDetails && hasStudentOnboarding)
@@ -963,9 +968,11 @@ final class BTDTStore: ObservableObject {
             return
         }
         isLoadingFromSupabase = true
+        if !isProfileLoaded {
+            setIfChanged(\.profileLoadFailed, false)
+        }
         defer {
             isLoadingFromSupabase = false
-            setIfChanged(\.isProfileLoaded, self.isSignedIn)
         }
         repeat {
             pendingReloadAfterCurrent = false
@@ -988,9 +995,13 @@ final class BTDTStore: ObservableObject {
         if let me = try? await SupabaseService.shared.fetchMyProfile() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             applyRemoteProfile(me)
-        } else if SupabaseService.shared.currentRole == "admin" {
+            setIfChanged(\.isProfileLoaded, true)
+        } else {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-            setIfChanged(\.isAdmin, true)
+            if !isProfileLoaded {
+                setIfChanged(\.profileLoadFailed, true)
+            }
+            return
         }
         if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
@@ -1251,9 +1262,14 @@ final class BTDTStore: ObservableObject {
         }
     }
 
+    private static func scrubLegacyPrivilegeDefaults() {
+        for key in ["btdt_is_admin", "btdt_user_role", "btdt_account_status", "btdt_mentor_verified", "btdt_sb_role"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
     func completeMentorVerification(eduEmail: String) {
         mentorEduEmail = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        mentorVerified = true
     }
 
     func signOut(clearingUserId: String? = nil) {
@@ -1263,6 +1279,8 @@ final class BTDTStore: ObservableObject {
         isSignedIn = false
         isAdmin = false
         isProfileLoaded = false
+        profileLoadFailed = false
+        Self.scrubLegacyPrivilegeDefaults()
         isInChatThread = false
         safeProtocolAccepted = false
         userName = ""
@@ -1339,6 +1357,7 @@ final class BTDTStore: ObservableObject {
     @Published var sessions: [SessionBooking] = []
 
     init() {
+        Self.scrubLegacyPrivilegeDefaults()
         mentorPhotoData = try? Data(contentsOf: photoFileURL)
         studentPhotoData = try? Data(contentsOf: studentPhotoFileURL)
         let uid = SupabaseService.shared.currentUserId ?? "local"

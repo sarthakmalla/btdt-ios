@@ -85,7 +85,7 @@ struct ContentView: View {
     }
 
     private var isAdminUser: Bool {
-        store.isAdmin || store.userRole == "admin" || supabase.currentRole == "admin"
+        store.isAdmin
     }
 
     private var tabs: [TopTabItem] {

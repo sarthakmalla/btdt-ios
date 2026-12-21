@@ -50,7 +50,9 @@ private struct AdminSignedImage: View {
 
 struct AdminView: View {
     @EnvironmentObject var store: BTDTStore
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var supabase = SupabaseService.shared
+    @State private var isAdminVerified = false
     @State private var pendingProfiles: [RemoteProfile] = []
     @State private var allProfiles: [RemoteProfile] = []
     @State private var peerGroups: [RemotePeerGroup] = []
@@ -424,6 +426,39 @@ struct AdminView: View {
         isLoading = true
         if clearStatus { statusMessage = nil }
         defer { isLoading = false }
+        // Verify fresh server-side admin status before fetching any admin lists.
+        do {
+            guard let me = try await supabase.fetchMyProfile() else {
+                isAdminVerified = false
+                store.isAdmin = false
+                pendingProfiles = []
+                allProfiles = []
+                peerGroups = []
+                pendingGroups = []
+                dismiss()
+                return
+            }
+            store.applyRemoteProfile(me)
+            guard me.role == "admin" && me.status == "approved" else {
+                isAdminVerified = false
+                pendingProfiles = []
+                allProfiles = []
+                peerGroups = []
+                pendingGroups = []
+                dismiss()
+                return
+            }
+            isAdminVerified = true
+        } catch {
+            isAdminVerified = false
+            store.isAdmin = false
+            pendingProfiles = []
+            allProfiles = []
+            peerGroups = []
+            pendingGroups = []
+            dismiss()
+            return
+        }
         do {
             pendingProfiles = try await supabase.fetchPendingProfiles().filter { $0.role != "admin" }
             allProfiles = try await supabase.fetchAllProfiles()
