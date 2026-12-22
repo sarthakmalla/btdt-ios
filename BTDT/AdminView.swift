@@ -2,22 +2,37 @@ import SwiftUI
 
 private struct AdminSignedImage: View {
     let profileId: String
+    var onVersionLoaded: (String?) -> Void = { _ in }
     @State private var imageData: Data?
     @State private var failed = false
 
     private func load() async {
         failed = false
+        imageData = nil
+        onVersionLoaded(nil)
         guard let canonicalUrl = SupabaseService.canonicalMentorIDStorageURL(forProfileId: profileId) else {
             self.failed = true
             return
         }
         do {
-            let data = try await SupabaseService.shared.fetchAuthenticatedData(from: canonicalUrl)
-            if UIImage(data: data) != nil {
-                self.imageData = data
-            } else {
+            // Capture object version before and after downloading bytes so the displayed image
+            // is bound to an exact, unswapped storage.objects version token (F1/F5).
+            guard let versionBefore = try await SupabaseService.shared.fetchMentorIDVersion(profileId: profileId) else {
                 self.failed = true
+                return
             }
+            let data = try await SupabaseService.shared.fetchAuthenticatedData(from: canonicalUrl)
+            guard UIImage(data: data) != nil else {
+                self.failed = true
+                return
+            }
+            guard let versionAfter = try await SupabaseService.shared.fetchMentorIDVersion(profileId: profileId),
+                  versionAfter == versionBefore else {
+                self.failed = true
+                return
+            }
+            self.imageData = data
+            onVersionLoaded(versionAfter)
         } catch {
             self.failed = true
         }
@@ -59,6 +74,8 @@ struct AdminView: View {
     @State private var pendingGroups: [RemoteGroupMembership] = []
     @State private var isLoading = false
     @State private var busyActionId: String? = nil
+    @State private var idVisuallyVerifiedIds: Set<String> = []
+    @State private var loadedIdVersions: [String: String] = [:]
     @State private var statusMessage: String?
     @State private var showCreateGroup = false
     @State private var newGroupName = ""
@@ -141,7 +158,18 @@ struct AdminView: View {
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(Color.crimzon)
 
-                                        AdminSignedImage(profileId: profile.id)
+                                        AdminSignedImage(profileId: profile.id) { version in
+                                            recordLoadedIdVersion(version, for: profile.id)
+                                        }
+
+                                        if profile.edu_verified != true {
+                                            Toggle(isOn: idVerifiedBinding(for: profile.id)) {
+                                                Text(String(localized: "admin.checkbox.id_visually_verified", defaultValue: "ID visually verified"))
+                                                    .font(.caption.weight(.semibold))
+                                            }
+                                            .tint(.green)
+                                            .disabled(busyActionId == profile.id || loadedIdVersions[profile.id] == nil)
+                                        }
                                     }
                                     .padding(.top, 2)
                                 }
@@ -258,8 +286,20 @@ struct AdminView: View {
                             }
                             if let idUrlStr = user.student_id_url, !idUrlStr.isEmpty {
                                 DisclosureGroup {
-                                    AdminSignedImage(profileId: user.id)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        AdminSignedImage(profileId: user.id) { version in
+                                            recordLoadedIdVersion(version, for: user.id)
+                                        }
                                         .padding(.top, 4)
+                                        if user.edu_verified != true {
+                                            Toggle(isOn: idVerifiedBinding(for: user.id)) {
+                                                Text(String(localized: "admin.checkbox.id_visually_verified", defaultValue: "ID visually verified"))
+                                                    .font(.caption.weight(.semibold))
+                                            }
+                                            .tint(.green)
+                                            .disabled(busyActionId == user.id || loadedIdVersions[user.id] == nil)
+                                        }
+                                    }
                                 } label: {
                                     Label(
                                         user.edu_verified == true
@@ -280,7 +320,7 @@ struct AdminView: View {
                                         .buttonStyle(.borderedProminent)
                                         .tint(.blue)
                                         .font(.caption)
-                                        .disabled(busyActionId == user.id)
+                                        .disabled(busyActionId == user.id || !idVisuallyVerifiedIds.contains(user.id) || loadedIdVersions[user.id] == nil)
                                     }
                                     if user.status != "approved" {
                                         Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
@@ -469,43 +509,109 @@ struct AdminView: View {
         }
     }
 
+    private func recordLoadedIdVersion(_ version: String?, for profileId: String) {
+        if let version, !version.isEmpty {
+            if loadedIdVersions[profileId] != version {
+                idVisuallyVerifiedIds.remove(profileId)
+                loadedIdVersions[profileId] = version
+            }
+        } else {
+            loadedIdVersions.removeValue(forKey: profileId)
+            idVisuallyVerifiedIds.remove(profileId)
+        }
+    }
+
+    private func idVerifiedBinding(for profileId: String) -> Binding<Bool> {
+        Binding(
+            get: { idVisuallyVerifiedIds.contains(profileId) },
+            set: { isOn in
+                if isOn, loadedIdVersions[profileId] != nil {
+                    idVisuallyVerifiedIds.insert(profileId)
+                } else {
+                    idVisuallyVerifiedIds.remove(profileId)
+                }
+            }
+        )
+    }
+
+    static func resolvedEduVerification(
+        for profile: RemoteProfile,
+        idVisuallyVerified: Bool,
+        loadedIdVersion: String?
+    ) -> (eduVerified: Bool?, idVerifiedByAdmin: Bool?, studentIdVerifiedVersion: String?) {
+        let hasStudentID = !(profile.student_id_url ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let cleanVersion = loadedIdVersion?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let confirmedID = hasStudentID && idVisuallyVerified && !(cleanVersion ?? "").isEmpty
+        if confirmedID {
+            return (
+                eduVerified: true,
+                idVerifiedByAdmin: true,
+                studentIdVerifiedVersion: cleanVersion
+            )
+        }
+        // Omit edu_verified when not explicitly verifying ID so a stale admin view cannot
+        // overwrite a concurrent server OTP verification (F2).
+        return (eduVerified: nil, idVerifiedByAdmin: nil, studentIdVerifiedVersion: nil)
+    }
+
     private func approveProfile(_ profile: RemoteProfile, asMentor: Bool) async {
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
-            let hasEduEmail = !(profile.edu_email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let hasStudentID = !(profile.student_id_url ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let targetRole = asMentor ? "mentor" : profile.role
-            let verifyEdu = (profile.edu_verified == true) || hasStudentID || ((targetRole == "mentor") && hasEduEmail)
+            let decision = Self.resolvedEduVerification(
+                for: profile,
+                idVisuallyVerified: idVisuallyVerifiedIds.contains(profile.id),
+                loadedIdVersion: loadedIdVersions[profile.id]
+            )
             try await supabase.updateProfile(
                 id: profile.id,
                 role: targetRole,
                 status: "approved",
-                eduVerified: verifyEdu
+                eduVerified: decision.eduVerified,
+                idVerifiedByAdmin: decision.idVerifiedByAdmin,
+                studentIdVerifiedVersion: decision.studentIdVerifiedVersion
             )
+            idVisuallyVerifiedIds.remove(profile.id)
+            loadedIdVersions.removeValue(forKey: profile.id)
             pendingProfiles.removeAll { $0.id == profile.id }
             statusMessage = String(localized: "admin.status.approved_user", defaultValue: "Approved \(profile.email ?? "")")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
+            idVisuallyVerifiedIds.remove(profile.id)
+            loadedIdVersions.removeValue(forKey: profile.id)
             statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
         }
     }
 
     private func verifyStudentID(_ profile: RemoteProfile) async {
+        let hasStudentID = !(profile.student_id_url ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard hasStudentID,
+              idVisuallyVerifiedIds.contains(profile.id),
+              let version = loadedIdVersions[profile.id], !version.isEmpty else {
+            statusMessage = String(localized: "admin.status.confirm_id_required", defaultValue: "Load the Student ID card and tick 'ID visually verified' first.")
+            return
+        }
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
+            // Strictly separate visual ID verification from account approval/un-rejection:
+            // never mutate `status` here; use Approve to change status.
             try await supabase.updateProfile(
                 id: profile.id,
-                role: profile.role,
-                status: profile.status == "rejected" ? "approved" : profile.status,
-                eduVerified: true
+                eduVerified: true,
+                idVerifiedByAdmin: true,
+                studentIdVerifiedVersion: version
             )
+            idVisuallyVerifiedIds.remove(profile.id)
+            loadedIdVersions.removeValue(forKey: profile.id)
             statusMessage = String(localized: "admin.status.verified_id", defaultValue: "Verified Student ID for \(profile.email ?? "")")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()
         } catch {
+            idVisuallyVerifiedIds.remove(profile.id)
+            loadedIdVersions.removeValue(forKey: profile.id)
             statusMessage = String(localized: "admin.status.error", defaultValue: "Error: \(error.localizedDescription)")
         }
     }
@@ -514,7 +620,14 @@ struct AdminView: View {
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
-            try await supabase.updateProfile(id: profile.id, role: "student", status: "approved", eduVerified: false)
+            try await supabase.updateProfile(
+                id: profile.id,
+                role: "student",
+                status: "approved",
+                eduVerified: false,
+                idVerifiedByAdmin: false
+            )
+            idVisuallyVerifiedIds.remove(profile.id)
             statusMessage = String(localized: "admin.status.switched_student", defaultValue: "Switched \(profile.email ?? "") to student")
             await loadData(clearStatus: false)
             await store.loadFromSupabase()

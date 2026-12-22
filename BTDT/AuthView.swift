@@ -1948,12 +1948,13 @@ struct MentorVerifyView: View {
                     }
                     errorMsg = nil
                     isSubmitting = true
-                    let cleanedEdu = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                    store.mentorEduEmail = Self.isAcademicEmail(cleanedEdu) ? cleanedEdu : ""
                     Task {
                         defer { isSubmitting = false }
                         do {
                             try await store.syncMentorOnboardingToSupabase()
+                            if let me = try? await SupabaseService.shared.fetchMyProfile() {
+                                store.applyRemoteProfile(me)
+                            }
                             store.safeProtocolAccepted = true
                             store.mentorOnboarded = true
                         } catch {

@@ -32,6 +32,10 @@ struct RemoteProfile: Codable, Identifiable {
     var last_online_at: String?
     var reply_minutes: Int?
     var edu_verified: Bool?
+    var id_verified_by_admin: Bool?
+    var student_id_verified_version: String?
+    var reviewed_by: String?
+    var reviewed_at: String?
     var edu_email: String?
     var student_id_url: String?
     var avatar_url: String?
@@ -1266,12 +1270,33 @@ final class SupabaseService: ObservableObject {
         return try JSONDecoder().decode([RemoteProfile].self, from: data)
     }
 
-    func updateProfile(id: String, role: String? = nil, status: String? = nil, eduVerified: Bool? = nil) async throws {
+    func fetchMentorIDVersion(profileId: String) async throws -> String? {
+        guard SupabaseConfig.isConfigured else { return nil }
+        let body = try JSONSerialization.data(withJSONObject: ["p_profile_id": profileId])
+        guard let req = makeRequest(path: "/rest/v1/rpc/admin_get_mentor_id_version", method: "POST", body: body) else {
+            return nil
+        }
+        let data = try await perform(req)
+        let decoded = try JSONDecoder().decode(String?.self, from: data)
+        let trimmed = decoded?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func updateProfile(
+        id: String,
+        role: String? = nil,
+        status: String? = nil,
+        eduVerified: Bool? = nil,
+        idVerifiedByAdmin: Bool? = nil,
+        studentIdVerifiedVersion: String? = nil
+    ) async throws {
         guard SupabaseConfig.isConfigured else { return }
         var payload: [String: Any] = [:]
         if let role { payload["role"] = role }
         if let status { payload["status"] = status }
         if let eduVerified { payload["edu_verified"] = eduVerified }
+        if let idVerifiedByAdmin { payload["id_verified_by_admin"] = idVerifiedByAdmin }
+        if let studentIdVerifiedVersion { payload["student_id_verified_version"] = studentIdVerifiedVersion }
         let body = try JSONSerialization.data(withJSONObject: payload)
         let encodedId = Self.encodePostgRESTFilterValue(id)
         guard let req = makeRequest(path: "/rest/v1/profiles?id=eq.\(encodedId)", method: "PATCH", body: body) else { return }

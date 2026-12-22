@@ -20,6 +20,10 @@ create table if not exists public.profiles (
   last_online_at timestamptz,
   reply_minutes integer not null default 30,
   edu_verified boolean not null default false,
+  id_verified_by_admin boolean not null default false,
+  student_id_verified_version text,
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
   edu_email text default '',
   student_id_url text,
   avatar_url text,
@@ -47,8 +51,15 @@ alter table public.profiles add column if not exists available_tz text;
 alter table public.profiles add column if not exists calendar_connected boolean not null default false;
 alter table public.profiles alter column calendar_connected set default false;
 alter table public.profiles add column if not exists last_online_at timestamptz;
+alter table public.profiles add column if not exists id_verified_by_admin boolean not null default false;
+alter table public.profiles add column if not exists student_id_verified_version text;
+alter table public.profiles add column if not exists reviewed_by uuid references public.profiles(id) on delete set null;
+alter table public.profiles add column if not exists reviewed_at timestamptz;
+create index if not exists idx_profiles_reviewed_by
+  on public.profiles (reviewed_by)
+  where reviewed_by is not null;
 
--- Profiles CHECK constraints & index (Migration 021)
+-- Profiles CHECK constraints & index (Migrations 021, 034)
 alter table public.profiles drop constraint if exists profiles_aura_range_chk;
 alter table public.profiles add constraint profiles_aura_range_chk check (aura between 0 and 100);
 alter table public.profiles drop constraint if exists profiles_reply_minutes_nonnegative_chk;
@@ -57,7 +68,22 @@ alter table public.profiles drop constraint if exists profiles_bio_max_len_chk;
 alter table public.profiles add constraint profiles_bio_max_len_chk check (bio is null or char_length(bio) <= 1000);
 alter table public.profiles drop constraint if exists profiles_edu_verified_requires_email_chk;
 alter table public.profiles add constraint profiles_edu_verified_requires_email_chk
-  check (not edu_verified or char_length(trim(coalesce(edu_email, ''))) > 0) not valid;
+  check (
+    not edu_verified
+    or char_length(trim(coalesce(edu_email, ''))) > 0
+    or id_verified_by_admin = true
+  ) not valid;
+alter table public.profiles drop constraint if exists profiles_id_verified_requires_student_id_chk;
+alter table public.profiles add constraint profiles_id_verified_requires_student_id_chk
+  check (
+    not id_verified_by_admin
+    or (
+      student_id_url is not null
+      and char_length(trim(student_id_url)) > 0
+      and student_id_verified_version is not null
+      and char_length(trim(student_id_verified_version)) > 0
+    )
+  ) not valid;
 -- Profiles media URL constraints (Migration 023; replace REPLACE_ME_PROJECT_REF with your project ref)
 alter table public.profiles drop constraint if exists profiles_student_id_url_supabase_https_chk;
 alter table public.profiles add constraint profiles_student_id_url_supabase_https_chk
@@ -502,6 +528,10 @@ create policy "Users can insert own profile"
       and role = 'student'
       and status = 'approved'
       and edu_verified = false
+      and id_verified_by_admin = false
+      and student_id_verified_version is null
+      and reviewed_by is null
+      and reviewed_at is null
       and aura = 0
       and coalesce(edu_email, '') = ''
       and student_id_url is null
@@ -544,11 +574,210 @@ create policy "Approved group members can view fellow member profiles"
 -- `postgres`, `current_user` always resolves to `'postgres'` regardless of the caller.
 -- Use `auth.role()` for JWT/service_role/direct-SQL detection and `pg_trigger_depth() > 1`
 -- for nested internal triggers (e.g. sync_mentor_aura_from_reviews()).
+-- Storage-lock & object-version helpers for admin visual ID verification (Migration 034)
+create or replace function public.can_write_own_mentor_id()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = (select auth.uid())
+      and p.status <> 'rejected'
+      and p.id_verified_by_admin = false
+  );
+$$;
+
+revoke execute on function public.can_write_own_mentor_id() from public, anon;
+grant execute on function public.can_write_own_mentor_id() to authenticated, service_role;
+
+create or replace function public.current_mentor_id_version(p_profile_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public, storage
+as $$
+  select
+    coalesce(nullif(o.metadata->>'eTag', ''), '')
+    || ':'
+    || coalesce(extract(epoch from coalesce(o.updated_at, o.created_at))::text, '')
+  from storage.objects o
+  where o.bucket_id = 'mentor-ids'
+    and o.name = lower(p_profile_id::text) || '.jpg'
+    and o.metadata->>'mimetype' = 'image/jpeg'
+  order by o.updated_at desc nulls last, o.created_at desc nulls last
+  limit 1;
+$$;
+
+revoke execute on function public.current_mentor_id_version(uuid) from public, anon, authenticated;
+grant execute on function public.current_mentor_id_version(uuid) to service_role;
+
+create or replace function public.lock_and_get_mentor_id_version(p_profile_id uuid)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public, storage
+as $$
+declare
+  v_token text;
+begin
+  select
+    coalesce(nullif(o.metadata->>'eTag', ''), '')
+    || ':'
+    || coalesce(extract(epoch from coalesce(o.updated_at, o.created_at))::text, '')
+  into v_token
+  from storage.objects o
+  where o.bucket_id = 'mentor-ids'
+    and o.name = lower(p_profile_id::text) || '.jpg'
+    and o.metadata->>'mimetype' = 'image/jpeg'
+  order by o.updated_at desc nulls last, o.created_at desc nulls last
+  limit 1
+  for share;
+
+  return v_token;
+end;
+$$;
+
+revoke execute on function public.lock_and_get_mentor_id_version(uuid) from public, anon, authenticated;
+grant execute on function public.lock_and_get_mentor_id_version(uuid) to service_role;
+
+create or replace function public.admin_get_mentor_id_version(p_profile_id uuid)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Admin access required' using errcode = '42501';
+  end if;
+  return public.current_mentor_id_version(p_profile_id);
+end;
+$$;
+
+revoke execute on function public.admin_get_mentor_id_version(uuid) from public, anon;
+grant execute on function public.admin_get_mentor_id_version(uuid) to authenticated, service_role;
+
+create or replace function public.lock_verified_mentor_id_object()
+returns trigger as $$
+declare
+  jwt_role   text := coalesce(auth.role(), '');
+  v_bucket   text := coalesce(case when tg_op = 'DELETE' then old.bucket_id else new.bucket_id end, '');
+  v_name     text := coalesce(case when tg_op = 'DELETE' then old.name else new.name end, '');
+  v_uid      uuid;
+  v_verified boolean;
+begin
+  if pg_trigger_depth() > 1
+     or jwt_role in ('', 'service_role') then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+
+  if v_bucket <> 'mentor-ids' then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+
+  if v_name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.jpg$' then
+    v_uid := lower(left(v_name, 36))::uuid;
+    select p.id_verified_by_admin
+      into v_verified
+      from public.profiles p
+     where p.id = v_uid
+       for share;
+
+    if v_verified = true then
+      raise exception 'Cannot modify or delete Student ID while id_verified_by_admin is true' using errcode = '42501';
+    end if;
+  end if;
+
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$ language plpgsql security definer set search_path = public, storage;
+
+revoke execute on function public.lock_verified_mentor_id_object() from public, anon, authenticated;
+
+drop trigger if exists trg_lock_verified_mentor_id_object on storage.objects;
+create trigger trg_lock_verified_mentor_id_object
+  before insert or update or delete on storage.objects
+  for each row execute function public.lock_verified_mentor_id_object();
+
+-- Enforce profile INSERT integrity for both non-admins and admins (Migration 034)
+create or replace function public.enforce_profile_insert_integrity()
+returns trigger as $$
+declare
+  jwt_role       text := coalesce(auth.role(), '');
+  v_live_version text;
+begin
+  if pg_trigger_depth() > 1
+     or jwt_role in ('', 'service_role') then
+    return new;
+  end if;
+
+  if new.reviewed_by is not null
+     or new.reviewed_at is not null then
+    raise exception 'reviewed_by and reviewed_at are server-managed' using errcode = '42501';
+  end if;
+
+  if public.is_admin() then
+    if new.edu_verified = true and coalesce(new.id_verified_by_admin, false) is not true then
+      raise exception 'Admin edu_verified requires explicit id_verified_by_admin = true' using errcode = '42501';
+    end if;
+
+    if new.id_verified_by_admin = true then
+      if new.student_id_url is null or char_length(trim(new.student_id_url)) = 0 then
+        raise exception 'Cannot set id_verified_by_admin without an uploaded student_id_url' using errcode = '42501';
+      end if;
+      v_live_version := public.lock_and_get_mentor_id_version(new.id);
+      if v_live_version is null
+         or new.student_id_verified_version is null
+         or new.student_id_verified_version <> v_live_version then
+        raise exception 'Student ID object version mismatch or missing; reload ID card and re-verify' using errcode = '42501';
+      end if;
+    elsif new.student_id_verified_version is not null then
+      raise exception 'student_id_verified_version requires id_verified_by_admin = true' using errcode = '42501';
+    end if;
+
+    if new.status <> 'pending'
+       or new.role <> 'student'
+       or new.edu_verified = true
+       or new.id_verified_by_admin = true then
+      new.reviewed_by := (select auth.uid());
+      new.reviewed_at := now();
+    end if;
+
+    return new;
+  end if;
+
+  if new.id_verified_by_admin = true
+     or new.edu_verified = true
+     or new.student_id_verified_version is not null
+     or new.role <> 'student'
+     or new.status <> 'approved' then
+    raise exception 'Unauthorized profile insert fields' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+revoke execute on function public.enforce_profile_insert_integrity() from public, anon, authenticated;
+
+drop trigger if exists trg_enforce_profile_insert_integrity on public.profiles;
+create trigger trg_enforce_profile_insert_integrity
+  before insert on public.profiles
+  for each row execute function public.enforce_profile_insert_integrity();
+
 create or replace function public.prevent_role_status_escalation()
 returns trigger as $$
 declare
-  jwt_role text := coalesce(auth.role(), '');
-  rpc_ctx  text := coalesce(current_setting('btdt.rpc_context', true), '');
+  jwt_role       text := coalesce(auth.role(), '');
+  rpc_ctx        text := coalesce(current_setting('btdt.rpc_context', true), '');
+  v_live_version text;
 begin
   if pg_trigger_depth() > 1
      or jwt_role in ('', 'service_role') then
@@ -572,6 +801,9 @@ begin
     if rpc_ctx <> 'submit_student_id' then
       raise exception 'student_id_url can only be updated via submit_student_id()' using errcode = '42501';
     end if;
+    if old.id_verified_by_admin = true then
+      raise exception 'Cannot modify student_id_url after admin visual verification' using errcode = '42501';
+    end if;
   end if;
 
   if new.avatar_url is distinct from old.avatar_url then
@@ -580,7 +812,58 @@ begin
     end if;
   end if;
 
+  if new.reviewed_by is distinct from old.reviewed_by
+     or new.reviewed_at is distinct from old.reviewed_at then
+    raise exception 'reviewed_by and reviewed_at are server-managed' using errcode = '42501';
+  end if;
+
   if public.is_admin() then
+    if new.edu_verified = false and old.edu_verified = true then
+      new.id_verified_by_admin := false;
+      new.student_id_verified_version := null;
+    end if;
+
+    if new.id_verified_by_admin = false and old.id_verified_by_admin = true then
+      new.student_id_verified_version := null;
+    end if;
+
+    if coalesce(new.id_verified_by_admin, false) is not true
+       and new.student_id_verified_version is not null
+       and new.student_id_verified_version is distinct from old.student_id_verified_version then
+      raise exception 'student_id_verified_version requires id_verified_by_admin = true' using errcode = '42501';
+    end if;
+
+    if new.edu_verified = true and old.edu_verified = false then
+      if coalesce(new.id_verified_by_admin, false) is not true then
+        raise exception 'Admin edu_verified requires explicit id_verified_by_admin = true' using errcode = '42501';
+      end if;
+    end if;
+
+    if new.id_verified_by_admin = true
+       and (
+         old.id_verified_by_admin is not true
+         or (new.edu_verified = true and old.edu_verified = false)
+         or new.student_id_verified_version is distinct from old.student_id_verified_version
+       ) then
+      if new.student_id_url is null or char_length(trim(new.student_id_url)) = 0 then
+        raise exception 'Cannot set id_verified_by_admin without an uploaded student_id_url' using errcode = '42501';
+      end if;
+      v_live_version := public.lock_and_get_mentor_id_version(new.id);
+      if v_live_version is null
+         or new.student_id_verified_version is null
+         or new.student_id_verified_version <> v_live_version then
+        raise exception 'Student ID object version mismatch or missing; reload ID card and re-verify' using errcode = '42501';
+      end if;
+    end if;
+
+    if new.status is distinct from old.status
+       or new.role is distinct from old.role
+       or new.edu_verified is distinct from old.edu_verified
+       or new.id_verified_by_admin is distinct from old.id_verified_by_admin then
+      new.reviewed_by := (select auth.uid());
+      new.reviewed_at := now();
+    end if;
+
     return new;
   end if;
 
@@ -589,6 +872,12 @@ begin
   end if;
   if new.edu_verified is distinct from old.edu_verified then
     raise exception 'Only admins can verify academic status' using errcode = '42501';
+  end if;
+  if new.id_verified_by_admin is distinct from old.id_verified_by_admin then
+    raise exception 'Only admins can verify Student ID' using errcode = '42501';
+  end if;
+  if new.student_id_verified_version is distinct from old.student_id_verified_version then
+    raise exception 'Only admins can set student_id_verified_version' using errcode = '42501';
   end if;
   if new.aura is distinct from old.aura then
     raise exception 'Only admins or system can modify aura' using errcode = '42501';
@@ -602,6 +891,13 @@ begin
     end if;
     if new.role = 'mentor' then
       new.status := 'pending';
+      if old.id_verified_by_admin = true then
+        new.id_verified_by_admin := false;
+        new.student_id_verified_version := null;
+        if char_length(trim(coalesce(old.edu_email, ''))) = 0 then
+          new.edu_verified := false;
+        end if;
+      end if;
     end if;
   end if;
 
@@ -766,15 +1062,22 @@ set search_path = public
 as $$
 declare
   caller_id uuid := (select auth.uid());
+  v_row     public.profiles;
 begin
   if caller_id is null then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
 
-  return query
-  select p.*
-  from public.profiles p
-  where p.id = caller_id;
+  for v_row in
+    select p.*
+    from public.profiles p
+    where p.id = caller_id
+  loop
+    if not public.is_admin() then
+      v_row.reviewed_by := null;
+    end if;
+    return next v_row;
+  end loop;
 end;
 $$;
 
@@ -1959,6 +2262,8 @@ grant update (
   last_online_at,
   reply_minutes,
   edu_verified,
+  id_verified_by_admin,
+  student_id_verified_version,
   student_stage,
   accept_async,
   accept_calls,
@@ -2685,7 +2990,7 @@ create policy "Users insert own mentor ID"
   to authenticated
   with check (
     bucket_id = 'mentor-ids'
-    and public.is_not_rejected()
+    and public.can_write_own_mentor_id()
     and name = lower((select auth.uid())::text) || '.jpg'
   );
 
@@ -2695,12 +3000,12 @@ create policy "Users update own mentor ID"
   to authenticated
   using (
     bucket_id = 'mentor-ids'
-    and public.is_not_rejected()
+    and public.can_write_own_mentor_id()
     and name = lower((select auth.uid())::text) || '.jpg'
   )
   with check (
     bucket_id = 'mentor-ids'
-    and public.is_not_rejected()
+    and public.can_write_own_mentor_id()
     and name = lower((select auth.uid())::text) || '.jpg'
   );
 
@@ -2786,7 +3091,7 @@ create policy "Users delete own mentor ID, admins delete any"
     and (
       public.is_admin()
       or (
-        public.is_not_rejected()
+        public.can_write_own_mentor_id()
         and name = lower((select auth.uid())::text) || '.jpg'
       )
     )

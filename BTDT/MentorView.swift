@@ -169,12 +169,7 @@ struct AcademicVerificationCard: View {
     @State private var statusIsError = false
 
     private var isVerified: Bool {
-        switch context {
-        case .mentor:
-            return store.accountStatus == "approved" || store.mentorVerified
-        case .profile:
-            return store.mentorVerified
-        }
+        store.mentorVerified
     }
 
     private var headerTitle: String {
@@ -448,15 +443,25 @@ struct AcademicVerificationCard: View {
             defer { isVerifyingOTP = false }
             do {
                 try await SupabaseService.shared.verifyEduOTP(email: targetEmail, code: cleanCode)
-                store.mentorVerified = true
-                store.mentorEduEmail = targetEmail
-                otpSentToEmail = nil
-                otpCode = ""
-                statusIsError = false
-                statusText = String(
-                    localized: "profile.verify_card.otp_verified",
-                    defaultValue: "University email verified!"
-                )
+                let refreshedProfile = try await SupabaseService.shared.fetchMyProfile()
+                if let me = refreshedProfile {
+                    store.applyRemoteProfile(me)
+                }
+                if refreshedProfile?.edu_verified == true {
+                    otpSentToEmail = nil
+                    otpCode = ""
+                    statusIsError = false
+                    statusText = String(
+                        localized: "profile.verify_card.otp_verified",
+                        defaultValue: "University email verified!"
+                    )
+                } else {
+                    statusIsError = true
+                    statusText = String(
+                        localized: "profile.verify_card.otp_not_confirmed",
+                        defaultValue: "Verification could not be confirmed by the server. Please refresh and try again."
+                    )
+                }
                 await store.loadFromSupabase()
             } catch {
                 statusIsError = true
@@ -476,6 +481,10 @@ struct MentorView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var loadedTabs: Set<Int> = [0]
 
+    private var isMentorApproved: Bool {
+        store.accountStatus == "approved"
+    }
+
     private var tabs: [TopTabItem] {
         [
             TopTabItem(id: 0, title: String(localized: "tab.chat", defaultValue: "Chat"), icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
@@ -490,64 +499,214 @@ struct MentorView: View {
             ZStack {
                 AltiqBackground()
 
-                ZStack {
-                    if loadedTabs.contains(0) || store.mentorTab == 0 {
-                        MentorMenteesTab()
-                            .opacity(store.mentorTab == 0 ? 1 : 0)
-                            .allowsHitTesting(store.mentorTab == 0)
-                            .accessibilityHidden(store.mentorTab != 0)
-                    }
-                    if loadedTabs.contains(1) || store.mentorTab == 1 {
-                        MentorRequestsTab()
-                            .opacity(store.mentorTab == 1 ? 1 : 0)
-                            .allowsHitTesting(store.mentorTab == 1)
-                            .accessibilityHidden(store.mentorTab != 1)
-                    }
-                    if loadedTabs.contains(2) || store.mentorTab == 2 {
-                        MentorEarningsTab()
-                            .opacity(store.mentorTab == 2 ? 1 : 0)
-                            .allowsHitTesting(store.mentorTab == 2)
-                            .accessibilityHidden(store.mentorTab != 2)
-                    }
-                    if loadedTabs.contains(3) || store.mentorTab == 3 {
-                        MentorProfileTab()
-                            .opacity(store.mentorTab == 3 ? 1 : 0)
-                            .allowsHitTesting(store.mentorTab == 3)
-                            .accessibilityHidden(store.mentorTab != 3)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if !store.isInChatThread {
-                        VStack(spacing: 0) {
-                            MentorHeaderBar()
-                            TopTabStripView(
-                                items: tabs,
-                                selection: Binding(
-                                    get: { store.mentorTab },
-                                    set: { newVal in
-                                        store.isInChatThread = false
-                                        loadedTabs.insert(newVal)
-                                        store.mentorTab = newVal
-                                    }
-                                )
-                            )
+                if isMentorApproved {
+                    ZStack {
+                        if loadedTabs.contains(0) || store.mentorTab == 0 {
+                            MentorMenteesTab()
+                                .opacity(store.mentorTab == 0 ? 1 : 0)
+                                .allowsHitTesting(store.mentorTab == 0)
+                                .accessibilityHidden(store.mentorTab != 0)
                         }
-                        .padding(.bottom, 6)
-                        .modifier(BlendedTopHeaderBackdrop())
+                        if loadedTabs.contains(1) || store.mentorTab == 1 {
+                            MentorRequestsTab()
+                                .opacity(store.mentorTab == 1 ? 1 : 0)
+                                .allowsHitTesting(store.mentorTab == 1)
+                                .accessibilityHidden(store.mentorTab != 1)
+                        }
+                        if loadedTabs.contains(2) || store.mentorTab == 2 {
+                            MentorEarningsTab()
+                                .opacity(store.mentorTab == 2 ? 1 : 0)
+                                .allowsHitTesting(store.mentorTab == 2)
+                                .accessibilityHidden(store.mentorTab != 2)
+                        }
+                        if loadedTabs.contains(3) || store.mentorTab == 3 {
+                            MentorProfileTab()
+                                .opacity(store.mentorTab == 3 ? 1 : 0)
+                                .allowsHitTesting(store.mentorTab == 3)
+                                .accessibilityHidden(store.mentorTab != 3)
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if !store.isInChatThread {
+                            VStack(spacing: 0) {
+                                MentorHeaderBar()
+                                TopTabStripView(
+                                    items: tabs,
+                                    selection: Binding(
+                                        get: { store.mentorTab },
+                                        set: { newVal in
+                                            store.isInChatThread = false
+                                            loadedTabs.insert(newVal)
+                                            store.mentorTab = newVal
+                                        }
+                                    )
+                                )
+                            }
+                            .padding(.bottom, 6)
+                            .modifier(BlendedTopHeaderBackdrop())
+                        }
+                    }
+                } else {
+                    PendingMentorChecklistView()
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
-                loadedTabs.insert(store.mentorTab)
+                if isMentorApproved {
+                    loadedTabs.insert(store.mentorTab)
+                }
             }
             .onChange(of: store.mentorTab) { _, newTab in
-                loadedTabs.insert(newTab)
+                if isMentorApproved {
+                    loadedTabs.insert(newTab)
+                }
+            }
+            .onChange(of: store.accountStatus) { _, newStatus in
+                if newStatus == "approved" {
+                    loadedTabs.insert(store.mentorTab)
+                }
             }
         }
         .tint(.crimzon)
         .preferredColorScheme(.light)
+    }
+}
+
+private struct PendingMentorChecklistView: View {
+    @EnvironmentObject var store: BTDTStore
+    @State private var isRefreshing = false
+
+    private var hasStudentID: Bool {
+        !(store.studentIdUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        BTDTLogoMark(size: 20)
+                        Text("BTDT")
+                            .font(.title3.bold())
+                            .foregroundStyle(.primary)
+                        Text(String(localized: "role_gate.mentor_badge", defaultValue: "MENTOR"))
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.crimzon)
+                    }
+                    Spacer()
+                    Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
+                        store.signOut()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 4)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(
+                            String(localized: "mentor.pending.title", defaultValue: "Mentor Verification Pending"),
+                            systemImage: "clock.badge.exclamationmark"
+                        )
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                        Spacer()
+                        Text(String(localized: "mentor.pending.badge", defaultValue: "PENDING"))
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.orange.opacity(0.18), in: Capsule())
+                            .foregroundStyle(.orange)
+                    }
+                    Text(
+                        String(
+                            localized: "mentor.pending.subtitle",
+                            defaultValue: "Mentor Studio tabs (Chat, Requests, Earnings, Profile) unlock automatically once an admin approves your mentor account."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.cardSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.surfaceBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(String(localized: "mentor.pending.checklist_header", defaultValue: "VERIFICATION CHECKLIST"))
+                        .font(.caption2.monospaced().weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    checklistRow(
+                        title: String(localized: "mentor.pending.step_profile", defaultValue: "Mentor profile details submitted"),
+                        done: store.mentorOnboarded
+                    )
+                    checklistRow(
+                        title: String(localized: "mentor.pending.step_id", defaultValue: "Student ID uploaded for admin review"),
+                        done: hasStudentID
+                    )
+                    checklistRow(
+                        title: String(localized: "mentor.pending.step_edu", defaultValue: "Academic verification confirmed (OTP or Admin ID check)"),
+                        done: store.mentorVerified
+                    )
+                    checklistRow(
+                        title: String(localized: "mentor.pending.step_approval", defaultValue: "Admin account approval"),
+                        done: store.accountStatus == "approved"
+                    )
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.cardSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.surfaceBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                MentorVerificationCard()
+
+                Button {
+                    guard !isRefreshing else { return }
+                    isRefreshing = true
+                    Task {
+                        defer { isRefreshing = false }
+                        await store.loadFromSupabase()
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isRefreshing {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        Text(String(localized: "mentor.pending.refresh", defaultValue: "Refresh Approval Status"))
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isRefreshing)
+            }
+            .padding()
+        }
+    }
+
+    private func checklistRow(title: String, done: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(done ? .green : .secondary)
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(done ? .primary : .secondary)
+            Spacer()
+        }
     }
 }
 

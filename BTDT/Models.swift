@@ -311,7 +311,6 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_user_email") var userEmail = ""
     @AppStorage("btdt_mentor_onboarded") var mentorOnboarded = false
     @AppStorage("btdt_mentor_aura") var mentorAura = 0
-    @AppStorage("btdt_mentor_edu") var mentorEduEmail = ""
     @AppStorage("btdt_mentor_home") var mentorHomeCountry = "India"
     @AppStorage("btdt_mentor_host_country") var mentorHostCountry = "Germany"
     @AppStorage("btdt_mentor_uni") var mentorUniversity = "TU Munich"
@@ -324,6 +323,7 @@ final class BTDTStore: ObservableObject {
     @Published var userRole = ""
     @Published var accountStatus = "pending"
     @Published var mentorVerified = false
+    @Published var mentorEduEmail = ""
     @Published var profileLoadFailed = false
     var mentorLanguages: Set<String> {
         get { Set(mentorLanguagesRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty }) }
@@ -918,7 +918,7 @@ final class BTDTStore: ObservableObject {
         setIfChanged(\.lastOnlineDate, Self.parseISO8601(me.last_online_at))
         if let aura = me.aura { setIfChanged(\.mentorAura, aura) }
         setIfChanged(\.mentorVerified, me.edu_verified ?? false)
-        if let eduE = me.edu_email, !eduE.isEmpty { setIfChanged(\.mentorEduEmail, eduE) }
+        setIfChanged(\.mentorEduEmail, (me.edu_email ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         if let aAsync = me.accept_async { setIfChanged(\.acceptAsync, aAsync) }
         if let aCalls = me.accept_calls { setIfChanged(\.acceptCalls, aCalls) }
         if let aPickup = me.accept_pickup { setIfChanged(\.acceptPickup, aPickup) }
@@ -1267,13 +1267,9 @@ final class BTDTStore: ObservableObject {
     }
 
     private static func scrubLegacyPrivilegeDefaults() {
-        for key in ["btdt_is_admin", "btdt_user_role", "btdt_account_status", "btdt_mentor_verified", "btdt_sb_role"] {
+        for key in ["btdt_is_admin", "btdt_user_role", "btdt_account_status", "btdt_mentor_verified", "btdt_mentor_edu", "btdt_sb_role"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
-    }
-
-    func completeMentorVerification(eduEmail: String) {
-        mentorEduEmail = eduEmail.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func signOut(clearingUserId: String? = nil) {
