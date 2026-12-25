@@ -41,17 +41,6 @@ struct AuthView: View {
     @State private var isSubmitting = false
     @State private var showForgotPassword = false
     @State private var resetEmail = ""
-    @AppStorage("btdt_registered_emails") private var registeredEmailsRaw = ""
-
-    private var registeredEmails: Set<String> {
-        Set(registeredEmailsRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty })
-    }
-
-    private func markRegistered(_ email: String) {
-        var set = registeredEmails
-        set.insert(email.lowercased())
-        registeredEmailsRaw = set.sorted().joined(separator: ",")
-    }
 
     private let allCountries: [String] = {
         let locale = Locale(identifier: "en_US")
@@ -137,12 +126,8 @@ struct AuthView: View {
             defer { isSubmitting = false }
             do {
                 try await SupabaseService.shared.signUp(email: trimmedEmail, password: password, fullName: fullName, homeCountry: chosenHome)
-                let isNew = !registeredEmails.contains(trimmedEmail.lowercased())
-                if isNew {
-                    store.studentOnboarded = false
-                    store.userRole = ""
-                }
-                markRegistered(trimmedEmail)
+                store.studentOnboarded = false
+                store.userRole = ""
                 if SupabaseConfig.isConfigured && SupabaseService.shared.accessToken == nil {
                     infoMessage = String(localized: "auth.info.verification_sent", defaultValue: "Verification link sent to \(trimmedEmail). Confirm your email, then log in.")
                     password = ""

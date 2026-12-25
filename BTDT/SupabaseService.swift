@@ -7,6 +7,7 @@ import UIKit
 
 enum SupabaseConfig {
     static let url = ProcessInfo.processInfo.environment["SUPABASE_URL"] ?? "https://pfyswwiwbzbzkiuignxw.supabase.co"
+    // Publishable anon key is public by design; Postgres RLS is the security boundary.
     static let anonKey = ProcessInfo.processInfo.environment["SUPABASE_ANON_KEY"] ?? "sb_publishable_3-YLBVeMOMpOEe41S3XMQg_0WMfP8DJ"
 
     static var isConfigured: Bool {

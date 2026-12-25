@@ -1267,7 +1267,7 @@ final class BTDTStore: ObservableObject {
     }
 
     private static func scrubLegacyPrivilegeDefaults() {
-        for key in ["btdt_is_admin", "btdt_user_role", "btdt_account_status", "btdt_mentor_verified", "btdt_mentor_edu", "btdt_sb_role"] {
+        for key in ["btdt_is_admin", "btdt_user_role", "btdt_account_status", "btdt_mentor_verified", "btdt_mentor_edu", "btdt_sb_role", "btdt_registered_emails"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }
@@ -1337,7 +1337,6 @@ final class BTDTStore: ObservableObject {
         }
         UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_local")
         UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks")
-        UserDefaults.standard.removeObject(forKey: "btdt_registered_emails")
         UserDefaults.standard.removeObject(forKey: "btdt_thread_seen_counts")
         kitTasks = Self.defaultKitTasks(from: "India", to: "Germany", userId: "local")
         SupabaseService.shared.signOut()

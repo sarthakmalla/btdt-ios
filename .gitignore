@@ -5,6 +5,22 @@
 xcuserdata/
 DerivedData/
 *.xcuserstate
+*.ipa
+*.xcarchive
+build/
+Pods/
+
+# Secrets & environment files
+.env*
+!.env.example
+supabase/.env*
+*.p8
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+GoogleService-Info.plist
 
 # Local agent instructions
 AGENTS.md
