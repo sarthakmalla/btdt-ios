@@ -425,12 +425,30 @@ alter table public.recovery_otp_codes enable row level security;
 -- Two-Tier Write Model (Migration 019):
 --   Tier 1 (Onboarding — preserved for pending users): own profiles INSERT/UPDATE,
 --     mentor-ids & avatars storage uploads, and .edu OTP via Edge Functions.
---   Tier 2 (Post-Approval — gated by public.is_approved((select auth.uid()))):
---     bookings, chat_threads, kit_tasks, mentor_busy_slots, and chat-attachments
---     storage INSERTs (chat_messages and peer_group_messages direct INSERTs are
---     revoked in Migration 026 and routed exclusively via mod_insert_chat_message).
+--   Tier 2 (Post-Approval — gated by public.is_approved()):
+--     bookings, chat_threads, chat_reports, group_memberships, kit_tasks, mentor_busy_slots,
+--     mentor_reviews, peer_group_message_reports, and chat-attachments storage operations
+--     (chat_messages and peer_group_messages direct INSERTs are revoked in Migration 026
+--     and routed exclusively via mod_insert_chat_message).
 
--- Helper: check whether a profile exists and is approved (Migration 019)
+-- Helper: check whether current user's profile exists and is approved (Migration 035; no params -> no oracle)
+create or replace function public.is_approved()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and status = 'approved'
+  );
+$$;
+
+-- Helper: check whether an arbitrary profile exists and is approved (Migration 019;
+-- service_role / internal SECURITY DEFINER callers only as of Migration 035)
 create or replace function public.is_approved(uid uuid)
 returns boolean
 language sql
@@ -479,7 +497,7 @@ as $$
   );
 $$;
 
--- Helper: check whether current user is an approved member of a peer group (Migration 004)
+-- Helper: check whether current user has an approved profile and is an approved member of a peer group (Migrations 004 & 035)
 -- SECURITY DEFINER avoids RLS recursion when referenced from group_memberships policies.
 create or replace function public.is_approved_group_member(p_group_id uuid)
 returns boolean
@@ -488,13 +506,15 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (
-    select 1
-    from public.group_memberships
-    where group_id = p_group_id
-      and user_id = (select auth.uid())
-      and status = 'approved'
-  );
+  select
+    public.is_approved()
+    and exists (
+      select 1
+      from public.group_memberships
+      where group_id = p_group_id
+        and user_id = (select auth.uid())
+        and status = 'approved'
+    );
 $$;
 
 -- Profiles policies (scoped TO authenticated; Migration 018)
@@ -1123,8 +1143,21 @@ drop policy if exists "Students can create bookings" on public.bookings;
 drop policy if exists "Participants or admins can update bookings" on public.bookings;
 create policy "Participants or admins can update bookings"
   on public.bookings for update
-  using (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin())
-  with check (student_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+  to authenticated
+  using (
+    (
+      public.is_approved()
+      and (student_id = (select auth.uid()) or mentor_id = (select auth.uid()))
+    )
+    or public.is_admin()
+  )
+  with check (
+    (
+      public.is_approved()
+      and (student_id = (select auth.uid()) or mentor_id = (select auth.uid()))
+    )
+    or public.is_admin()
+  );
 
 -- Restricted callers = top-level trigger + untrusted JWT role (anything other than direct SQL '' or 'service_role') + not admin
 -- (same fail-closed allow-list pattern as prevent_role_status_escalation; never use current_user here).
@@ -1488,7 +1521,7 @@ create policy "Thread participants can create threads"
   on public.chat_threads for insert
   to authenticated
   with check (
-    public.is_approved((select auth.uid()))
+    public.is_approved()
     and student_id <> mentor_id
     and exists (
       select 1
@@ -1823,7 +1856,7 @@ create policy "Approved thread participants can report chat messages"
   on public.chat_reports for insert
   to authenticated
   with check (
-    public.is_approved((select auth.uid()))
+    public.is_approved()
     and reporter_id = (select auth.uid())
     and exists (
       select 1
@@ -1849,17 +1882,34 @@ create policy "Users see own memberships, admins see all"
 drop policy if exists "Users can request to join a group" on public.group_memberships;
 create policy "Users can request to join a group"
   on public.group_memberships for insert
-  with check (user_id = auth.uid() and status = 'pending');
+  to authenticated
+  with check (
+    public.is_approved()
+    and user_id = (select auth.uid())
+    and status = 'pending'
+    and reviewed_by is null
+  );
 
 drop policy if exists "Users can re-request group join after rejection" on public.group_memberships;
 create policy "Users can re-request group join after rejection"
   on public.group_memberships for update
-  using (user_id = auth.uid() and status = 'rejected')
-  with check (user_id = auth.uid() and status = 'pending');
+  to authenticated
+  using (
+    public.is_approved()
+    and user_id = (select auth.uid())
+    and status = 'rejected'
+  )
+  with check (
+    public.is_approved()
+    and user_id = (select auth.uid())
+    and status = 'pending'
+    and reviewed_by is null
+  );
 
 drop policy if exists "Admins can approve or reject group memberships" on public.group_memberships;
 create policy "Admins can approve or reject group memberships"
   on public.group_memberships for update
+  to authenticated
   using (public.is_admin())
   with check (public.is_admin());
 
@@ -1978,7 +2028,7 @@ create policy "Students can review completed bookings once"
   on public.mentor_reviews for insert
   to authenticated
   with check (
-    public.is_approved((select auth.uid()))
+    public.is_approved()
     and student_id = (select auth.uid())
     and student_id <> mentor_id
     and exists (
@@ -2086,7 +2136,7 @@ create policy "Mentors can insert own busy slots"
   on public.mentor_busy_slots for insert
   to authenticated
   with check (
-    public.is_approved((select auth.uid()))
+    public.is_approved()
     and mentor_id = (select auth.uid())
   );
 
@@ -2122,7 +2172,7 @@ create policy "Users and mentors can insert kit tasks"
   on public.kit_tasks for insert
   to authenticated
   with check (
-    public.is_approved((select auth.uid()))
+    public.is_approved()
     and (
       user_id = (select auth.uid())
       or public.is_admin()
@@ -2139,13 +2189,33 @@ create policy "Users and mentors can insert kit tasks"
 drop policy if exists "Users and mentors can update kit tasks" on public.kit_tasks;
 create policy "Users and mentors can update kit tasks"
   on public.kit_tasks for update
-  using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin())
-  with check (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+  to authenticated
+  using (
+    (
+      public.is_approved()
+      and (user_id = (select auth.uid()) or mentor_id = (select auth.uid()))
+    )
+    or public.is_admin()
+  )
+  with check (
+    (
+      public.is_approved()
+      and (user_id = (select auth.uid()) or mentor_id = (select auth.uid()))
+    )
+    or public.is_admin()
+  );
 
 drop policy if exists "Users and mentors can delete kit tasks" on public.kit_tasks;
 create policy "Users and mentors can delete kit tasks"
   on public.kit_tasks for delete
-  using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+  to authenticated
+  using (
+    (
+      public.is_approved()
+      and (user_id = (select auth.uid()) or mentor_id = (select auth.uid()))
+    )
+    or public.is_admin()
+  );
 
 -- Prevent non-admin kit_tasks UPDATE from reassigning user_id or mentor_id (Migration 021)
 create or replace function public.enforce_kit_task_immutability()
@@ -2905,9 +2975,11 @@ begin
 end;
 $$;
 
--- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015, 018 & 019)
-revoke execute on function public.is_approved(uuid) from public, anon;
-grant execute on function public.is_approved(uuid) to authenticated, service_role;
+-- Function EXECUTE privileges (Supabase grants EXECUTE to anon by default; hardened in 015, 018, 019 & 035)
+revoke all on function public.is_approved() from public, anon;
+grant execute on function public.is_approved() to authenticated, service_role;
+revoke all on function public.is_approved(uuid) from public, anon, authenticated;
+grant execute on function public.is_approved(uuid) to service_role;
 revoke execute on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;
 revoke all on function public.is_not_rejected() from public, anon;
@@ -3009,14 +3081,14 @@ create policy "Users update own mentor ID"
     and name = lower((select auth.uid())::text) || '.jpg'
   );
 
--- Hardened chat-attachments RLS policies (Migrations 019 & 022: TO authenticated, single-level folder, sender match)
+-- Hardened chat-attachments RLS policies (Migrations 019, 022 & 035: TO authenticated, single-level folder, sender match)
 drop policy if exists "Authenticated users upload chat attachments" on storage.objects;
 create policy "Authenticated users upload chat attachments"
   on storage.objects for insert
   to authenticated
   with check (
     bucket_id = 'chat-attachments'
-    and public.is_approved((select auth.uid()))
+    and public.is_approved()
     and array_length(storage.foldername(name), 1) = 1
     and lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
     and split_part(name, '/', 2) ~ '^[A-Za-z0-9_-][A-Za-z0-9._-]*$'
@@ -3032,7 +3104,7 @@ create policy "Authenticated users read chat attachments"
     and (
       public.is_admin()
       or (
-        public.is_approved((select auth.uid()))
+        public.is_approved()
         and (
           lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
           or exists (
@@ -3121,7 +3193,7 @@ create policy "Approved owners delete own chat attachments, admins delete any"
     and (
       public.is_admin()
       or (
-        public.is_approved((select auth.uid()))
+        public.is_approved()
         and array_length(storage.foldername(name), 1) = 1
         and lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
         and position('..' in name) = 0
