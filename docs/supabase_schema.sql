@@ -3123,10 +3123,23 @@ create policy "Authenticated users read chat attachments"
     )
   );
 
+-- Scoped avatars SELECT policy (Migration 036: prevents bucket listing/UUID enumeration while
+-- keeping public /object/public/avatars/<uid>.jpg URLs working via storage.buckets.public = true)
 drop policy if exists "Anyone reads avatars" on storage.objects;
-create policy "Anyone reads avatars"
+drop policy if exists "Users read own avatar, admins read all" on storage.objects;
+create policy "Users read own avatar, admins read all"
   on storage.objects for select
-  using (bucket_id = 'avatars');
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (
+      public.is_admin()
+      or (
+        public.is_not_rejected()
+        and name = lower((select auth.uid())::text) || '.jpg'
+      )
+    )
+  );
 
 drop policy if exists "Users upload own avatar" on storage.objects;
 create policy "Users upload own avatar"
