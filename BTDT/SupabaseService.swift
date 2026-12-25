@@ -328,6 +328,7 @@ final class SupabaseService: ObservableObject {
     static let shared = SupabaseService()
     static let sessionInvalidatedNotification = Notification.Name("BTDTSessionInvalidated")
     private var refreshTask: Task<Bool, Never>?
+    private var sessionGeneration: UInt64 = 0
 
     var hasActiveSession: Bool {
         !(accessToken ?? "").isEmpty && !(currentUserId ?? "").isEmpty
@@ -395,9 +396,15 @@ final class SupabaseService: ObservableObject {
         if let existing = refreshTask {
             return await existing.value
         }
+        let startGeneration = sessionGeneration
         let task = Task { @MainActor [weak self] () -> Bool in
             guard let self else { return false }
-            defer { self.refreshTask = nil }
+            defer {
+                if self.sessionGeneration == startGeneration {
+                    self.refreshTask = nil
+                }
+            }
+            guard !Task.isCancelled, self.sessionGeneration == startGeneration else { return false }
             guard SupabaseConfig.isConfigured, let rt = self.refreshToken, !rt.isEmpty else { return false }
             guard let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]),
                   let req = self.makeRequest(path: "/auth/v1/token?grant_type=refresh_token", method: "POST", body: body, useAuthHeader: false) else {
@@ -407,6 +414,7 @@ final class SupabaseService: ObservableObject {
                   let http = res as? HTTPURLResponse else {
                 return false
             }
+            guard !Task.isCancelled, self.sessionGeneration == startGeneration else { return false }
             if http.statusCode == 400 || http.statusCode == 401 {
                 let expiredUid = self.currentUserId
                 self.signOut(revokeRemote: false)
@@ -425,11 +433,14 @@ final class SupabaseService: ObservableObject {
                 self.currentUserId = uid
                 let encodedUid = Self.encodePostgRESTFilterValue(uid)
                 if let pReq = self.makeRequest(path: "/rest/v1/profiles?select=\(publicProfileSelect)&id=eq.\(encodedUid)&limit=1"),
-                   let pData = try? await self.perform(pReq, retryOnUnauthorized: false),
-                   let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
-                    self.currentRole = profile.role
+                   let pData = try? await self.perform(pReq, retryOnUnauthorized: false) {
+                    guard !Task.isCancelled, self.sessionGeneration == startGeneration else { return false }
+                    if let profile = (try? JSONDecoder().decode([RemoteProfile].self, from: pData))?.first {
+                        self.currentRole = profile.role
+                    }
                 }
             }
+            guard !Task.isCancelled, self.sessionGeneration == startGeneration else { return false }
             return true
         }
         refreshTask = task
@@ -1342,6 +1353,9 @@ final class SupabaseService: ObservableObject {
             ? makeRequest(path: "/auth/v1/logout?scope=global", method: "POST", useAuthHeader: false)
             : nil
 
+        sessionGeneration &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
         accessToken = nil
         refreshToken = nil
         recoveryAccessToken = nil
