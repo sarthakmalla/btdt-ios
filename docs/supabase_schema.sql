@@ -2023,38 +2023,126 @@ create policy "Authenticated users can read mentor reviews"
     )
   );
 
+-- Direct INSERT on public.mentor_reviews is revoked (Migration 037);
+-- all review submissions route via create-review -> public.mod_create_review (service_role).
 drop policy if exists "Students can review completed bookings once" on public.mentor_reviews;
-create policy "Students can review completed bookings once"
-  on public.mentor_reviews for insert
-  to authenticated
-  with check (
-    public.is_approved()
-    and student_id = (select auth.uid())
-    and student_id <> mentor_id
-    and exists (
-      select 1
-      from public.profiles p
-      where p.id = (select auth.uid())
-        and p.role = 'student'
-    )
-    and exists (
-      select 1
-      from public.profiles mp
-      where mp.id = mentor_reviews.mentor_id
-        and mp.role = 'mentor'
-        and mp.status = 'approved'
-    )
-    and exists (
-      select 1
-      from public.bookings b
-      where b.id = booking_id
-        and b.student_id = (select auth.uid())
-        and b.mentor_id = mentor_reviews.mentor_id
-        and b.status = 'completed'
-        and b.completed_at is not null
-        and b.completed_at < now()
+
+-- Service-role-only moderated review creation RPC (Migration 037).
+create or replace function public.mod_create_review(
+  p_booking_id uuid,
+  p_student_id uuid,
+  p_mentor_id uuid,
+  p_rating smallint,
+  p_comment text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_comment      text;
+  v_student_name text;
+  v_review       public.mentor_reviews;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Permission denied: mod_create_review is restricted to service_role'
+      using errcode = '42501';
+  end if;
+
+  if p_booking_id is null or p_student_id is null or p_mentor_id is null then
+    raise exception 'booking_id, student_id, and mentor_id are required'
+      using errcode = '22023';
+  end if;
+
+  if p_student_id = p_mentor_id then
+    raise exception 'Cannot review yourself'
+      using errcode = '22023';
+  end if;
+
+  if p_rating is null or p_rating < 1 or p_rating > 10 then
+    raise exception 'Rating must be between 1 and 10'
+      using errcode = '22023';
+  end if;
+
+  v_comment := btrim(coalesce(p_comment, ''));
+  if char_length(v_comment) > 600 then
+    raise exception 'comment exceeds maximum length (600)'
+      using errcode = '22023';
+  end if;
+
+  select p.full_name
+    into v_student_name
+  from public.profiles p
+  where p.id = p_student_id
+    and p.role = 'student'
+    and p.status = 'approved';
+
+  if not found then
+    raise exception 'Caller is not an approved student'
+      using errcode = '42501';
+  end if;
+
+  if not exists (
+    select 1
+    from public.profiles mp
+    where mp.id = p_mentor_id
+      and mp.role = 'mentor'
+      and mp.status = 'approved'
+  ) then
+    raise exception 'Target is not an approved mentor'
+      using errcode = '42501';
+  end if;
+
+  if not exists (
+    select 1
+    from public.bookings b
+    where b.id = p_booking_id
+      and b.student_id = p_student_id
+      and b.mentor_id = p_mentor_id
+      and b.status = 'completed'
+      and b.completed_at is not null
+      and b.completed_at < now()
+  ) then
+    raise exception 'Booking is not eligible for review'
+      using errcode = '42501';
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended('mod_create_review:mentor:' || p_mentor_id::text, 0)
+  );
+
+  insert into public.mentor_reviews (
+    booking_id,
+    student_id,
+    mentor_id,
+    rating,
+    comment
+  )
+  values (
+    p_booking_id,
+    p_student_id,
+    p_mentor_id,
+    p_rating,
+    v_comment
+  )
+  returning * into v_review;
+
+  return jsonb_build_object(
+    'id', v_review.id,
+    'booking_id', v_review.booking_id,
+    'student_id', v_review.student_id,
+    'mentor_id', v_review.mentor_id,
+    'rating', v_review.rating,
+    'comment', v_review.comment,
+    'created_at', v_review.created_at,
+    'student', jsonb_build_object(
+      'id', p_student_id,
+      'full_name', coalesce(v_student_name, '')
     )
   );
+end;
+$$;
 
 drop policy if exists "Admins can delete mentor reviews" on public.mentor_reviews;
 create policy "Admins can delete mentor reviews"
@@ -2351,7 +2439,7 @@ revoke update on public.chat_reports, public.peer_group_messages, public.peer_gr
 grant select, insert, delete on public.chat_reports to authenticated;
 grant select, delete on public.peer_group_messages to authenticated;
 grant select, insert, delete on public.peer_group_message_reports to authenticated;
-grant select, insert, delete on public.mentor_reviews to authenticated;
+grant select, delete on public.mentor_reviews to authenticated;
 grant select, insert, delete on public.mentor_busy_slots to authenticated;
 
 -- Direct chat INSERT revoked (Migration 026; MUST follow the blanket grant above).
@@ -2361,6 +2449,10 @@ revoke insert on public.chat_messages, public.peer_group_messages from public, a
 -- Direct bookings INSERT revoked (Migration 028; MUST follow the blanket grant above).
 -- All inserts route via create-booking -> public.mod_create_booking (service_role).
 revoke insert on public.bookings from public, anon, authenticated;
+
+-- Direct mentor_reviews INSERT revoked (Migration 037; MUST follow the blanket grant above).
+-- All inserts route via create-review -> public.mod_create_review (service_role).
+revoke insert on public.mentor_reviews from public, anon, authenticated;
 
 -- edu_otp_codes & recovery_otp_codes are service_role-only; revokes MUST follow the blanket grant above.
 revoke all on table public.edu_otp_codes from public, anon, authenticated;
@@ -2998,6 +3090,8 @@ revoke execute on function public.create_booking(uuid, text, timestamptz, text, 
 grant execute on function public.create_booking(uuid, text, timestamptz, text, text, integer) to authenticated, service_role;
 revoke all on function public.mod_create_booking(uuid, uuid, text, timestamptz, text, text, integer) from public, anon, authenticated;
 grant execute on function public.mod_create_booking(uuid, uuid, text, timestamptz, text, text, integer) to service_role;
+revoke all on function public.mod_create_review(uuid, uuid, uuid, smallint, text) from public, anon, authenticated;
+grant execute on function public.mod_create_review(uuid, uuid, uuid, smallint, text) to service_role;
 revoke all on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.mod_insert_chat_message(text, uuid, uuid, text, text, text, text) to service_role;
 revoke all on function public.timing_safe_equal_hex(text, text) from public, anon, authenticated;

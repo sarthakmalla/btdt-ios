@@ -1,7 +1,8 @@
-import type {
-  ModerationOptions,
-  ModerationResult,
-  OpenAiModerationInput,
+import {
+  buildCombinedModerationCandidates,
+  type ModerationOptions,
+  type ModerationResult,
+  type OpenAiModerationInput,
 } from "../_shared/moderation.ts";
 
 export const corsHeaders: Record<string, string> = {
@@ -329,12 +330,11 @@ export async function createBookingHandler(
     return jsonResponse({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
-  // Layer 1 (local, fail-closed) on both notes and slot_label before Layer 2 / Postgres.
-  const notesBlock = await runModerationFailClosed(notes, deps);
-  if (notesBlock) return notesBlock;
-
-  const slotLabelBlock = await runModerationFailClosed(slotLabel, deps);
-  if (slotLabelBlock) return slotLabelBlock;
+  // Layer 1 (local, fail-closed) on notes, slot_label, and combined field pairs before Layer 2 / Postgres.
+  for (const candidate of buildCombinedModerationCandidates([notes, slotLabel])) {
+    const block = await runModerationFailClosed(candidate, deps);
+    if (block) return block;
+  }
 
   // Layer 2 (OpenAI `omni-moderation-latest`, fail-closed): one combined check after Layer 1 passes.
   const combinedBookingText = [notes, slotLabel]

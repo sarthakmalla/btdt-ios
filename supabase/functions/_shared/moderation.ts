@@ -147,6 +147,16 @@ function matchesConfiguredDomain(normalizedLower: string, domains: readonly stri
     if (pattern.test(normalizedLower)) {
       return true;
     }
+    const labels = domain.split(".");
+    if (labels.length >= 2 && labels.every((l) => l.length >= 2 && /^[a-z0-9-]+$/i.test(l))) {
+      const spacedDomain = labels
+        .map((label) => [...label].map(escapeRegExp).join("\\s{0,2}"))
+        .join("\\s{0,2}\\.\\s{0,2}");
+      const spacedPattern = new RegExp(`(?:^|[^a-z0-9-])${spacedDomain}(?:$|[^a-z0-9-])`, "i");
+      if (spacedPattern.test(normalizedLower)) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -158,6 +168,16 @@ function matchesConfiguredTerm(foldedLower: string, terms: readonly string[]): b
     const pattern = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(term)}(?:$|[^\\p{L}\\p{N}])`, "iu");
     if (pattern.test(foldedLower)) {
       return true;
+    }
+    if (/^[\p{L}\p{N}]{4,}$/u.test(term)) {
+      const spacedBody = [...term].map(escapeRegExp).join("[\\s._\\-/*|·•]{0,3}");
+      const spacedPattern = new RegExp(
+        `(?:^|[^\\p{L}\\p{N}])${spacedBody}(?:$|[^\\p{L}\\p{N}])`,
+        "iu",
+      );
+      if (spacedPattern.test(foldedLower)) {
+        return true;
+      }
     }
   }
   return false;
@@ -275,6 +295,62 @@ export async function moderateLayer1(
     console.error("moderateLayer1 fail-closed error:", err instanceof Error ? err.message : "unknown");
     return { allowed: false, code: "moderation_unavailable" };
   }
+}
+
+/**
+ * Builds Layer 1 moderation candidates from multiple user-controlled fields (e.g.
+ * booking `notes` + `slot_label`, or chat `text` + `pdf_name` / attachment basenames):
+ * checks every non-empty field individually, plus pairwise combinations (both orders,
+ * joined with `" "` and `""`) so PII or blocked terms split across fields cannot bypass Layer 1.
+ */
+export function buildCombinedModerationCandidates(
+  fields: readonly (string | null | undefined)[],
+): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed.length > 0 && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      candidates.push(trimmed);
+    }
+  };
+
+  const nonEmptyFields: string[] = [];
+  for (const field of fields) {
+    if (typeof field !== "string") continue;
+    const trimmed = field.trim();
+    if (trimmed.length === 0) continue;
+    nonEmptyFields.push(trimmed);
+    pushUnique(trimmed);
+  }
+
+  for (let i = 0; i < nonEmptyFields.length; i++) {
+    for (let j = i + 1; j < nonEmptyFields.length; j++) {
+      const a = nonEmptyFields[i];
+      const b = nonEmptyFields[j];
+      pushUnique(`${a} ${b}`);
+      pushUnique(`${a}${b}`);
+      pushUnique(`${b} ${a}`);
+      pushUnique(`${b}${a}`);
+    }
+  }
+
+  return candidates;
+}
+
+export async function moderateFieldsLayer1(
+  fields: readonly (string | null | undefined)[],
+  options: ModerationOptions = {},
+): Promise<ModerationResult> {
+  const candidates = buildCombinedModerationCandidates(fields);
+  for (const candidate of candidates) {
+    const result = await moderateLayer1(candidate, options);
+    if (!result.allowed) {
+      return result;
+    }
+  }
+  return { allowed: true };
 }
 
 /**

@@ -810,3 +810,64 @@ Deno.test("Phone backstop: blocks international & spaced phones while allowing d
   assertEquals(cleanRes.status, 201);
   assertEquals(inserted.length, 1);
 });
+
+Deno.test("send-chat-message: blocks spaced-out provider and split-field PII across text + pdf_name", async () => {
+  const { deps, inserted } = makeDeps({
+    moderate: (text) =>
+      moderateLayer1(text, {
+        blockedDomains: ["wa.me", "t.me", "discord.gg"],
+        blockedTerms: ["whatsapp", "telegram"],
+      }),
+  });
+  const handler = createSendChatMessageHandler(deps);
+
+  // 1. Spaced-out provider in text
+  const spacedRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Reach me on w h a t s a p p",
+    }),
+  );
+  assertEquals(spacedRes.status, 422);
+
+  // 2. Split email across text + pdf_name
+  const splitEmailRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Send docs to alice@",
+      pdf_name: "gmail.com.pdf",
+      pdf_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/doc.pdf`,
+    }),
+  );
+  assertEquals(splitEmailRes.status, 422);
+  assertEquals((await splitEmailRes.json()).code, "pii_contact");
+
+  // 3. Split phone across text + pdf_name
+  const splitPhoneRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Call +49 176",
+      pdf_name: "12345678.pdf",
+      pdf_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/doc2.pdf`,
+    }),
+  );
+  assertEquals(splitPhoneRes.status, 422);
+  assertEquals((await splitPhoneRes.json()).code, "pii_contact");
+  assertEquals(inserted.length, 0);
+
+  // 4. Clean text + clean pdf_name still succeeds
+  const cleanRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Here is my TU Munich 2026 checklist",
+      pdf_name: "visa-checklist.pdf",
+      pdf_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${USER_UID}/checklist.pdf`,
+    }),
+  );
+  assertEquals(cleanRes.status, 201);
+  assertEquals(inserted.length, 1);
+});

@@ -2043,24 +2043,26 @@ final class SupabaseService: ObservableObject {
     }
 
     func submitMentorReview(bookingId: String, mentorId: String, rating: Int, comment: String) async throws -> RemoteMentorReview? {
+        // Server (create-review + mod_create_review) is the authority for student_id, eligibility, length, and moderation.
         guard SupabaseConfig.isConfigured, let uid = currentUserId else { return nil }
+        guard uid != mentorId else {
+            throw NSError(domain: "SupabaseReview", code: 400, userInfo: [NSLocalizedDescriptionKey: "You cannot review yourself."])
+        }
         let clampedRating = min(10, max(1, rating))
         let trimmedComment = String(comment.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
         let body = try JSONSerialization.data(withJSONObject: [
             "booking_id": bookingId,
-            "student_id": uid,
             "mentor_id": mentorId,
             "rating": clampedRating,
             "comment": trimmedComment
         ])
-        guard var req = makeRequest(
-            path: "/rest/v1/mentor_reviews?select=id,booking_id,student_id,mentor_id,rating,comment,created_at,student:profiles!student_id(id,full_name)",
+        guard let req = makeRequest(
+            path: "/functions/v1/create-review",
             method: "POST",
             body: body
         ) else { return nil }
-        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        let data = try await perform(req)
-        return try JSONDecoder().decode([RemoteMentorReview].self, from: data).first
+        let data = try await performChatMessageSend(req)
+        return try JSONDecoder().decode(RemoteMentorReview.self, from: data)
     }
 
     func fetchMentorBusySlots(mentorId: String) async throws -> [DateInterval] {

@@ -5,6 +5,7 @@ import {
   jsonResponse,
 } from "../_shared/edu-otp.ts";
 import {
+  buildCombinedModerationCandidates,
   moderateLayer1,
   moderateWithOpenAi,
   normalizeAttachmentFilenameForModeration,
@@ -328,7 +329,7 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
       }
     }
 
-    for (const candidate of textsToCheck) {
+    for (const candidate of buildCombinedModerationCandidates(textsToCheck)) {
       if (candidate.length === 0) continue;
       let modResult: ModerationResult;
       try {

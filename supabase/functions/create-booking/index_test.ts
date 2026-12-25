@@ -518,3 +518,85 @@ Deno.test("create-booking Layer 2 OpenAI: single combined call on clean booking,
     assertEquals(rpcCalls.length, 0);
   }
 });
+
+Deno.test("create-booking: blocks spaced-out provider and split-field PII across notes + slot_label", async () => {
+  // 1. Spaced-out provider in notes
+  {
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: parseCsvSecret("t.me,wa.me,instagram.com"),
+        blockedTerms: parseCsvSecret("whatsapp,telegram"),
+        openAiApiKey: "test-openai-key",
+        fetchFn: makeMockOpenAiFetch(false),
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Flexible",
+        notes: "Message me on w h a t s a p p instead",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 422);
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 2. Split phone number across notes + slot_label
+  {
+    const { deps, rpcCalls } = makeDeps();
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        notes: "Call me at +49 176",
+        slot_label: "12345678",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 422);
+    assertEquals(await res.json(), { code: "pii_contact" });
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 3. Split email across slot_label + notes (reverse order)
+  {
+    const { deps, rpcCalls } = makeDeps();
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Reach alice@",
+        notes: "gmail.com",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 422);
+    assertEquals(await res.json(), { code: "pii_contact" });
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 4. Clean notes + slot_label still succeeds
+  {
+    const { deps, rpcCalls } = makeDeps({
+      moderationOptions: {
+        blockedDomains: parseCsvSecret("t.me,wa.me,instagram.com"),
+        blockedTerms: parseCsvSecret("whatsapp,telegram"),
+        openAiApiKey: "test-openai-key",
+        fetchFn: makeMockOpenAiFetch(false),
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: "Async Q&A",
+        slot_label: "Mon 14:00 CET",
+        notes: "TU Munich 2026 intake visa checklist",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 201);
+    assertEquals(rpcCalls.length, 1);
+  }
+});
