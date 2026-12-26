@@ -4,7 +4,11 @@ import {
   moderateWithOpenAi,
   parseCsvSecret,
 } from "../_shared/moderation.ts";
-import { createBookingHandler, corsHeaders } from "./handler.ts";
+import {
+  checkBookingBurstLimit,
+  createBookingHandler,
+  corsHeaders,
+} from "./handler.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -47,6 +51,29 @@ Deno.serve(async (req: Request) => {
         throw error;
       }
       return data?.status === "approved";
+    },
+    checkBurstLimit: (studentId: string) => checkBookingBurstLimit(studentId),
+    checkBookingEligibility: async (studentId: string, mentorId: string) => {
+      const oneHourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      const [mentorRes, countRes] = await Promise.all([
+        admin
+          .from("profiles")
+          .select("id")
+          .eq("id", mentorId)
+          .eq("role", "mentor")
+          .eq("status", "approved")
+          .maybeSingle(),
+        admin
+          .from("bookings")
+          .select("id", { count: "exact", head: true })
+          .eq("student_id", studentId)
+          .gte("created_at", oneHourAgoIso),
+      ]);
+      if (mentorRes.error) throw mentorRes.error;
+      if (countRes.error) throw countRes.error;
+      if ((countRes.count ?? 0) >= 10) return "rate_limited";
+      if (!mentorRes.data) return "invalid_mentor";
+      return "ok";
     },
     moderate: moderateLayer1,
     moderateLayer2: moderateWithOpenAi,

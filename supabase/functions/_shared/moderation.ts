@@ -89,13 +89,33 @@ function getProfanityMatcher(): RegExpMatcher {
 }
 
 /**
+ * Returns a concise human-readable error message for a moderation block code.
+ */
+export function moderationErrorMessage(code: ModerationCode): string {
+  switch (code) {
+    case "pii_contact":
+      return "Please keep contact details inside BTDT Safe-Chat.";
+    case "profanity":
+      return "Please keep language respectful.";
+    case "unsafe_content":
+      return "Content blocked by safety filter.";
+    case "moderation_unavailable":
+      return "Moderation service unavailable. Please try again.";
+  }
+}
+
+/**
  * Folds Unicode compatibility forms and confusable homoglyphs (e.g. Cyrillic lookalikes)
- * using Obscenity's built-in confusables table, and strips invisible format characters.
+ * using Obscenity's built-in confusables table, and strips invisible format/combining marks.
  */
 function foldUnicodeAndConfusables(input: string): string {
   const confusables = resolveConfusablesTransformer();
+  const cleaned = input
+    .normalize("NFKC")
+    .normalize("NFKD")
+    .replace(/[\p{Cf}\p{Mn}\p{Me}]/gu, "");
   let out = "";
-  for (const ch of input.normalize("NFKC")) {
+  for (const ch of cleaned) {
     const code = ch.codePointAt(0);
     if (code === undefined) continue;
     const mapped = confusables.transform(code);
@@ -103,7 +123,7 @@ function foldUnicodeAndConfusables(input: string): string {
       out += String.fromCodePoint(mapped);
     }
   }
-  return out.replace(/\p{Cf}/gu, "");
+  return out.replace(/[\p{Cf}\p{Mn}\p{Me}]/gu, "");
 }
 
 /**
@@ -202,7 +222,7 @@ export function normalizeAttachmentFilenameForModeration(filename: string): stri
 const UUID_TOKEN_PATTERN =
   /(?<![0-9a-f])[0-9a-f]{8}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{12}(?![0-9a-f])/gi;
 const PHONE_CANDIDATE_PATTERN =
-  /(?<![0-9])(?:\+|00)?(?:\(\d{1,4}\)|\d)(?:[\s.\-()_/]?\d){7,14}(?![0-9])/g;
+  /(?<![0-9])(?:\+|00)?(?:\(\d{1,4}\)|\d)(?:[\s.\-()_/,·•]{0,3}\d){7,14}(?![0-9])/g;
 const ISO_OR_EURO_DATE_PATTERN =
   /^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{4})$/;
 

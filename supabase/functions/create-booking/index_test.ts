@@ -101,7 +101,7 @@ Deno.test("create-booking: blocks PII (email) in notes with 422 { code: pii_cont
 
   const res = await createBookingHandler(req, deps);
   assertEquals(res.status, 422);
-  assertEquals(await res.json(), { code: "pii_contact" });
+  assertEquals((await res.json()).code, "pii_contact");
   assertEquals(rpcCalls.length, 0);
 });
 
@@ -117,7 +117,7 @@ Deno.test("create-booking: blocks PII (phone & blocked domain) in slot_label wit
   });
   const phoneRes = await createBookingHandler(phoneReq, deps);
   assertEquals(phoneRes.status, 422);
-  assertEquals(await phoneRes.json(), { code: "pii_contact" });
+  assertEquals((await phoneRes.json()).code, "pii_contact");
 
   const domainReq = makeRequest({
     mentor_id: MENTOR_ID,
@@ -128,7 +128,7 @@ Deno.test("create-booking: blocks PII (phone & blocked domain) in slot_label wit
   });
   const domainRes = await createBookingHandler(domainReq, deps);
   assertEquals(domainRes.status, 422);
-  assertEquals(await domainRes.json(), { code: "pii_contact" });
+  assertEquals((await domainRes.json()).code, "pii_contact");
   assertEquals(rpcCalls.length, 0);
 });
 
@@ -143,7 +143,7 @@ Deno.test("create-booking: blocks profanity in notes with 422 { code: profanity 
 
   const res = await createBookingHandler(req, deps);
   assertEquals(res.status, 422);
-  assertEquals(await res.json(), { code: "profanity" });
+  assertEquals((await res.json()).code, "profanity");
   assertEquals(rpcCalls.length, 0);
 });
 
@@ -158,7 +158,7 @@ Deno.test("create-booking: blocks profanity in slot_label with 422 { code: profa
 
   const res = await createBookingHandler(req, deps);
   assertEquals(res.status, 422);
-  assertEquals(await res.json(), { code: "profanity" });
+  assertEquals((await res.json()).code, "profanity");
   assertEquals(rpcCalls.length, 0);
 });
 
@@ -220,7 +220,7 @@ Deno.test("create-booking: fails closed with 503 when moderation engine errors",
 
   const res = await createBookingHandler(req, deps);
   assertEquals(res.status, 503);
-  assertEquals(await res.json(), { code: "moderation_unavailable" });
+  assertEquals((await res.json()).code, "moderation_unavailable");
   assertEquals(rpcCalls.length, 0);
 });
 
@@ -410,7 +410,7 @@ Deno.test("create-booking Layer 2 OpenAI: single combined call on clean booking,
       deps,
     );
     assertEquals(res.status, 422);
-    assertEquals(await res.json(), { code: "unsafe_content" });
+    assertEquals((await res.json()).code, "unsafe_content");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -433,7 +433,7 @@ Deno.test("create-booking Layer 2 OpenAI: single combined call on clean booking,
       deps,
     );
     assertEquals(res.status, 503);
-    assertEquals(await res.json(), { code: "moderation_unavailable" });
+    assertEquals((await res.json()).code, "moderation_unavailable");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -457,7 +457,7 @@ Deno.test("create-booking Layer 2 OpenAI: single combined call on clean booking,
       deps,
     );
     assertEquals(res.status, 503);
-    assertEquals(await res.json(), { code: "moderation_unavailable" });
+    assertEquals((await res.json()).code, "moderation_unavailable");
     assertEquals(rpcCalls.length, 0);
   }
   {
@@ -556,7 +556,7 @@ Deno.test("create-booking: blocks spaced-out provider and split-field PII across
       deps,
     );
     assertEquals(res.status, 422);
-    assertEquals(await res.json(), { code: "pii_contact" });
+    assertEquals((await res.json()).code, "pii_contact");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -573,7 +573,7 @@ Deno.test("create-booking: blocks spaced-out provider and split-field PII across
       deps,
     );
     assertEquals(res.status, 422);
-    assertEquals(await res.json(), { code: "pii_contact" });
+    assertEquals((await res.json()).code, "pii_contact");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -598,5 +598,104 @@ Deno.test("create-booking: blocks spaced-out provider and split-field PII across
     );
     assertEquals(res.status, 201);
     assertEquals(rpcCalls.length, 1);
+  }
+});
+
+Deno.test("MEDIUM-4: create-booking 422 and 503 moderation responses include human-readable error strings", async () => {
+  // 422 unsafe_content
+  const { deps: flaggedDeps } = makeDeps({
+    moderationOptions: {
+      openAiApiKey: "test-openai-key",
+      fetchFn: makeMockOpenAiFetch(true),
+    },
+  });
+  const flaggedRes = await createBookingHandler(
+    makeRequest({ mentor_id: MENTOR_ID, tier: "Async Q&A", notes: "flagged text" }),
+    flaggedDeps,
+  );
+  assertEquals(flaggedRes.status, 422);
+  const flaggedBody = await flaggedRes.json();
+  assertEquals(flaggedBody.code, "unsafe_content");
+  assertEquals(typeof flaggedBody.error === "string" && flaggedBody.error.length > 0, true);
+
+  // 503 moderation_unavailable
+  const { deps: outageDeps } = makeDeps({
+    moderationOptions: { openAiApiKey: undefined },
+  });
+  const outageRes = await createBookingHandler(
+    makeRequest({ mentor_id: MENTOR_ID, tier: "Async Q&A", notes: "hello" }),
+    outageDeps,
+  );
+  assertEquals(outageRes.status, 503);
+  const outageBody = await outageRes.json();
+  assertEquals(outageBody.code, "moderation_unavailable");
+  assertEquals(typeof outageBody.error === "string" && outageBody.error.length > 0, true);
+});
+
+Deno.test("HIGH-4: create-booking burst limit and eligibility pre-check short-circuit before OpenAI", async () => {
+  // 1. Burst limit -> 429 before authz, Layer 1, or Layer 2
+  {
+    let l1Calls = 0;
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      checkBurstLimit: () => false,
+      moderate: async () => {
+        l1Calls += 1;
+        return { allowed: true };
+      },
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({ mentor_id: MENTOR_ID, tier: "Async Q&A", notes: "hello" }),
+      deps,
+    );
+    assertEquals(res.status, 429);
+    assertEquals((await res.json()).code, "rate_limited");
+    assertEquals(l1Calls, 0);
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 2. Invalid/unapproved mentor -> 400 before Layer 2 OpenAI
+  {
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      checkBookingEligibility: async () => "invalid_mentor",
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({ mentor_id: MENTOR_ID, tier: "Async Q&A", notes: "hello" }),
+      deps,
+    );
+    assertEquals(res.status, 400);
+    assertEquals((await res.json()).code, "invalid_request");
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 3. Hourly booking cap reached -> 429 before Layer 2 OpenAI
+  {
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      checkBookingEligibility: async () => "rate_limited",
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({ mentor_id: MENTOR_ID, tier: "Async Q&A", notes: "hello" }),
+      deps,
+    );
+    assertEquals(res.status, 429);
+    assertEquals((await res.json()).code, "rate_limited");
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
   }
 });

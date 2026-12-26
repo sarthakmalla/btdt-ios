@@ -1,7 +1,8 @@
-import type {
-  ModerationOptions,
-  ModerationResult,
-  OpenAiModerationInput,
+import {
+  moderationErrorMessage,
+  type ModerationOptions,
+  type ModerationResult,
+  type OpenAiModerationInput,
 } from "../_shared/moderation.ts";
 
 export const corsHeaders: Record<string, string> = {
@@ -17,6 +18,34 @@ const MIN_RATING = 1;
 const MAX_RATING = 10;
 const MAX_COMMENT_LENGTH = 600;
 const MAX_BODY_BYTES = 16 * 1024;
+const BURST_WINDOW_MS = 60_000;
+const MAX_BURST_REQUESTS_PER_MINUTE = 15;
+
+const inMemoryReviewTimestamps = new Map<string, number[]>();
+
+export function checkReviewBurstLimit(uid: string, now = Date.now()): boolean {
+  const cutoff = now - BURST_WINDOW_MS;
+  if (inMemoryReviewTimestamps.size > 1000) {
+    for (const [key, timestamps] of inMemoryReviewTimestamps) {
+      const active = timestamps.filter((ts) => ts >= cutoff);
+      if (active.length === 0) {
+        inMemoryReviewTimestamps.delete(key);
+      } else {
+        inMemoryReviewTimestamps.set(key, active);
+      }
+    }
+  }
+  const recent = (inMemoryReviewTimestamps.get(uid) ?? []).filter((ts) => ts >= cutoff);
+  if (recent.length >= MAX_BURST_REQUESTS_PER_MINUTE) {
+    inMemoryReviewTimestamps.set(uid, recent);
+    return false;
+  }
+  recent.push(now);
+  inMemoryReviewTimestamps.set(uid, recent);
+  return true;
+}
+
+export type ReviewEligibilityResult = "ok" | "invalid_booking" | "already_reviewed";
 
 export interface ModCreateReviewParams {
   p_booking_id: string;
@@ -37,6 +66,14 @@ export interface CreateReviewDeps {
   ) => Promise<{ user: { id: string } | null; error: { message?: string } | null }>;
   /** Verifies caller has role = 'student' and status = 'approved' BEFORE running moderation or OpenAI calls. */
   isApprovedStudent: (studentId: string) => Promise<boolean>;
+  /** Optional per-UID burst limiter run before body parse, DB eligibility checks, and OpenAI. */
+  checkBurstLimit?: (studentId: string) => boolean;
+  /** Optional pre-OpenAI check verifying completed booking ownership and non-duplicate review. */
+  checkReviewEligibility?: (
+    studentId: string,
+    bookingId: string,
+    mentorId: string,
+  ) => Promise<ReviewEligibilityResult>;
   /** Layer 1 (local OpenRedaction + Obscenity + denylists). */
   moderate: (text: string, options?: ModerationOptions) => Promise<ModerationResult>;
   /** Layer 2 (OpenAI `omni-moderation-latest`), invoked once after Layer 1 passes. */
@@ -144,18 +181,42 @@ async function runModerationFailClosed(
     result = await deps.moderate(text, deps.moderationOptions);
   } catch (err) {
     console.error("create-review moderation fail-closed error:", err);
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result || typeof result.allowed !== "boolean") {
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result.allowed) {
     if (result.code === "moderation_unavailable") {
-      return jsonResponse({ code: "moderation_unavailable" }, 503);
+      return jsonResponse(
+        {
+          code: "moderation_unavailable",
+          error: moderationErrorMessage("moderation_unavailable"),
+        },
+        503,
+      );
     }
-    return jsonResponse({ code: result.code }, 422);
+    return jsonResponse(
+      {
+        code: result.code,
+        error: moderationErrorMessage(result.code),
+      },
+      422,
+    );
   }
 
   return null;
@@ -175,18 +236,42 @@ async function runLayer2ModerationFailClosed(
       "create-review Layer 2 moderation fail-closed error:",
       err instanceof Error ? err.message : "unknown",
     );
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result || typeof result.allowed !== "boolean") {
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result.allowed) {
     if (result.code === "moderation_unavailable") {
-      return jsonResponse({ code: "moderation_unavailable" }, 503);
+      return jsonResponse(
+        {
+          code: "moderation_unavailable",
+          error: moderationErrorMessage("moderation_unavailable"),
+        },
+        503,
+      );
     }
-    return jsonResponse({ code: result.code }, 422);
+    return jsonResponse(
+      {
+        code: result.code,
+        error: moderationErrorMessage(result.code),
+      },
+      422,
+    );
   }
 
   return null;
@@ -224,6 +309,13 @@ export async function createReviewHandler(
   const studentId = authResult.user.id;
   if (!UUID_REGEX.test(studentId)) {
     return jsonResponse({ error: "Unauthorized" }, 401);
+  }
+
+  if (deps.checkBurstLimit && !deps.checkBurstLimit(studentId)) {
+    return jsonResponse(
+      { error: "Too many review requests. Please slow down.", code: "rate_limited" },
+      429,
+    );
   }
 
   const bodyResult = await readJsonBodyWithCap(req, MAX_BODY_BYTES);
@@ -291,6 +383,30 @@ export async function createReviewHandler(
   }
   if (!isApproved) {
     return jsonResponse({ error: "Forbidden", code: "forbidden" }, 403);
+  }
+
+  // Pre-OpenAI completed-booking ownership & duplicate check to prevent Layer 2 quota amplification.
+  // mod_create_review still enforces these invariants atomically under advisory lock.
+  if (deps.checkReviewEligibility) {
+    let eligibility: ReviewEligibilityResult;
+    try {
+      eligibility = await deps.checkReviewEligibility(studentId, bookingId, mentorId);
+    } catch (err) {
+      console.error(
+        "create-review checkReviewEligibility error:",
+        err instanceof Error ? err.message : "unknown",
+      );
+      return jsonResponse({ error: "Could not verify review permissions" }, 500);
+    }
+    if (eligibility === "invalid_booking") {
+      return jsonResponse({ error: "Forbidden", code: "forbidden" }, 403);
+    }
+    if (eligibility === "already_reviewed") {
+      return jsonResponse(
+        { error: "Booking has already been reviewed", code: "already_reviewed" },
+        409,
+      );
+    }
   }
 
   // Layer 1 (local, fail-closed) before Layer 2 / Postgres.

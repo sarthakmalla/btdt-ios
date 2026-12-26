@@ -871,3 +871,100 @@ Deno.test("send-chat-message: blocks spaced-out provider and split-field PII acr
   assertEquals(cleanRes.status, 201);
   assertEquals(inserted.length, 1);
 });
+
+Deno.test("CRITICAL-1: uppercase UUID folder in image_url or pdf_url returns 400 and never signs/inserts", async () => {
+  const hexUid = "a1b2c3d4-1111-4111-8111-abcdef123456";
+  const upperUid = hexUid.toUpperCase();
+  const signedPaths: string[] = [];
+  const { deps, inserted } = makeDeps({
+    verifyJwt: async () => hexUid,
+    createSignedImageUrl: async (objectPath) => {
+      signedPaths.push(objectPath);
+      return `${ORIGIN}/storage/v1/object/sign/chat-attachments/${objectPath}?token=sig`;
+    },
+  });
+  const handler = createSendChatMessageHandler(deps);
+
+  // 1. Uppercase folder in image_url must be rejected (400) before signing or inserting
+  const upperImgRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "",
+      image_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${upperUid}/photo.jpg`,
+    }),
+  );
+  assertEquals(upperImgRes.status, 400);
+  assertEquals(signedPaths.length, 0);
+  assertEquals(inserted.length, 0);
+
+  // 2. Uppercase folder in pdf_url must also be rejected (400)
+  const upperPdfRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "",
+      pdf_name: "guide.pdf",
+      pdf_url: `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${upperUid}/guide.pdf`,
+    }),
+  );
+  assertEquals(upperPdfRes.status, 400);
+  assertEquals(inserted.length, 0);
+
+  // 3. Happy path: exact lowercase folder signs and inserts the identical object path
+  const lowerUrl = `${ORIGIN}/storage/v1/object/authenticated/chat-attachments/${hexUid}/photo.jpg`;
+  const okRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "",
+      image_url: lowerUrl,
+    }),
+  );
+  assertEquals(okRes.status, 201);
+  assertEquals(signedPaths.length, 1);
+  assertEquals(signedPaths[0], `${hexUid}/photo.jpg`);
+  assertEquals(inserted.length, 1);
+  assertEquals(inserted[0].image_url, lowerUrl);
+});
+
+Deno.test("HIGH-3: invisible nonspacing marks (\\p{Mn}) and multi-char phone separators are blocked", async () => {
+  const { deps, inserted } = makeDeps({
+    moderate: (text) =>
+      moderateLayer1(text, {
+        blockedDomains: ["t.me", "wa.me", "instagram.com"],
+        blockedTerms: ["whatsapp", "telegram"],
+      }),
+  });
+  const handler = createSendChatMessageHandler(deps);
+
+  const evasions: Array<{ text: string; expectedCode: string }> = [
+    { text: "Reach me at alice\u034F@gmail\u034F.com", expectedCode: "pii_contact" },
+    { text: "Hit me up on w\uFE0Fh\uFE0Fa\uFE0Ft\uFE0Fs\uFE0Fa\uFE0Fp\uFE0Fp", expectedCode: "profanity" },
+    { text: "Join t\u034F.m\u034Fe/groupchat", expectedCode: "pii_contact" },
+    { text: "Call +49\u034F 176\u034F 12345678", expectedCode: "pii_contact" },
+    { text: "Call +49 (176) 12345678", expectedCode: "pii_contact" },
+    { text: "Call +49  176  12345678", expectedCode: "pii_contact" },
+    { text: "My number is 0176, 1234, 5678", expectedCode: "pii_contact" },
+  ];
+
+  for (const { text, expectedCode } of evasions) {
+    const res = await handler(
+      makeRequest({ kind: "dm", target_id: "thread-1", text }),
+    );
+    assertEquals(res.status, 422, `expected 422 for evasion: ${JSON.stringify(text)}`);
+    assertEquals((await res.json()).code, expectedCode);
+  }
+  assertEquals(inserted.length, 0);
+
+  // Happy path: accented European words & dates remain allowed
+  const okRes = await handler(
+    makeRequest({
+      kind: "dm",
+      target_id: "thread-1",
+      text: "Grüße aus München! Café near Universität on 2026-12-15, rent 850 EUR.",
+    }),
+  );
+  assertEquals(okRes.status, 201);
+  assertEquals(inserted.length, 1);
+});

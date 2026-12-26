@@ -1,5 +1,6 @@
 import {
   buildCombinedModerationCandidates,
+  moderationErrorMessage,
   type ModerationOptions,
   type ModerationResult,
   type OpenAiModerationInput,
@@ -27,6 +28,34 @@ const UUID_REGEX =
 
 const MAX_TEXT_LENGTH = 1000;
 const MAX_BODY_BYTES = 16 * 1024;
+const BURST_WINDOW_MS = 60_000;
+const MAX_BURST_REQUESTS_PER_MINUTE = 15;
+
+const inMemoryBookingTimestamps = new Map<string, number[]>();
+
+export function checkBookingBurstLimit(uid: string, now = Date.now()): boolean {
+  const cutoff = now - BURST_WINDOW_MS;
+  if (inMemoryBookingTimestamps.size > 1000) {
+    for (const [key, timestamps] of inMemoryBookingTimestamps) {
+      const active = timestamps.filter((ts) => ts >= cutoff);
+      if (active.length === 0) {
+        inMemoryBookingTimestamps.delete(key);
+      } else {
+        inMemoryBookingTimestamps.set(key, active);
+      }
+    }
+  }
+  const recent = (inMemoryBookingTimestamps.get(uid) ?? []).filter((ts) => ts >= cutoff);
+  if (recent.length >= MAX_BURST_REQUESTS_PER_MINUTE) {
+    inMemoryBookingTimestamps.set(uid, recent);
+    return false;
+  }
+  recent.push(now);
+  inMemoryBookingTimestamps.set(uid, recent);
+  return true;
+}
+
+export type BookingEligibilityResult = "ok" | "invalid_mentor" | "rate_limited";
 
 export interface ModCreateBookingParams {
   p_student_id: string;
@@ -49,6 +78,13 @@ export interface CreateBookingDeps {
   ) => Promise<{ user: { id: string } | null; error: { message?: string } | null }>;
   /** Verifies caller has status = 'approved' BEFORE running moderation or upstream OpenAI calls. */
   isApprovedStudent: (studentId: string) => Promise<boolean>;
+  /** Optional per-UID burst limiter run before body parse, DB eligibility checks, and OpenAI. */
+  checkBurstLimit?: (studentId: string) => boolean;
+  /** Optional pre-OpenAI check verifying target mentor approval and hourly booking cap. */
+  checkBookingEligibility?: (
+    studentId: string,
+    mentorId: string,
+  ) => Promise<BookingEligibilityResult>;
   /** Layer 1 (local OpenRedaction + Obscenity + denylists). */
   moderate: (text: string, options?: ModerationOptions) => Promise<ModerationResult>;
   /** Layer 2 (OpenAI `omni-moderation-latest`), invoked once after Layer 1 passes. */
@@ -157,18 +193,42 @@ async function runModerationFailClosed(
     result = await deps.moderate(text, deps.moderationOptions);
   } catch (err) {
     console.error("create-booking moderation fail-closed error:", err);
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result || typeof result.allowed !== "boolean") {
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result.allowed) {
     if (result.code === "moderation_unavailable") {
-      return jsonResponse({ code: "moderation_unavailable" }, 503);
+      return jsonResponse(
+        {
+          code: "moderation_unavailable",
+          error: moderationErrorMessage("moderation_unavailable"),
+        },
+        503,
+      );
     }
-    return jsonResponse({ code: result.code }, 422);
+    return jsonResponse(
+      {
+        code: result.code,
+        error: moderationErrorMessage(result.code),
+      },
+      422,
+    );
   }
 
   return null;
@@ -188,18 +248,42 @@ async function runLayer2ModerationFailClosed(
       "create-booking Layer 2 moderation fail-closed error:",
       err instanceof Error ? err.message : "unknown",
     );
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result || typeof result.allowed !== "boolean") {
-    return jsonResponse({ code: "moderation_unavailable" }, 503);
+    return jsonResponse(
+      {
+        code: "moderation_unavailable",
+        error: moderationErrorMessage("moderation_unavailable"),
+      },
+      503,
+    );
   }
 
   if (!result.allowed) {
     if (result.code === "moderation_unavailable") {
-      return jsonResponse({ code: "moderation_unavailable" }, 503);
+      return jsonResponse(
+        {
+          code: "moderation_unavailable",
+          error: moderationErrorMessage("moderation_unavailable"),
+        },
+        503,
+      );
     }
-    return jsonResponse({ code: result.code }, 422);
+    return jsonResponse(
+      {
+        code: result.code,
+        error: moderationErrorMessage(result.code),
+      },
+      422,
+    );
   }
 
   return null;
@@ -232,6 +316,13 @@ export async function createBookingHandler(
   } catch (err) {
     console.error("create-booking auth verification failed:", err);
     return jsonResponse({ error: "Authentication failed" }, 401);
+  }
+
+  if (deps.checkBurstLimit && !deps.checkBurstLimit(studentId)) {
+    return jsonResponse(
+      { error: "Too many booking requests. Please slow down.", code: "rate_limited" },
+      429,
+    );
   }
 
   const parsedBody = await readJsonBodyWithCap(req, MAX_BODY_BYTES);
@@ -328,6 +419,30 @@ export async function createBookingHandler(
   }
   if (!isApproved) {
     return jsonResponse({ error: "Forbidden", code: "forbidden" }, 403);
+  }
+
+  // Pre-OpenAI eligibility and hourly-cap check to prevent Layer 2 quota amplification via dummy UUIDs.
+  // mod_create_booking still enforces these invariants atomically under advisory lock.
+  if (deps.checkBookingEligibility) {
+    let eligibility: BookingEligibilityResult;
+    try {
+      eligibility = await deps.checkBookingEligibility(studentId, mentorId);
+    } catch (err) {
+      console.error(
+        "create-booking checkBookingEligibility error:",
+        err instanceof Error ? err.message : "unknown",
+      );
+      return jsonResponse({ error: "Could not verify booking permissions" }, 500);
+    }
+    if (eligibility === "rate_limited") {
+      return jsonResponse(
+        { error: "Rate limit exceeded: maximum 10 bookings per hour", code: "rate_limited" },
+        429,
+      );
+    }
+    if (eligibility === "invalid_mentor") {
+      return jsonResponse({ error: "Invalid booking request", code: "invalid_request" }, 400);
+    }
   }
 
   // Layer 1 (local, fail-closed) on notes, slot_label, and combined field pairs before Layer 2 / Postgres.

@@ -117,7 +117,7 @@ Deno.test("create-review: blocks PII (email, phone, handle, blocked domain) with
       deps,
     );
     assertEquals(res.status, 422, `expected 422 for PII comment: ${comment}`);
-    assertEquals(await res.json(), { code: "pii_contact" });
+    assertEquals((await res.json()).code, "pii_contact");
     assertEquals(l2Calls, 0);
     assertEquals(rpcCalls.length, 0);
   }
@@ -140,7 +140,7 @@ Deno.test("create-review: blocks spaced-out provider and profanity in comment wi
       deps,
     );
     assertEquals(res.status, 422, `expected 422 for comment: ${comment}`);
-    assertEquals(await res.json(), { code: "profanity" });
+    assertEquals((await res.json()).code, "profanity");
     assertEquals(rpcCalls.length, 0);
   }
 });
@@ -226,7 +226,7 @@ Deno.test("create-review: fails closed with 503 when Layer 1, Layer 2, or OPENAI
       deps,
     );
     assertEquals(res.status, 503);
-    assertEquals(await res.json(), { code: "moderation_unavailable" });
+    assertEquals((await res.json()).code, "moderation_unavailable");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -244,7 +244,7 @@ Deno.test("create-review: fails closed with 503 when Layer 1, Layer 2, or OPENAI
       deps,
     );
     assertEquals(res.status, 503);
-    assertEquals(await res.json(), { code: "moderation_unavailable" });
+    assertEquals((await res.json()).code, "moderation_unavailable");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -263,7 +263,7 @@ Deno.test("create-review: fails closed with 503 when Layer 1, Layer 2, or OPENAI
       deps,
     );
     assertEquals(res.status, 422);
-    assertEquals(await res.json(), { code: "unsafe_content" });
+    assertEquals((await res.json()).code, "unsafe_content");
     assertEquals(rpcCalls.length, 0);
   }
 
@@ -349,4 +349,101 @@ Deno.test("create-review: validates inputs, payload size, and maps RPC errors (2
   );
   assertEquals(forbRes.status, 403);
   assertEquals(await forbRes.json(), { error: "Forbidden", code: "forbidden" });
+});
+
+Deno.test("MEDIUM-4: create-review 422 and 503 moderation responses include human-readable error strings", async () => {
+  const { deps: flaggedDeps } = makeDeps({
+    moderationOptions: {
+      openAiApiKey: "test-openai-key",
+      fetchFn: makeMockOpenAiFetch(true),
+    },
+  });
+  const flaggedRes = await createReviewHandler(
+    makeRequest({ booking_id: BOOKING_ID, mentor_id: MENTOR_ID, rating: 5, comment: "flagged text" }),
+    flaggedDeps,
+  );
+  assertEquals(flaggedRes.status, 422);
+  const flaggedBody = await flaggedRes.json();
+  assertEquals(flaggedBody.code, "unsafe_content");
+  assertEquals(typeof flaggedBody.error === "string" && flaggedBody.error.length > 0, true);
+
+  const { deps: outageDeps } = makeDeps({
+    moderationOptions: { openAiApiKey: undefined },
+  });
+  const outageRes = await createReviewHandler(
+    makeRequest({ booking_id: BOOKING_ID, mentor_id: MENTOR_ID, rating: 5, comment: "great mentor" }),
+    outageDeps,
+  );
+  assertEquals(outageRes.status, 503);
+  const outageBody = await outageRes.json();
+  assertEquals(outageBody.code, "moderation_unavailable");
+  assertEquals(typeof outageBody.error === "string" && outageBody.error.length > 0, true);
+});
+
+Deno.test("HIGH-4: create-review burst limit and eligibility pre-check short-circuit before OpenAI", async () => {
+  // 1. Burst limit -> 429 before authz, Layer 1, or Layer 2
+  {
+    let l1Calls = 0;
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      checkBurstLimit: () => false,
+      moderate: async () => {
+        l1Calls += 1;
+        return { allowed: true };
+      },
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createReviewHandler(
+      makeRequest({ booking_id: BOOKING_ID, mentor_id: MENTOR_ID, rating: 9, comment: "Great" }),
+      deps,
+    );
+    assertEquals(res.status, 429);
+    assertEquals((await res.json()).code, "rate_limited");
+    assertEquals(l1Calls, 0);
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 2. Non-owned or uncompleted booking -> 403 before Layer 2 OpenAI
+  {
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      checkReviewEligibility: async () => "invalid_booking",
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createReviewHandler(
+      makeRequest({ booking_id: BOOKING_ID, mentor_id: MENTOR_ID, rating: 9, comment: "Great" }),
+      deps,
+    );
+    assertEquals(res.status, 403);
+    assertEquals((await res.json()).code, "forbidden");
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
+
+  // 3. Already reviewed booking -> 409 before Layer 2 OpenAI
+  {
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      checkReviewEligibility: async () => "already_reviewed",
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createReviewHandler(
+      makeRequest({ booking_id: BOOKING_ID, mentor_id: MENTOR_ID, rating: 9, comment: "Great" }),
+      deps,
+    );
+    assertEquals(res.status, 409);
+    assertEquals((await res.json()).code, "already_reviewed");
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
 });

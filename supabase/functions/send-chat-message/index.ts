@@ -76,7 +76,7 @@ export function checkInMemoryBurstLimit(uid: string, now = Date.now()): boolean 
 }
 
 export type AttachmentUrlValidation =
-  | { valid: true; filename: string }
+  | { valid: true; folder: string; filename: string; objectPath: string }
   | { valid: false };
 
 /**
@@ -123,16 +123,17 @@ export function validateChatAttachmentUrl(
   }
 
   const [folder, filename] = segments;
+  const canonicalUid = senderUid.toLowerCase();
   if (
-    !UUID_PATTERN.test(folder) ||
-    folder.toLowerCase() !== senderUid.toLowerCase() ||
+    !UUID_PATTERN.test(canonicalUid) ||
+    folder !== canonicalUid ||
     !SAFE_ATTACHMENT_FILENAME_PATTERN.test(filename) ||
     filename.includes("..")
   ) {
     return { valid: false };
   }
 
-  return { valid: true, filename };
+  return { valid: true, folder, filename, objectPath: `${folder}/${filename}` };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -243,7 +244,7 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
     const pdfName = pdfNameParsed.value;
     const pdfUrl = pdfUrlParsed.value;
     const attachmentFilenamesToModerate: string[] = [];
-    let validatedImageFilename: string | undefined;
+    let validatedImageObjectPath: string | undefined;
 
     if (kind === "group") {
       if (imageUrl || pdfName || pdfUrl) {
@@ -267,7 +268,7 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
         if (!imgCheck.valid) {
           return jsonResponse({ error: "Invalid image attachment URL." }, 400);
         }
-        validatedImageFilename = imgCheck.filename;
+        validatedImageObjectPath = imgCheck.objectPath;
         attachmentFilenamesToModerate.push(imgCheck.filename);
       }
       if (pdfUrl) {
@@ -367,9 +368,9 @@ export function createSendChatMessageHandler(deps: SendChatMessageDeps) {
     // Layer 2 (OpenAI `omni-moderation-latest`, fail-closed): runs ONCE after Layer 1 passes,
     // covering message text (+ pdf_name) and any validated chat image attachment via a 60s signed URL.
     let signedImageUrl: string | undefined;
-    if (validatedImageFilename) {
+    if (validatedImageObjectPath) {
       try {
-        const signed = await deps.createSignedImageUrl(`${uid}/${validatedImageFilename}`);
+        const signed = await deps.createSignedImageUrl(validatedImageObjectPath);
         if (!signed) {
           return jsonResponse(
             {

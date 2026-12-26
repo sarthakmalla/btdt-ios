@@ -4,7 +4,11 @@ import {
   moderateWithOpenAi,
   parseCsvSecret,
 } from "../_shared/moderation.ts";
-import { createReviewHandler, corsHeaders } from "./handler.ts";
+import {
+  checkReviewBurstLimit,
+  createReviewHandler,
+  corsHeaders,
+} from "./handler.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -47,6 +51,33 @@ Deno.serve(async (req: Request) => {
         throw error;
       }
       return data?.role === "student" && data?.status === "approved";
+    },
+    checkBurstLimit: (studentId: string) => checkReviewBurstLimit(studentId),
+    checkReviewEligibility: async (
+      studentId: string,
+      bookingId: string,
+      mentorId: string,
+    ) => {
+      const [bookingRes, existingReviewRes] = await Promise.all([
+        admin
+          .from("bookings")
+          .select("id")
+          .eq("id", bookingId)
+          .eq("student_id", studentId)
+          .eq("mentor_id", mentorId)
+          .eq("status", "completed")
+          .maybeSingle(),
+        admin
+          .from("mentor_reviews")
+          .select("id")
+          .eq("booking_id", bookingId)
+          .maybeSingle(),
+      ]);
+      if (bookingRes.error) throw bookingRes.error;
+      if (existingReviewRes.error) throw existingReviewRes.error;
+      if (!bookingRes.data) return "invalid_booking";
+      if (existingReviewRes.data) return "already_reviewed";
+      return "ok";
     },
     moderate: moderateLayer1,
     moderateLayer2: moderateWithOpenAi,
