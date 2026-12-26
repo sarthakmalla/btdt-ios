@@ -40,6 +40,7 @@ declare
   v_upper_own_path   text;
   v_shared_url       text;
   v_unique_url       text;
+  v_project_host     text;
 begin
   -- =====================================================================
   -- 0. Privilege assertions (anon / authenticated must have NO access)
@@ -102,12 +103,31 @@ begin
     status = excluded.status,
     calendar_connected = excluded.calendar_connected;
 
+  -- Resolve project host enforced by storage URL CHECK constraints (strip regex backslash escapes)
+  select replace(
+           substring(pg_get_constraintdef(c.oid) from 'https://[A-Za-z0-9._\\-]+'),
+           '\',
+           ''
+         )
+    into v_project_host
+  from pg_constraint c
+  where c.conrelid = 'public.profiles'::regclass
+    and c.conname like '%student_id_url%'
+  limit 1;
+  v_project_host := coalesce(v_project_host, 'https://pfyswwiwbzbzkiuignxw.supabase.co');
+
   update public.profiles
-     set reviewed_at = now() - interval '35 days', id_verified_by_admin = true
+     set reviewed_at = now() - interval '35 days',
+         id_verified_by_admin = true,
+         student_id_url = v_project_host || '/storage/v1/object/authenticated/mentor-ids/' || lower(v_old_mentor_id::text) || '.jpg',
+         student_id_verified_version = 'v1-old'
    where id = v_old_mentor_id;
 
   update public.profiles
-     set reviewed_at = now() - interval '5 days', id_verified_by_admin = true
+     set reviewed_at = now() - interval '5 days',
+         id_verified_by_admin = true,
+         student_id_url = v_project_host || '/storage/v1/object/authenticated/mentor-ids/' || lower(v_recent_mentor_id::text) || '.jpg',
+         student_id_verified_version = 'v1-recent'
    where id = v_recent_mentor_id;
 
   -- R-1 F-04: approved 35 days ago, original object created 40d ago, re-uploaded via x-upsert today
