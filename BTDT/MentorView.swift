@@ -482,7 +482,7 @@ struct MentorView: View {
     @State private var loadedTabs: Set<Int> = [0]
 
     private var isMentorApproved: Bool {
-        store.accountStatus == "approved"
+        store.userRole == "mentor" && store.accountStatus == "approved"
     }
 
     private var tabs: [TopTabItem] {

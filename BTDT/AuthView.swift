@@ -1937,11 +1937,17 @@ struct MentorVerifyView: View {
                         defer { isSubmitting = false }
                         do {
                             try await store.syncMentorOnboardingToSupabase()
-                            if let me = try? await SupabaseService.shared.fetchMyProfile() {
-                                store.applyRemoteProfile(me)
+                            store.accountStatus = "pending"
+                            store.mentorOnboarded = false
+                            guard let me = try await SupabaseService.shared.fetchMyProfile() else {
+                                errorMsg = String(localized: "mentor_verify.error.profile_refresh_failed", defaultValue: "Could not verify your mentor profile status. Please try again.")
+                                return
                             }
+                            store.applyRemoteProfile(me)
                             store.safeProtocolAccepted = true
-                            store.mentorOnboarded = true
+                            if me.role == "mentor" {
+                                store.mentorOnboarded = true
+                            }
                         } catch {
                             errorMsg = error.localizedDescription
                         }

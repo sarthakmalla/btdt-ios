@@ -68,6 +68,7 @@ struct AdminView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var supabase = SupabaseService.shared
     @State private var isAdminVerified = false
+    @State private var isVerifyingAdmin = true
     @State private var pendingProfiles: [RemoteProfile] = []
     @State private var allProfiles: [RemoteProfile] = []
     @State private var peerGroups: [RemotePeerGroup] = []
@@ -84,7 +85,9 @@ struct AdminView: View {
     @State private var createGroupError: String? = nil
 
     var body: some View {
-        List {
+        Group {
+            if isAdminVerified && store.isAdmin {
+                List {
                 if !SupabaseConfig.isConfigured {
                     Section {
                         Label(String(localized: "admin.supabase_not_configured", defaultValue: "Supabase keys not configured yet. See docs/SERVER_SETUP.md."), systemImage: "exclamationmark.triangle.fill")
@@ -432,6 +435,27 @@ struct AdminView: View {
             await loadData()
         }
         .scrollContentBackground(.hidden)
+            } else {
+                VStack(spacing: 12) {
+                    if isVerifyingAdmin {
+                        ProgressView()
+                            .tint(Color.crimzon)
+                        Text(String(localized: "admin.verifying_access", defaultValue: "Verifying admin access..."))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "lock.shield")
+                            .font(.largeTitle)
+                            .foregroundStyle(Color.crimzon)
+                        Text(String(localized: "admin.access_unavailable", defaultValue: "Admin access unavailable."))
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(AltiqBackground())
+            }
+        }
         .navigationTitle(String(localized: "admin.console_title", defaultValue: "Admin Console"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -443,7 +467,7 @@ struct AdminView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.crimzon)
                 }
-                .disabled(isLoading)
+                .disabled(isLoading || !isAdminVerified || !store.isAdmin)
                 .accessibilityLabel(String(localized: "common.refresh", defaultValue: "Refresh"))
             }
             .hideGlassBackground()
@@ -464,12 +488,14 @@ struct AdminView: View {
 
     private func loadData(clearStatus: Bool = true) async {
         isLoading = true
+        if !isAdminVerified { isVerifyingAdmin = true }
         if clearStatus { statusMessage = nil }
         defer { isLoading = false }
         // Verify fresh server-side admin status before fetching any admin lists.
         do {
             guard let me = try await supabase.fetchMyProfile() else {
                 isAdminVerified = false
+                isVerifyingAdmin = false
                 store.isAdmin = false
                 pendingProfiles = []
                 allProfiles = []
@@ -481,6 +507,7 @@ struct AdminView: View {
             store.applyRemoteProfile(me)
             guard me.role == "admin" && me.status == "approved" else {
                 isAdminVerified = false
+                isVerifyingAdmin = false
                 pendingProfiles = []
                 allProfiles = []
                 peerGroups = []
@@ -489,8 +516,10 @@ struct AdminView: View {
                 return
             }
             isAdminVerified = true
+            isVerifyingAdmin = false
         } catch {
             isAdminVerified = false
+            isVerifyingAdmin = false
             store.isAdmin = false
             pendingProfiles = []
             allProfiles = []

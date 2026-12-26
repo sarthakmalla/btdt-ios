@@ -309,7 +309,6 @@ final class BTDTStore: ObservableObject {
     @AppStorage("btdt_safe_protocol_accepted") var safeProtocolAccepted = false
     @AppStorage("btdt_user_name") var userName = ""
     @AppStorage("btdt_user_email") var userEmail = ""
-    @AppStorage("btdt_mentor_onboarded") var mentorOnboarded = false
     @AppStorage("btdt_mentor_aura") var mentorAura = 0
     @AppStorage("btdt_mentor_home") var mentorHomeCountry = "India"
     @AppStorage("btdt_mentor_host_country") var mentorHostCountry = "Germany"
@@ -323,6 +322,7 @@ final class BTDTStore: ObservableObject {
     @Published var userRole = ""
     @Published var accountStatus = "pending"
     @Published var mentorVerified = false
+    @Published var mentorOnboarded = false
     @Published var mentorEduEmail = ""
     @Published var profileLoadFailed = false
     var mentorLanguages: Set<String> {
@@ -791,6 +791,7 @@ final class BTDTStore: ObservableObject {
             let roleParam: String? = isAdmin ? nil : role
             try await SupabaseService.shared.saveProfileDetails(role: roleParam)
         }
+        mentorOnboarded = false
         userRole = role
     }
 
@@ -881,13 +882,18 @@ final class BTDTStore: ObservableObject {
             && (!(me.edu_email ?? "").isEmpty || !(me.student_id_url ?? "").isEmpty)
         if me.role == "admin" {
             setIfChanged(\.userRole, me.status == "approved" ? "admin" : "")
+            setIfChanged(\.mentorOnboarded, false)
         } else if me.role == "mentor" {
             setIfChanged(\.userRole, "mentor")
             setIfChanged(\.mentorOnboarded, hasMentorDetails && hasStudentOnboarding)
         } else if hasStudentOnboarding {
             setIfChanged(\.userRole, me.role)
-        } else if self.userRole != "mentor" && self.userRole != "student" {
-            setIfChanged(\.userRole, "")
+            setIfChanged(\.mentorOnboarded, false)
+        } else {
+            setIfChanged(\.mentorOnboarded, false)
+            if self.userRole != "mentor" && self.userRole != "student" {
+                setIfChanged(\.userRole, "")
+            }
         }
         if let home = me.home_country, !home.isEmpty {
             setIfChanged(\.homeCountry, home)
