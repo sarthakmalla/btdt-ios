@@ -288,6 +288,7 @@ struct DeleteAccountSheet: View {
                                         isReauthenticating = false
                                         await performDeletion(skipBiometric: true)
                                     } catch {
+                                        reauthPassword = ""
                                         isReauthenticating = false
                                         errorMessage = error.localizedDescription
                                     }
@@ -310,6 +311,7 @@ struct DeleteAccountSheet: View {
                             .buttonStyle(.plain)
                             .disabled(effectiveReauthEmail.isEmpty || reauthPassword.isEmpty || isReauthenticating || !canSubmitDelete)
 
+                            #if ENABLE_APPLE_SIGN_IN
                             SignInWithAppleButton(.continue) { request in
                                 request.requestedScopes = [.email]
                                 if let rawNonce = Self.generateRawNonce() {
@@ -353,6 +355,7 @@ struct DeleteAccountSheet: View {
                             .frame(height: 44)
                             .clipShape(Capsule())
                             .disabled(isReauthenticating || !canSubmitDelete)
+                            #endif
                         }
                         .padding(14)
                         .background(Color.red.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -392,7 +395,10 @@ struct DeleteAccountSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
+                        reauthPassword = ""
+                        dismiss()
+                    }
                         .foregroundStyle(.secondary)
                         .disabled(isDeleting)
                 }
@@ -401,6 +407,9 @@ struct DeleteAccountSheet: View {
         }
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.light)
+        .onDisappear {
+            reauthPassword = ""
+        }
         .task {
             if !store.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 reauthEmail = store.userEmail
@@ -935,6 +944,7 @@ struct AuthView: View {
                     .buttonStyle(.plain)
                     .disabled(isSubmitting)
 
+                    #if ENABLE_APPLE_SIGN_IN
                     SignInWithAppleButton(.continue) { request in
                         password = ""
                         confirmPassword = ""
@@ -989,6 +999,7 @@ struct AuthView: View {
                     .frame(height: 44)
                     .clipShape(Capsule())
                     .disabled(isSubmitting)
+                    #endif
                 }
 
                 Button {

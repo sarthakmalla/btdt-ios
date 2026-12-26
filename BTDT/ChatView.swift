@@ -689,8 +689,8 @@ struct ChatThreadView: View {
                             let accessed = url.startAccessingSecurityScopedResource()
                             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                             let values = try? url.resourceValues(forKeys: [.fileSizeKey])
-                            if let size = values?.fileSize, size > 20 * 1024 * 1024 {
-                                throw NSError(domain: "BTDTPDF", code: 413, userInfo: [NSLocalizedDescriptionKey: String(localized: "chat.pdf.error.too_large", defaultValue: "PDF exceeds the 20 MB upload limit.")])
+                            if let size = values?.fileSize, size > 15 * 1024 * 1024 {
+                                throw NSError(domain: "BTDTPDF", code: 413, userInfo: [NSLocalizedDescriptionKey: String(localized: "chat.pdf.error.too_large", defaultValue: "PDF exceeds the 15 MB upload limit.")])
                             }
                             return try Data(contentsOf: url)
                         }.value

@@ -997,7 +997,7 @@ private enum PeerGroupTab: String, CaseIterable {
     case members = "Members"
 }
 
-private struct PeerGroupChatSheet: View {
+struct PeerGroupChatSheet: View {
     let group: RemotePeerGroup
     let canSend: Bool
     let isAdmin: Bool

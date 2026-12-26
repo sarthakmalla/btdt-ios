@@ -93,6 +93,8 @@ struct AdminView: View {
     @State private var idVisuallyVerifiedIds: Set<String> = []
     @State private var loadedIdVersions: [String: String] = [:]
     @State private var statusMessage: String?
+    @State private var verificationError: String? = nil
+    @State private var moderatingGroup: RemotePeerGroup? = nil
     @State private var showCreateGroup = false
     @State private var newGroupName = ""
     @State private var newGroupUni = "TU Munich"
@@ -127,6 +129,46 @@ struct AdminView: View {
                         Text(statusMessage)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !hasValidStepUp {
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(
+                                String(localized: "admin.step_up.locked_title", defaultValue: "Admin Directory Locked"),
+                                systemImage: "lock.shield.fill"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.crimzon)
+                            Text(String(localized: "admin.step_up.locked_subtitle", defaultValue: "Authenticate with Face ID, Touch ID, or device passcode to load user records and moderate peer groups."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button {
+                                Task {
+                                    let granted = await ensureAdminStepUp(
+                                        reason: String(
+                                            localized: "admin.auth.reason.unlock_directory",
+                                            defaultValue: "Authenticate to unlock the admin directory"
+                                        )
+                                    )
+                                    if granted {
+                                        await loadData()
+                                    }
+                                }
+                            } label: {
+                                Text(String(localized: "admin.step_up.unlock_btn", defaultValue: "Unlock Admin Console"))
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color.crimzon)
+                                    .foregroundStyle(.white)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isStepUpInFlight)
+                        }
+                        .padding(.vertical, 4)
                     }
                 }
 
@@ -308,12 +350,38 @@ struct AdminView: View {
                     }
                     .disabled(isStepUpInFlight)
                     ForEach(peerGroups) { grp in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(grp.name).font(.subheadline.weight(.semibold))
-                            Text("\(grp.home_country) → \(grp.university)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                        Button {
+                            Task {
+                                let granted = await ensureAdminStepUp(
+                                    reason: String(
+                                        localized: "admin.auth.reason.moderate_group",
+                                        defaultValue: "Authenticate to moderate peer group chat"
+                                    )
+                                )
+                                if granted {
+                                    moderatingGroup = grp
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(grp.name).font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("\(grp.home_country) → \(grp.university)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(String(localized: "peers.group.action.moderate", defaultValue: "Moderate"))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Color.crimzon)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .buttonStyle(.plain)
+                        .disabled(isStepUpInFlight)
                     }
                 } header: {
                     let groupCount = peerGroups.count
@@ -531,6 +599,11 @@ struct AdminView: View {
                 .presentationDetents([.medium])
                 .preferredColorScheme(.light)
             }
+            .sheet(item: $moderatingGroup) { grp in
+                PeerGroupChatSheet(group: grp, canSend: false, isAdmin: true)
+                    .environmentObject(store)
+                    .preferredColorScheme(.light)
+            }
         .refreshable {
             await loadData()
         }
@@ -547,9 +620,23 @@ struct AdminView: View {
                         Image(systemName: "lock.shield")
                             .font(.largeTitle)
                             .foregroundStyle(Color.crimzon)
-                        Text(String(localized: "admin.access_unavailable", defaultValue: "Admin access unavailable."))
+                        Text(verificationError ?? String(localized: "admin.access_unavailable", defaultValue: "Admin access unavailable."))
                             .font(.headline)
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        if verificationError != nil {
+                            Button(String(localized: "common.retry", defaultValue: "Retry")) {
+                                Task { await loadData() }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background(Color.crimzon)
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -616,6 +703,11 @@ struct AdminView: View {
         statusMessage = nil
         showCreateGroup = false
         createGroupError = nil
+        moderatingGroup = nil
+        pendingProfiles = []
+        allProfiles = []
+        peerGroups = []
+        pendingGroups = []
         expandedIdUserIds.removeAll()
         loadedIdVersions.removeAll()
         idVisuallyVerifiedIds.removeAll()
@@ -717,20 +809,29 @@ struct AdminView: View {
             }
             isAdminVerified = true
             isVerifyingAdmin = false
+            verificationError = nil
         } catch {
+            // Transient network error: keep store.isAdmin intact so admin is not dropped into student tabs.
             isAdminVerified = false
             isVerifyingAdmin = false
-            store.isAdmin = false
+            verificationError = String(localized: "admin.error.verify_failed", defaultValue: "Could not verify admin session: \(error.localizedDescription)")
             pendingProfiles = []
             allProfiles = []
             peerGroups = []
             pendingGroups = []
-            dismiss()
+            return
+        }
+        guard hasValidStepUp else {
+            pendingProfiles = []
+            allProfiles = []
+            peerGroups = []
+            pendingGroups = []
             return
         }
         do {
-            pendingProfiles = try await supabase.fetchPendingProfiles().filter { $0.role != "admin" }
-            allProfiles = try await supabase.fetchAllProfiles()
+            let fetchedProfiles = try await supabase.fetchAllProfiles()
+            allProfiles = fetchedProfiles
+            pendingProfiles = fetchedProfiles.filter { $0.status == "pending" && $0.role != "admin" }
             peerGroups = try await supabase.fetchPeerGroups()
             pendingGroups = try await supabase.fetchPendingGroupMemberships()
         } catch {

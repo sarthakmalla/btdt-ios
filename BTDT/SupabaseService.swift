@@ -173,6 +173,10 @@ enum ChatModerationError: LocalizedError {
                 return String(localized: "chat.safe.send_blocked", defaultValue: "Blocked: Do not share phone numbers, emails, or external apps.")
             case "profanity":
                 return String(localized: "chat.safe.profanity_send_blocked", defaultValue: "Blocked: Please keep chat respectful and avoid profanity.")
+            case "unsafe_content":
+                return String(localized: "chat.safe.unsafe_send_blocked", defaultValue: "Blocked: Content did not pass safety review.")
+            case "moderation_unavailable":
+                return String(localized: "chat.safe.moderation_unavailable", defaultValue: "Safety check is temporarily unavailable. Please try again.")
             default:
                 let trimmed = serverMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty
@@ -549,8 +553,14 @@ final class SupabaseService: ObservableObject {
     private func persistSessionTokens(
         accessToken newAccessToken: String?,
         refreshToken newRefreshToken: String?,
-        keepExistingRefreshIfNil: Bool = false
+        keepExistingRefreshIfNil: Bool = false,
+        invalidateInFlightRefresh: Bool = true
     ) throws {
+        if invalidateInFlightRefresh {
+            sessionGeneration &+= 1
+            refreshTask?.cancel()
+            refreshTask = nil
+        }
         let hasNewAccess = (newAccessToken?.isEmpty == false)
         if let newAccessToken, !newAccessToken.isEmpty {
             let status = TokenKeychain.save(newAccessToken, key: "btdt_sb_access_token")
@@ -633,8 +643,37 @@ final class SupabaseService: ObservableObject {
         }
     }
 
+    private static func jwtExpirationDate(_ jwt: String) -> Date? {
+        let segments = jwt.split(separator: ".")
+        guard segments.count >= 2 else { return nil }
+        var payload = String(segments[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let remainder = payload.count % 4
+        if remainder > 0 {
+            payload.append(String(repeating: "=", count: 4 - remainder))
+        }
+        guard let data = Data(base64Encoded: payload),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let exp = json["exp"] as? TimeInterval {
+            return Date(timeIntervalSince1970: exp)
+        }
+        if let expInt = json["exp"] as? Int {
+            return Date(timeIntervalSince1970: TimeInterval(expInt))
+        }
+        return nil
+    }
+
     @discardableResult
-    func refreshSessionIfNeeded() async -> Bool {
+    func refreshSessionIfNeeded(force: Bool = false) async -> Bool {
+        if !force,
+           let token = accessToken, !token.isEmpty,
+           let exp = Self.jwtExpirationDate(token),
+           exp.timeIntervalSinceNow > 120 {
+            return true
+        }
         if let existing = refreshTask {
             return await existing.value
         }
@@ -673,7 +712,8 @@ final class SupabaseService: ObservableObject {
                 try self.persistSessionTokens(
                     accessToken: token,
                     refreshToken: auth.refresh_token,
-                    keepExistingRefreshIfNil: true
+                    keepExistingRefreshIfNil: true,
+                    invalidateInFlightRefresh: false
                 )
             } catch {
                 return false
@@ -744,7 +784,7 @@ final class SupabaseService: ObservableObject {
     private func perform(_ req: URLRequest, retryOnUnauthorized: Bool = true) async throws -> Data {
         let (data, res) = try await URLSession.shared.data(for: req)
         if let http = res as? HTTPURLResponse, http.statusCode == 401, retryOnUnauthorized, refreshToken != nil {
-            if await refreshSessionIfNeeded(), let refreshed = accessToken, !refreshed.isEmpty {
+            if await refreshSessionIfNeeded(force: true), let refreshed = accessToken, !refreshed.isEmpty {
                 var retryReq = req
                 retryReq.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
                 return try await perform(retryReq, retryOnUnauthorized: false)
@@ -1078,8 +1118,8 @@ final class SupabaseService: ObservableObject {
         let queryParams = parseCallbackParams(url.query)
         let fragmentParams = parseCallbackParams(url.fragment)
         return ParsedAuthCallback(
-            accessToken: fragmentParams["access_token"] ?? queryParams["access_token"],
-            refreshToken: fragmentParams["refresh_token"] ?? queryParams["refresh_token"],
+            accessToken: fragmentParams["access_token"],
+            refreshToken: fragmentParams["refresh_token"],
             tokenHash: queryParams["token_hash"] ?? fragmentParams["token_hash"],
             type: (fragmentParams["type"] ?? queryParams["type"])?.lowercased(),
             code: queryParams["code"] ?? fragmentParams["code"],
@@ -1134,7 +1174,7 @@ final class SupabaseService: ObservableObject {
             return .failed
         }
 
-        if let cbType = parsed.type, cbType != "signup" {
+        guard parsed.type == "signup" else {
             emailConfirmationError = "This link is not a valid email confirmation link."
             showEmailConfirmationErrorSheet = true
             return .failed
@@ -1271,20 +1311,9 @@ final class SupabaseService: ObservableObject {
             return
         }
 
-        // Format 1: Default {{ .ConfirmationURL }} redirect (#access_token=...&type=recovery)
-        if let token = parsed.accessToken, !token.isEmpty {
-            if let cbType = parsed.type, cbType != "recovery" {
-                recoveryError = "This link is not a valid password reset link."
-                return
-            }
-            recoveryAccessToken = token
-            return
-        }
-
-        // Format 2: Direct scanner-safe link (btdt://reset-password?token_hash=...&type=recovery)
+        // Reject raw bearer tokens via custom URL scheme; require scanner-safe token_hash verified via /auth/v1/verify
         if let tokenHash = parsed.tokenHash, !tokenHash.isEmpty {
-            let verifyType = parsed.type ?? "recovery"
-            guard verifyType == "recovery" else {
+            guard parsed.type == "recovery" else {
                 recoveryError = "This link is not a valid password reset link."
                 return
             }
@@ -1405,34 +1434,31 @@ final class SupabaseService: ObservableObject {
             session.start()
         }
 
+        guard Self.isAuthCallbackURL(callbackURL) else {
+            throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
+        }
         let queryParams = parseCallbackParams(callbackURL.query)
         let fragmentParams = parseCallbackParams(callbackURL.fragment)
         if queryParams["error_description"] != nil || fragmentParams["error_description"] != nil || queryParams["error"] != nil || fragmentParams["error"] != nil {
             throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
 
-        if let code = queryParams["code"] {
-            let body = try JSONSerialization.data(withJSONObject: ["auth_code": code, "code_verifier": pkce.verifier])
-            guard let exchReq = makeRequest(path: "/auth/v1/token?grant_type=pkce", method: "POST", body: body, useAuthHeader: false) else { return nil }
-            let auth: AuthResponse
-            do {
-                let data = try await perform(exchReq, retryOnUnauthorized: false)
-                auth = try JSONDecoder().decode(AuthResponse.self, from: data)
-            } catch {
-                throw mappedAuthError(error, context: .oauthGoogle)
-            }
-            try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
-        } else if let token = fragmentParams["access_token"] {
-            try persistSessionTokens(
-                accessToken: token,
-                refreshToken: fragmentParams["refresh_token"],
-                keepExistingRefreshIfNil: false
-            )
-        } else {
+        guard let code = queryParams["code"], !code.isEmpty else {
             throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
+        let body = try JSONSerialization.data(withJSONObject: ["auth_code": code, "code_verifier": pkce.verifier])
+        guard let exchReq = makeRequest(path: "/auth/v1/token?grant_type=pkce", method: "POST", body: body, useAuthHeader: false) else { return nil }
+        let auth: AuthResponse
+        do {
+            let data = try await perform(exchReq, retryOnUnauthorized: false)
+            auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        } catch {
+            throw mappedAuthError(error, context: .oauthGoogle)
+        }
+        try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
 
         guard let userReq = makeRequest(path: "/auth/v1/user") else {
+            signOut(revokeRemote: false)
             throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
         let user: AuthUser
@@ -1440,6 +1466,7 @@ final class SupabaseService: ObservableObject {
             let uData = try await perform(userReq)
             user = try JSONDecoder().decode(AuthUser.self, from: uData)
         } catch {
+            signOut(revokeRemote: false)
             throw mappedAuthError(error, context: .oauthGoogle)
         }
         self.currentUserId = user.id
@@ -1847,9 +1874,16 @@ final class SupabaseService: ObservableObject {
             "mentor_id": mentorId
         ])
         guard var req = makeRequest(path: "/rest/v1/chat_threads?on_conflict=student_id,mentor_id", method: "POST", body: body) else { return nil }
-        req.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+        req.setValue("resolution=ignore-duplicates,return=representation", forHTTPHeaderField: "Prefer")
         let data = try await perform(req)
-        return try JSONDecoder().decode([RemoteChatThread].self, from: data).first
+        if let created = try JSONDecoder().decode([RemoteChatThread].self, from: data).first {
+            return created
+        }
+        if let fallbackReq = makeRequest(path: "/rest/v1/chat_threads?student_id=eq.\(encodedStudentId)&mentor_id=eq.\(encodedMentorId)&limit=1") {
+            let fallbackData = try await perform(fallbackReq)
+            return try JSONDecoder().decode([RemoteChatThread].self, from: fallbackData).first
+        }
+        return nil
     }
 
     func fetchMessages(threadId: String) async throws -> [RemoteChatMessage] {
@@ -2133,9 +2167,12 @@ final class SupabaseService: ObservableObject {
     private func performChatMessageSend(_ req: URLRequest) async throws -> Data {
         do {
             return try await perform(req)
-        } catch let error as NSError where error.domain == "SupabaseAPI" && error.code == 422 {
+        } catch let error as NSError where error.domain == "SupabaseAPI" && (error.code == 422 || error.code == 503) {
             let modCode = error.userInfo["pgCode"] as? String
-            throw ChatModerationError.blocked(code: modCode, serverMessage: error.localizedDescription)
+            if error.code == 422 || modCode == "moderation_unavailable" {
+                throw ChatModerationError.blocked(code: modCode, serverMessage: error.localizedDescription)
+            }
+            throw error
         }
     }
 
@@ -2253,8 +2290,7 @@ final class SupabaseService: ObservableObject {
         let payload: [String: Any] = [
             "group_id": groupId,
             "user_id": uid,
-            "status": "pending",
-            "reviewed_by": NSNull()
+            "status": "pending"
         ]
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard var req = makeRequest(path: "/rest/v1/group_memberships?on_conflict=group_id,user_id", method: "POST", body: body) else { return }

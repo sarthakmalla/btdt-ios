@@ -993,17 +993,18 @@ private struct MentorRequestsTab: View {
                                     .clipShape(Capsule())
                                     .buttonStyle(.plain)
 
+                                    let isBeforeScheduledTime = req.scheduledAt.map { Date() < $0 } ?? false
                                     Button(String(localized: "mentor.requests.action.mark_completed", defaultValue: "Mark Completed")) {
                                         updateRequestStatus(req, newLocal: "completed", newRemote: "completed")
                                     }
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(Color.green.opacity(0.2))
-                                    .foregroundStyle(.green)
+                                    .background(Color.green.opacity(isBeforeScheduledTime ? 0.08 : 0.2))
+                                    .foregroundStyle(isBeforeScheduledTime ? Color.secondary : Color.green)
                                     .clipShape(Capsule())
                                     .buttonStyle(.plain)
-                                    .disabled(processingRequestId == req.remoteId)
+                                    .disabled(processingRequestId == req.remoteId || isBeforeScheduledTime)
                                 }
                             } else {
                                 HStack(spacing: 6) {
@@ -1082,6 +1083,11 @@ private struct MentorMenteesTab: View {
     var body: some View {
         List {
             Section(String(localized: "mentor.checklist.section", defaultValue: "Mentee Checklist")) {
+                    if let checklistError {
+                        Text(checklistError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                     Button {
                         showChecklistSheet = true
                     } label: {
@@ -1695,20 +1701,6 @@ private struct MentorProfileTab: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                let rawSlug = store.userName
-                                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                                    .lowercased()
-                                    .replacingOccurrences(of: " ", with: "-")
-                                    .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-                                let slug = rawSlug.isEmpty ? "mentor" : rawSlug
-                                if let shareURL = URL(string: "https://btdt.app/mentor/\(slug)") {
-                                    ShareLink(item: shareURL) {
-                                        Image(systemName: "square.and.arrow.up")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Color.crimzon)
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
                             }
                             Button {
                                 showAuraReviews = true
