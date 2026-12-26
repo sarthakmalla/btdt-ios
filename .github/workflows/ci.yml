@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  sql-lint-and-edge-tests:
+    name: SQL Lint & Edge Function Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@d239d1052f6f024a8d746d7e5aeddead63b9cb53 # v3.1.0
+        with:
+          version: v3.7.0
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.9
+
+      - name: Run SQL & Supabase config linter
+        run: ./supabase/tests/lint_sql.sh
+
+      - name: Verify Edge Functions against frozen deno.lock
+        run: |
+          deno check --config=supabase/functions/deno.json --frozen supabase/functions/*/*.ts
+          deno test --config=supabase/functions/deno.json --frozen --allow-env supabase/functions/
+
+  ephemeral-db-b-matrix:
+    name: Ephemeral DB & B-01..B-18 Negative Suite
+    runs-on: ubuntu-latest
+    needs: sql-lint-and-edge-tests
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@d239d1052f6f024a8d746d7e5aeddead63b9cb53 # v3.1.0
+        with:
+          version: v3.7.0
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.9
+
+      - name: Ensure PostgreSQL client (psql) is available
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y postgresql-client
+          fi
+          psql --version
+
+      - name: Start ephemeral local Supabase stack
+        run: supabase start -x studio,mailpit,logflare,vector,imgproxy
+
+      - name: Reset ephemeral DB & run B-01..B-18 suite + red-proof
+        run: ./supabase/tests/run_b_matrix.sh --bootstrap --red-proof
+
+      - name: Tear down ephemeral Supabase stack
+        if: always()
+        run: supabase stop --no-backup
+
+  ios-build:
+    name: Generic iOS Build (xcodebuild)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Build generic iOS target (unsigned)
+        run: |
+          xcodebuild \
+            -project BTDT.xcodeproj \
+            -scheme BTDT \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build

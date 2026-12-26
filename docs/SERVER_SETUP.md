@@ -113,7 +113,7 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
   - `MODERATION_BLOCKED_DOMAINS` *(comma-separated domain deny-list for `send-chat-message`, `create-booking`, and `create-review`; **required for prod** to block off-platform handles/links such as `t.me`, `wa.me`, `instagram.com` beyond OpenRedaction defaults)*
   - `MODERATION_BLOCKED_TERMS` *(comma-separated term deny-list for `send-chat-message`, `create-booking`, and `create-review`; **recommended for prod** to cover off-platform providers like `whatsapp`/`telegram` — including spaced/delimited forms — and non-English profanity beyond English-only `obscenity` defaults)*
   - `OPENAI_API_KEY` *(**required** for Layer 2 `omni-moderation-latest` safety moderation on chat text, chat image attachments via 60s signed URLs, booking text, and mentor review comments in `send-chat-message`, `create-booking`, and `create-review`. **Strict deploy order:** set `OPENAI_API_KEY` BEFORE deploying these functions — missing key, timeout >3s, 429, or 5xx fails closed with `503 moderation_unavailable` platform-wide. **Rollback:** redeploy prior function versions if Layer 2 must be bypassed during an OpenAI outage; no DB migration required, though Layer 2 safety coverage is paused. **Data flow:** Layer-1-clean text and 60s signed `chat-attachments` image URLs are sent to OpenAI; disclose OpenAI as a moderation sub-processor in Privacy Policy `F-23`.)*
-- [ ] Deploy all **8 Edge Functions** from [`supabase/functions/`](../supabase/functions/) (note: `verify_jwt` is currently enforced via deploy flags; unauthenticated recovery flows require `--no-verify-jwt` and validate inputs/rate limits server-side):
+- [ ] Deploy all **8 Edge Functions** from [`supabase/functions/`](../supabase/functions/) (dependencies are pinned in [`supabase/functions/deno.json`](../supabase/functions/deno.json) + [`supabase/functions/deno.lock`](../supabase/functions/deno.lock), and `verify_jwt` + `import_map` are declared per function in [`supabase/config.jsonc`](../supabase/config.jsonc): `verify_jwt = true` on `send-edu-otp`, `verify-edu-otp`, `send-chat-message`, `create-booking`, `create-review`, `delete-account`; `verify_jwt = false` on unauthenticated `send-recovery-otp`, `verify-recovery-otp`):
   ```bash
   supabase functions deploy send-edu-otp          # requires Migration 031 + 032, EDU_OTP_PEPPER, RESEND_API_KEY
   supabase functions deploy verify-edu-otp        # requires Migration 031 + 032, EDU_OTP_PEPPER
@@ -132,9 +132,31 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
 
 ---
 
-## 6. Verification Tests & Seed Data Warning (Local / Staging Only)
+## 6. Verification Tests, CI & Seed Data Warning (Local / Staging Only)
+- [ ] **Automated Local CI & `B-01..B-18` Verification (Local Ephemeral Stack Only — NEVER Production):**
+  - Prerequisites: Docker (Docker Desktop / OrbStack / Colima), `supabase` CLI (`v3.7.0+`), `deno` (`v2.9+`), `psql`, `curl`, `jq`, and (optional) `gitleaks`.
+  - Run static SQL/config lint & frozen Edge Function checks (no Docker required):
+    ```bash
+    ./supabase/tests/lint_sql.sh
+    deno check --config=supabase/functions/deno.json --frozen supabase/functions/*/*.ts
+    deno test --config=supabase/functions/deno.json --frozen --allow-env supabase/functions/
+    ```
+  - Run the ephemeral DB reset + full `B-01..B-18` negative/concurrency/Auth suite + intentional-break red-proof (`run_b_matrix.sh` refuses any non-localhost `DATABASE_URL`):
+    ```bash
+    supabase start -x studio,mailpit,logflare,vector,imgproxy
+    ./supabase/tests/run_b_matrix.sh --bootstrap --red-proof
+    supabase stop --no-backup
+    ```
+  - Run generic unsigned iOS compilation check (macOS / Xcode):
+    ```bash
+    xcodebuild -project BTDT.xcodeproj -scheme BTDT -configuration Release \
+      -destination 'generic/platform=iOS' \
+      CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
+    ```
+  - GitHub Actions CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml), all actions pinned by commit SHA) runs `gitleaks`, SQL/config lint, frozen Deno tests, ephemeral `supabase db reset` + `B-01..B-18` + red-proof, and generic `xcodebuild` on every pull request and push to `main`.
 - [ ] Run the SQL verification suite on **local or staging only** (never production):
   - [`docs/ci/assert_trigger_guards.sql`](./ci/assert_trigger_guards.sql)
+  - [`supabase/tests/b_matrix_ci.sql`](../supabase/tests/b_matrix_ci.sql)
   - [`supabase/tests/014_checks_and_tests.sql`](../supabase/tests/014_checks_and_tests.sql)
   - [`supabase/tests/024_safechat_corpus_test.sql`](../supabase/tests/024_safechat_corpus_test.sql)
   - **Phase-gated chat test:** [`supabase/tests/025_mod_insert_chat_message_test.sql`](../supabase/tests/025_mod_insert_chat_message_test.sql) *(pre-`026` only)* **or** [`supabase/tests/026_revoke_direct_chat_insert_test.sql`](../supabase/tests/026_revoke_direct_chat_insert_test.sql) *(post-`026`)*
