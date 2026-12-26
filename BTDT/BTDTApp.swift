@@ -88,6 +88,7 @@ struct BTDTApp: App {
     @State private var splashMinElapsed = false
     @State private var showEmailVerifiedBanner = false
     @State private var bannerDismissTask: Task<Void, Never>? = nil
+    @State private var showProfileLoadDeleteAccount = false
 
     private func dismissSplashIfReady() {
         guard showSplash, splashMinElapsed else { return }
@@ -146,6 +147,16 @@ struct BTDTApp: App {
                                         store.signOut()
                                     }
                                     .buttonStyle(.bordered)
+                                }
+
+                                Button(String(localized: "account.delete.action", defaultValue: "Delete Account"), role: .destructive) {
+                                    showProfileLoadDeleteAccount = true
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.red)
+                                .sheet(isPresented: $showProfileLoadDeleteAccount) {
+                                    DeleteAccountSheet()
+                                        .environmentObject(store)
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -382,6 +393,7 @@ struct BTDTApp: App {
 
 struct AccountRestrictedView: View {
     @EnvironmentObject var store: BTDTStore
+    @State private var showDeleteAccountSheet = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -400,9 +412,19 @@ struct AccountRestrictedView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Color.crimzon)
+
+            Button(String(localized: "account.delete.action", defaultValue: "Delete Account"), role: .destructive) {
+                showDeleteAccountSheet = true
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.red)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AltiqBackground())
+        .sheet(isPresented: $showDeleteAccountSheet) {
+            DeleteAccountSheet()
+                .environmentObject(store)
+        }
     }
 }
 

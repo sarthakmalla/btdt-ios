@@ -1,6 +1,415 @@
 import SwiftUI
 import AuthenticationServices
+import CryptoKit
+import LocalAuthentication
 import PhotosUI
+
+enum LegalDocument: String, Identifiable {
+    case terms = "Terms of Service"
+    case privacy = "Privacy Policy"
+    var id: String { rawValue }
+    var localizedTitle: String {
+        switch self {
+        case .terms:
+            return String(localized: "auth.legal.terms_title", defaultValue: "Terms of Service")
+        case .privacy:
+            return String(localized: "auth.legal.privacy_title", defaultValue: "Privacy Policy")
+        }
+    }
+    var webURL: URL {
+        switch self {
+        case .terms:
+            return URL(string: "https://btdt.study/terms")!
+        case .privacy:
+            return URL(string: "https://btdt.study/privacy")!
+        }
+    }
+    var webDisplayHostPath: String {
+        switch self {
+        case .terms: return "btdt.study/terms"
+        case .privacy: return "btdt.study/privacy"
+        }
+    }
+    var draftSummaryBody: String {
+        switch self {
+        case .terms:
+            return String(
+                localized: "auth.legal.terms_draft",
+                defaultValue: "DRAFT SUMMARY — NOT FINAL LEGAL ADVICE. Subject to lawyer sign-off before public launch.\n\nBy creating a BTDT account, you agree to provide accurate academic details and follow the Safe Student Protocol (no sharing of personal phone numbers, emails, external links, or off-platform payments). Violation of safety or verification rules may result in account restriction.\n\nReview the full Terms of Service at btdt.study/terms."
+            )
+        case .privacy:
+            return String(
+                localized: "auth.legal.privacy_draft",
+                defaultValue: "DRAFT SUMMARY — NOT FINAL LEGAL ADVICE. Subject to lawyer sign-off before public launch.\n\nData Collected: BTDT stores your account credentials, academic profile, mentor verification uploads (student ID images and .edu email verification status), bookings, Safe-Chat messages and attachments, peer group messages, reviews, kit tasks, and optional Apple Calendar busy intervals (event titles are never stored).\n\nRetention & Deletion: Mentor student ID uploads are flagged for purge 30 days after an approval or rejection decision. Disconnecting Apple Calendar immediately deletes stored busy slots. You can permanently delete your account and associated data in-app via Profile/Settings > Delete Account.\n\nAutomated Safety Moderation: Safe-Chat messages, chat image attachments (via short-lived 60-second signed URLs), booking notes/slot labels, and mentor reviews are screened for harmful content using OpenAI's Moderation API (omni-moderation-latest) as a safety sub-processor after server-side contact and profanity checks.\n\nReview the full Privacy Policy at btdt.study/privacy."
+            )
+        }
+    }
+}
+
+struct LegalDocumentSheet: View {
+    let doc: LegalDocument
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(String(localized: "auth.legal.draft_badge", defaultValue: "DRAFT — PENDING LAWYER SIGN-OFF"))
+                        .font(.caption2.monospaced().weight(.bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.orange.opacity(0.18), in: Capsule())
+                        .foregroundStyle(.orange)
+
+                    Link(destination: doc.webURL) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "safari")
+                            Text(String(localized: "auth.legal.open_link", defaultValue: "Open \(doc.webDisplayHostPath)"))
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.surfaceBorder, lineWidth: 1)
+                        )
+                        .foregroundStyle(Color.crimzon)
+                    }
+
+                    Text(doc.draftSummaryBody)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .background(AltiqBackground())
+            .navigationTitle(doc.localizedTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "common.done", defaultValue: "Done")) { onDismiss() }
+                        .foregroundStyle(Color.crimzon)
+                }
+                .hideGlassBackground()
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
+    }
+}
+
+struct DeleteAccountSheet: View {
+    @EnvironmentObject var store: BTDTStore
+    @Environment(\.dismiss) private var dismiss
+    var onAccountDeleted: (() -> Void)? = nil
+
+    @State private var confirmationText = ""
+    @State private var needsReauth = false
+    @State private var reauthEmail = ""
+    @State private var reauthPassword = ""
+    @State private var appleReauthNonce: String? = nil
+    @State private var isReauthenticating = false
+    @State private var isDeleting = false
+    @State private var errorMessage: String? = nil
+
+    private var effectiveReauthEmail: String {
+        let trimmed = reauthEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? store.userEmail.trimmingCharacters(in: .whitespacesAndNewlines) : trimmed
+    }
+
+    private var canSubmitDelete: Bool {
+        confirmationText.trimmingCharacters(in: .whitespacesAndNewlines) == "DELETE" && !isDeleting && !isReauthenticating
+    }
+
+    private static func generateRawNonce(byteCount: Int = 32) -> String? {
+        var bytes = [UInt8](repeating: 0, count: byteCount)
+        guard SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes) == errSecSuccess else {
+            return nil
+        }
+        return Data(bytes)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func sha256Hex(_ input: String) -> String {
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    @MainActor
+    private func verifyBiometricStepUp() async -> Bool {
+        let context = LAContext()
+        var authError: NSError?
+        // When device biometrics/passcode are configured, require local step-up.
+        // On passcode-less devices (e.g. simulator or unlocked test device), do not hard-block
+        // GDPR/App Store account deletion; server-side interactive re-auth (amr <= 10 min)
+        // remains the authoritative security boundary.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) else {
+            return true
+        }
+        do {
+            let ok = try await context.evaluatePolicy(
+                .deviceOwnerAuthentication,
+                localizedReason: String(
+                    localized: "account.delete.biometric_reason",
+                    defaultValue: "Confirm your identity to permanently delete your BTDT account."
+                )
+            )
+            if !ok {
+                errorMessage = String(localized: "account.delete.error.cancelled", defaultValue: "Identity confirmation is required to delete your account.")
+            }
+            return ok
+        } catch {
+            errorMessage = String(localized: "account.delete.error.cancelled", defaultValue: "Identity confirmation was cancelled.")
+            return false
+        }
+    }
+
+    @MainActor
+    private func performDeletion(skipBiometric: Bool = false) async {
+        guard canSubmitDelete else { return }
+        errorMessage = nil
+        if !skipBiometric {
+            let verified = await verifyBiometricStepUp()
+            guard verified else { return }
+        }
+        isDeleting = true
+        defer { isDeleting = false }
+
+        do {
+            let deletedUid = SupabaseService.shared.currentUserId
+            try await SupabaseService.shared.deleteAccount()
+            dismiss()
+            onAccountDeleted?()
+            store.signOut(clearingUserId: deletedUid)
+        } catch let err as SupabaseService.AccountDeletionError {
+            switch err {
+            case .reauthRequired(let msg):
+                needsReauth = true
+                errorMessage = msg
+            case .lastAdmin(let msg), .serverError(let msg):
+                errorMessage = msg
+            case .accountMismatch, .deletionInProgress:
+                errorMessage = err.localizedDescription
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.red)
+                        Text(String(localized: "account.delete.title", defaultValue: "Delete Account Permanently"))
+                            .font(.headline)
+                            .foregroundStyle(.red)
+                    }
+
+                    Text(String(
+                        localized: "account.delete.warning",
+                        defaultValue: "This permanently deletes your BTDT account, profile, student ID and avatar uploads, bookings, Safe-Chat messages and attachments, peer group messages, reviews, kit tasks, and synced calendar busy slots. This action cannot be undone."
+                    ))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(String(localized: "account.delete.type_prompt", defaultValue: "Type DELETE to confirm"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextField("DELETE", text: $confirmationText)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color.surfaceBorder, lineWidth: 1)
+                            )
+                    }
+
+                    if needsReauth {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(String(localized: "account.delete.reauth_title", defaultValue: "Recent Sign-In Required"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(String(
+                                localized: "account.delete.reauth_body",
+                                defaultValue: "For your security, verify your credentials before deleting your account. If you signed in with Google, sign out and sign back in, then retry within 10 minutes."
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                            if store.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                TextField(String(localized: "auth.field.email", defaultValue: "Email"), text: $reauthEmail)
+                                    .keyboardType(.emailAddress)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(Color.surfaceBorder, lineWidth: 1)
+                                    )
+                            }
+
+                            SecureField(String(localized: "auth.field.password", defaultValue: "Password"), text: $reauthPassword)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(Color.surfaceBorder, lineWidth: 1)
+                                )
+
+                            Button {
+                                Task {
+                                    errorMessage = nil
+                                    isReauthenticating = true
+                                    do {
+                                        try await SupabaseService.shared.reauthenticateWithPassword(
+                                            email: effectiveReauthEmail,
+                                            password: reauthPassword
+                                        )
+                                        reauthPassword = ""
+                                        needsReauth = false
+                                        isReauthenticating = false
+                                        await performDeletion(skipBiometric: true)
+                                    } catch {
+                                        isReauthenticating = false
+                                        errorMessage = error.localizedDescription
+                                    }
+                                }
+                            } label: {
+                                HStack {
+                                    if isReauthenticating {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Text(String(localized: "account.delete.reauth_password_btn", defaultValue: "Verify Password & Delete"))
+                                            .font(.subheadline.weight(.semibold))
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.red.opacity((effectiveReauthEmail.isEmpty || reauthPassword.isEmpty) ? 0.45 : 1.0))
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(effectiveReauthEmail.isEmpty || reauthPassword.isEmpty || isReauthenticating || !canSubmitDelete)
+
+                            SignInWithAppleButton(.continue) { request in
+                                request.requestedScopes = [.email]
+                                if let rawNonce = Self.generateRawNonce() {
+                                    appleReauthNonce = rawNonce
+                                    request.nonce = Self.sha256Hex(rawNonce)
+                                } else {
+                                    appleReauthNonce = nil
+                                }
+                            } onCompletion: { result in
+                                let rawNonce = appleReauthNonce
+                                appleReauthNonce = nil
+                                switch result {
+                                case .success(let auth):
+                                    guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
+                                          let tokenData = cred.identityToken,
+                                          let idToken = String(data: tokenData, encoding: .utf8),
+                                          let rawNonce else {
+                                        errorMessage = String(localized: "auth.error.apple_token", defaultValue: "Could not verify Apple identity token.")
+                                        return
+                                    }
+                                    Task {
+                                        errorMessage = nil
+                                        isReauthenticating = true
+                                        do {
+                                            try await SupabaseService.shared.reauthenticateWithApple(idToken: idToken, rawNonce: rawNonce)
+                                            needsReauth = false
+                                            isReauthenticating = false
+                                            await performDeletion(skipBiometric: true)
+                                        } catch {
+                                            isReauthenticating = false
+                                            errorMessage = error.localizedDescription
+                                        }
+                                    }
+                                case .failure(let err):
+                                    if (err as? ASAuthorizationError)?.code != .canceled {
+                                        errorMessage = err.localizedDescription
+                                    }
+                                }
+                            }
+                            .signInWithAppleButtonStyle(.black)
+                            .frame(height: 44)
+                            .clipShape(Capsule())
+                            .disabled(isReauthenticating || !canSubmitDelete)
+                        }
+                        .padding(14)
+                        .background(Color.red.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    Button(role: .destructive) {
+                        Task { await performDeletion() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isDeleting {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "trash.fill")
+                                Text(String(localized: "account.delete.confirm_button", defaultValue: "Delete My Account"))
+                                    .font(.headline)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.red.opacity(canSubmitDelete ? 1.0 : 0.35))
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSubmitDelete)
+                }
+                .padding(20)
+            }
+            .background(AltiqBackground())
+            .navigationTitle(String(localized: "account.delete.nav_title", defaultValue: "Delete Account"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
+                        .foregroundStyle(.secondary)
+                        .disabled(isDeleting)
+                }
+                .hideGlassBackground()
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
+        .task {
+            if !store.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                reauthEmail = store.userEmail
+            } else if let fetched = await SupabaseService.shared.fetchCurrentAuthEmail() {
+                reauthEmail = fetched
+            }
+        }
+    }
+}
 
 struct AuthView: View {
     @EnvironmentObject var store: BTDTStore
@@ -13,27 +422,6 @@ struct AuthView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var showPassword = false
-    enum LegalDocument: String, Identifiable {
-        case terms = "Terms of Service"
-        case privacy = "Privacy Policy"
-        var id: String { rawValue }
-        var localizedTitle: String {
-            switch self {
-            case .terms:
-                return String(localized: "auth.legal.terms_title", defaultValue: "Terms of Service")
-            case .privacy:
-                return String(localized: "auth.legal.privacy_title", defaultValue: "Privacy Policy")
-            }
-        }
-        var placeholderBody: String {
-            switch self {
-            case .terms:
-                return String(localized: "auth.legal.terms_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Terms of Service before launch.]\n\nBy creating a BTDT account, you agree to provide accurate academic details and follow the Safe Student Protocol (no sharing of personal phone numbers, emails, external links, or off-platform payments).")
-            case .privacy:
-                return String(localized: "auth.legal.privacy_placeholder", defaultValue: "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety.\n\nAutomated Safety Moderation: To protect user safety, Safe-Chat messages, chat image attachments (via short-lived 60-second signed URLs), and booking notes/slot labels are screened for harmful content using OpenAI's Moderation API (omni-moderation-latest) as a third-party safety sub-processor after initial server-side contact and profanity checks.")
-            }
-        }
-    }
     @State private var acceptedTerms = false
     @State private var activeLegalDoc: LegalDocument? = nil
     @State private var errorMessage: String? = nil
@@ -83,6 +471,13 @@ struct AuthView: View {
                     confirmPassword = ""
                     errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                 }
+            } catch SupabaseService.AccountDeletionError.deletionInProgress {
+                password = ""
+                confirmPassword = ""
+                store.userEmail = trimmedEmail
+                store.isProfileLoaded = false
+                store.profileLoadFailed = true
+                store.isSignedIn = true
             } catch {
                 password = ""
                 confirmPassword = ""
@@ -514,6 +909,10 @@ struct AuthView: View {
                                     let name = profile.full_name.isEmpty ? "Student" : profile.full_name
                                     store.completeAuth(name: name, email: profile.email ?? "", admin: profile.role == "admin")
                                 }
+                            } catch SupabaseService.AccountDeletionError.deletionInProgress {
+                                store.isProfileLoaded = false
+                                store.profileLoadFailed = true
+                                store.isSignedIn = true
                             } catch {
                                 let nsErr = error as NSError
                                 if !(nsErr.domain == ASWebAuthenticationSessionError.errorDomain && nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue) {
@@ -571,6 +970,10 @@ struct AuthView: View {
                                         } else {
                                             errorMessage = String(localized: "auth.error.sign_in_failed", defaultValue: "Sign-in failed. Please try again.")
                                         }
+                                    } catch SupabaseService.AccountDeletionError.deletionInProgress {
+                                        store.isProfileLoaded = false
+                                        store.profileLoadFailed = true
+                                        store.isSignedIn = true
                                     } catch {
                                         errorMessage = SupabaseService.userFacingAuthError(error, context: .oauthApple)
                                     }
@@ -623,35 +1026,7 @@ struct AuthView: View {
             }
         }
         .sheet(item: $activeLegalDoc) { doc in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(String(localized: "auth.legal.placeholder_badge", defaultValue: "PLACEHOLDER DOCUMENT"))
-                            .font(.caption2.monospaced().weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.orange.opacity(0.18), in: Capsule())
-                            .foregroundStyle(.orange)
-                        Text(doc.placeholderBody)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                }
-                .background(AltiqBackground())
-                .navigationTitle(doc.localizedTitle)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(String(localized: "common.done", defaultValue: "Done")) { activeLegalDoc = nil }
-                            .foregroundStyle(Color.crimzon)
-                    }
-                    .hideGlassBackground()
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .preferredColorScheme(.light)
+            LegalDocumentSheet(doc: doc) { activeLegalDoc = nil }
         }
         .onDisappear {
             password = ""
@@ -1503,6 +1878,7 @@ struct RoleGateView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var isSavingRole = false
     @State private var roleError: String? = nil
+    @State private var showDeleteAccountSheet = false
 
     private func pickRole(_ role: String) {
         guard !isSavingRole else { return }
@@ -1529,8 +1905,17 @@ struct RoleGateView: View {
                     Button(String(localized: "common.sign_out", defaultValue: "Sign Out")) { store.signOut() }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                    Button(String(localized: "account.delete.action", defaultValue: "Delete"), role: .destructive) {
+                        showDeleteAccountSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
                 }
                 .padding(.top, 12)
+                .sheet(isPresented: $showDeleteAccountSheet) {
+                    DeleteAccountSheet()
+                        .environmentObject(store)
+                }
 
                 Text(String(localized: "role_gate.prompt", defaultValue: "Are you an incoming international student, or a BTDT mentor?"))
                     .font(.title2.bold())
@@ -1630,6 +2015,7 @@ struct MentorVerifyView: View {
     @State private var isSubmitting = false
     @State private var acceptedPolicy = false
     @State private var errorMsg: String? = nil
+    @State private var showDeleteAccountSheet = false
 
     private let homeCountries: [String] = {
         let locale = Locale(identifier: "en_US")
@@ -1708,8 +2094,17 @@ struct MentorVerifyView: View {
                     Button(String(localized: "common.sign_out", defaultValue: "Sign Out")) { store.signOut() }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                    Button(String(localized: "account.delete.action", defaultValue: "Delete"), role: .destructive) {
+                        showDeleteAccountSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
                 }
                 .padding(.top, 12)
+                .sheet(isPresented: $showDeleteAccountSheet) {
+                    DeleteAccountSheet()
+                        .environmentObject(store)
+                }
 
                 Text(String(localized: "mentor_verify.title", defaultValue: "Verify your campus status"))
                     .font(.title2.bold())
@@ -2000,6 +2395,8 @@ struct StudentOnboardingView: View {
     @State private var draftBio = ""
     @State private var isSaving = false
     @State private var saveError: String? = nil
+    @State private var showDeleteAccountSheet = false
+    @State private var activeLegalDoc: LegalDocument? = nil
 
     private let homeCountries: [String] = {
         let locale = Locale(identifier: "en_US")
@@ -2358,6 +2755,26 @@ struct StudentOnboardingView: View {
                 .padding(.top, 4)
 
                 if isEditingProfile {
+                    HStack(spacing: 16) {
+                        Button(String(localized: "auth.legal.privacy_title", defaultValue: "Privacy Policy")) {
+                            activeLegalDoc = .privacy
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                        Text("·")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+
+                        Button(String(localized: "auth.legal.terms_title", defaultValue: "Terms of Service")) {
+                            activeLegalDoc = .terms
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+
                     Button(String(localized: "common.sign_out", defaultValue: "Sign Out"), role: .destructive) {
                         dismiss()
                         store.signOut()
@@ -2366,6 +2783,22 @@ struct StudentOnboardingView: View {
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 4)
+
+                    Button(String(localized: "account.delete.action", defaultValue: "Delete Account"), role: .destructive) {
+                        showDeleteAccountSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red.opacity(0.85))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 2)
+                } else {
+                    Button(String(localized: "account.delete.action", defaultValue: "Delete Account"), role: .destructive) {
+                        showDeleteAccountSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red.opacity(0.85))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
                 }
             }
             .padding(.horizontal, 20)
@@ -2373,6 +2806,13 @@ struct StudentOnboardingView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AltiqBackground())
+        .sheet(isPresented: $showDeleteAccountSheet) {
+            DeleteAccountSheet { dismiss() }
+                .environmentObject(store)
+        }
+        .sheet(item: $activeLegalDoc) { doc in
+            LegalDocumentSheet(doc: doc) { activeLegalDoc = nil }
+        }
         .onAppear {
             draftHome = store.homeCountry
             draftCountry = store.targetCountry

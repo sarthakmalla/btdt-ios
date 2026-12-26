@@ -576,6 +576,7 @@ struct MentorView: View {
 private struct PendingMentorChecklistView: View {
     @EnvironmentObject var store: BTDTStore
     @State private var isRefreshing = false
+    @State private var showDeleteAccountSheet = false
 
     private var hasStudentID: Bool {
         !(store.studentIdUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -601,8 +602,19 @@ private struct PendingMentorChecklistView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.red)
                     .buttonStyle(.plain)
+
+                    Button(String(localized: "account.delete.action", defaultValue: "Delete Account"), role: .destructive) {
+                        showDeleteAccountSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red.opacity(0.8))
+                    .buttonStyle(.plain)
                 }
                 .padding(.top, 4)
+                .sheet(isPresented: $showDeleteAccountSheet) {
+                    DeleteAccountSheet()
+                        .environmentObject(store)
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -1502,6 +1514,8 @@ private struct MentorProfileTab: View {
     @FocusState private var aboutFocused: Bool
     @State private var showAvailabilitySheet = false
     @State private var showAuraReviews = false
+    @State private var showDeleteAccountSheet = false
+    @State private var activeLegalDoc: LegalDocument? = nil
     @State private var mentorReviews: [RemoteMentorReview] = []
     @State private var isLoadingReviews = false
     @State private var reviewsError: String? = nil
@@ -1960,8 +1974,53 @@ private struct MentorProfileTab: View {
                             .textCase(nil)
                     }
                 }
+
+                // Account & Legal
+                Section(String(localized: "settings.section.account_legal", defaultValue: "Account & Legal")) {
+                    Button {
+                        activeLegalDoc = .privacy
+                    } label: {
+                        HStack {
+                            Label(String(localized: "auth.legal.privacy_title", defaultValue: "Privacy Policy"), systemImage: "hand.raised.fill")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        activeLegalDoc = .terms
+                    } label: {
+                        HStack {
+                            Label(String(localized: "auth.legal.terms_title", defaultValue: "Terms of Service"), systemImage: "doc.text.fill")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(role: .destructive) {
+                        showDeleteAccountSheet = true
+                    } label: {
+                        Label(String(localized: "account.delete.action", defaultValue: "Delete Account"), systemImage: "trash")
+                            .foregroundStyle(.red)
+                    }
+                }
             }
             .listSectionSpacing(8)
+            .sheet(isPresented: $showDeleteAccountSheet) {
+                DeleteAccountSheet()
+                    .environmentObject(store)
+            }
+            .sheet(item: $activeLegalDoc) { doc in
+                LegalDocumentSheet(doc: doc) { activeLegalDoc = nil }
+            }
             .refreshable {
                 await store.loadFromSupabase()
                 await loadMentorReviews()
@@ -2106,8 +2165,15 @@ private struct MentorProfileTab: View {
                                         if next {
                                             do {
                                                 let busy = try await CalendarSyncManager.requestAccessAndFetchBusyIntervals(daysAhead: 14)
-                                                try await SupabaseService.shared.replaceMyBusySlots(busy)
+                                                // Enable calendar_connected first so Migration 038's mentor_busy_slots
+                                                // INSERT RLS policy (requiring calendar_connected = true) permits the sync.
                                                 try await SupabaseService.shared.saveProfileDetails(calendarConnected: true)
+                                                do {
+                                                    try await SupabaseService.shared.replaceMyBusySlots(busy)
+                                                } catch {
+                                                    try? await SupabaseService.shared.saveProfileDetails(calendarConnected: false)
+                                                    throw error
+                                                }
                                                 store.calendarConnected = true
                                             } catch {
                                                 store.calendarConnected = false
@@ -2115,8 +2181,10 @@ private struct MentorProfileTab: View {
                                             }
                                         } else {
                                             do {
-                                                try await SupabaseService.shared.clearMyBusySlots()
+                                                // Updating calendar_connected = false also triggers server-side deletion
+                                                // of mentor_busy_slots (Migration 038); clearMyBusySlots() runs as defense-in-depth.
                                                 try await SupabaseService.shared.saveProfileDetails(calendarConnected: false)
+                                                try? await SupabaseService.shared.clearMyBusySlots()
                                                 store.calendarConnected = false
                                             } catch {
                                                 availabilityError = error.localizedDescription
@@ -2149,7 +2217,7 @@ private struct MentorProfileTab: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button(isSavingAvailability ? String(localized: "common.saving", defaultValue: "Saving...") : String(localized: "common.done", defaultValue: "Done")) {
-                                guard !isSavingAvailability else { return }
+                                guard !isSavingAvailability && !isSyncingCalendar else { return }
                                 if minutesSinceMidnight(store.mentorEndTime) <= minutesSinceMidnight(store.mentorStartTime) {
                                     availabilityError = String(localized: "mentor.availability.error.end_before_start", defaultValue: "End time must be later than start time.")
                                     return
@@ -2171,7 +2239,7 @@ private struct MentorProfileTab: View {
                                 }
                             }
                             .foregroundStyle(Color.crimzon)
-                            .disabled(isSavingAvailability)
+                            .disabled(isSavingAvailability || isSyncingCalendar)
                         }
                         .hideGlassBackground()
                     }

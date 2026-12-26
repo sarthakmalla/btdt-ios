@@ -907,7 +907,14 @@ final class SupabaseService: ObservableObject {
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
                 iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-                _ = try await perform(iReq)
+                do {
+                    _ = try await perform(iReq)
+                } catch {
+                    if Self.isAccountDeletionInProgressError(error) {
+                        throw AccountDeletionError.deletionInProgress
+                    }
+                    throw error
+                }
             }
             guard let created = try await fetchMyProfile() else {
                 throw Self.profileLoadError()
@@ -1229,7 +1236,14 @@ final class SupabaseService: ObservableObject {
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
             iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-            _ = try await perform(iReq)
+            do {
+                _ = try await perform(iReq)
+            } catch {
+                if Self.isAccountDeletionInProgressError(error) {
+                    throw AccountDeletionError.deletionInProgress
+                }
+                throw error
+            }
         }
         guard let created = try await fetchMyProfile() else {
             throw Self.profileLoadError()
@@ -1453,7 +1467,14 @@ final class SupabaseService: ObservableObject {
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
             iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-            _ = try await perform(iReq)
+            do {
+                _ = try await perform(iReq)
+            } catch {
+                if Self.isAccountDeletionInProgressError(error) {
+                    throw AccountDeletionError.deletionInProgress
+                }
+                throw error
+            }
         }
         guard let created = try await fetchMyProfile() else {
             throw Self.profileLoadError()
@@ -1501,7 +1522,14 @@ final class SupabaseService: ObservableObject {
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
                 iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-                _ = try await perform(iReq)
+                do {
+                    _ = try await perform(iReq)
+                } catch {
+                    if Self.isAccountDeletionInProgressError(error) {
+                        throw AccountDeletionError.deletionInProgress
+                    }
+                    throw error
+                }
             }
             guard let created = try await fetchMyProfile() else {
                 throw Self.profileLoadError()
@@ -2498,6 +2526,168 @@ final class SupabaseService: ObservableObject {
             throw NSError(domain: "SupabaseAPI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid verification endpoint URL."])
         }
         try await perform(req)
+    }
+
+    enum AccountDeletionError: LocalizedError {
+        case reauthRequired(String)
+        case lastAdmin(String)
+        case accountMismatch
+        case deletionInProgress
+        case serverError(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .reauthRequired(let msg): return msg
+            case .lastAdmin(let msg): return msg
+            case .accountMismatch:
+                return String(localized: "account.delete.error.mismatch", defaultValue: "The re-authenticated account does not match your signed-in account.")
+            case .deletionInProgress:
+                return String(localized: "account.delete.error.in_progress", defaultValue: "Account deletion is already in progress. Tap Delete Account to finish deleting your account.")
+            case .serverError(let msg): return msg
+            }
+        }
+    }
+
+    private static func isAccountDeletionInProgressError(_ error: Error) -> Bool {
+        let nsErr = error as NSError
+        guard nsErr.domain == "SupabaseAPI" else { return false }
+        let pgCode = nsErr.userInfo["pgCode"] as? String
+        return pgCode == "42501" && nsErr.localizedDescription.localizedCaseInsensitiveContains("Account deletion is in progress")
+    }
+
+    func reauthenticateWithPassword(email: String, password: String) async throws {
+        guard SupabaseConfig.isConfigured, let expectedUid = currentUserId?.lowercased(), !expectedUid.isEmpty else {
+            throw AccountDeletionError.serverError("No active session.")
+        }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "email": email.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password
+        ])
+        guard let req = makeRequest(path: "/auth/v1/token?grant_type=password", method: "POST", body: body, useAuthHeader: false) else {
+            throw AccountDeletionError.serverError("Invalid authentication endpoint URL.")
+        }
+        let auth: AuthResponse
+        do {
+            let data = try await perform(req, retryOnUnauthorized: false)
+            auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        } catch {
+            throw mappedAuthError(error, context: .signIn)
+        }
+        guard let returnedUid = auth.user?.id.lowercased(), returnedUid == expectedUid else {
+            throw AccountDeletionError.accountMismatch
+        }
+        try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
+    }
+
+    private static func decodeJwtSubject(from jwt: String) -> String? {
+        let parts = jwt.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var base64 = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let remainder = base64.count % 4
+        if remainder > 0 {
+            base64 += String(repeating: "=", count: 4 - remainder)
+        }
+        guard let data = Data(base64Encoded: base64),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sub = json["sub"] as? String,
+              !sub.isEmpty else {
+            return nil
+        }
+        return sub
+    }
+
+    private struct CurrentAuthUserIdentities: Decodable {
+        struct Identity: Decodable {
+            let provider: String?
+            let id: String?
+            let identity_id: String?
+        }
+        let id: String
+        let email: String?
+        let identities: [Identity]?
+    }
+
+    func fetchCurrentAuthEmail() async -> String? {
+        guard SupabaseConfig.isConfigured,
+              let req = makeRequest(path: "/auth/v1/user", method: "GET"),
+              let data = try? await perform(req),
+              let currentUser = try? JSONDecoder().decode(CurrentAuthUserIdentities.self, from: data),
+              let email = currentUser.email?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !email.isEmpty else {
+            return nil
+        }
+        return email
+    }
+
+    func reauthenticateWithApple(idToken: String, rawNonce: String) async throws {
+        guard SupabaseConfig.isConfigured, let expectedUid = currentUserId?.lowercased(), !expectedUid.isEmpty else {
+            throw AccountDeletionError.serverError("No active session.")
+        }
+        guard !rawNonce.isEmpty else {
+            throw AccountDeletionError.serverError("Missing Apple re-authentication nonce.")
+        }
+        // Pre-verify the Apple subject matches an existing Apple identity on the signed-in user
+        // BEFORE calling /auth/v1/token?grant_type=id_token so a mismatched unregistered Apple ID
+        // can never auto-create a stray auth.users / profiles account (R-1 Finding 6c).
+        guard let tokenSub = Self.decodeJwtSubject(from: idToken),
+              let userReq = makeRequest(path: "/auth/v1/user", method: "GET") else {
+            throw AccountDeletionError.accountMismatch
+        }
+        let userData = try await perform(userReq)
+        let currentUser = try JSONDecoder().decode(CurrentAuthUserIdentities.self, from: userData)
+        guard currentUser.id.lowercased() == expectedUid else {
+            throw AccountDeletionError.accountMismatch
+        }
+        let linkedAppleSubs = (currentUser.identities ?? [])
+            .filter { $0.provider?.lowercased() == "apple" }
+            .compactMap { $0.id }
+        guard linkedAppleSubs.contains(tokenSub) else {
+            throw AccountDeletionError.accountMismatch
+        }
+
+        let body = try JSONSerialization.data(withJSONObject: [
+            "provider": "apple",
+            "id_token": idToken,
+            "nonce": rawNonce
+        ])
+        guard let req = makeRequest(path: "/auth/v1/token?grant_type=id_token", method: "POST", body: body, useAuthHeader: false) else {
+            throw AccountDeletionError.serverError("Invalid authentication endpoint URL.")
+        }
+        let auth: AuthResponse
+        do {
+            let data = try await perform(req, retryOnUnauthorized: false)
+            auth = try JSONDecoder().decode(AuthResponse.self, from: data)
+        } catch {
+            throw mappedAuthError(error, context: .oauthApple)
+        }
+        guard let returnedUid = auth.user?.id.lowercased(), returnedUid == expectedUid else {
+            throw AccountDeletionError.accountMismatch
+        }
+        try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
+    }
+
+    func deleteAccount() async throws {
+        guard SupabaseConfig.isConfigured, currentUserId != nil else {
+            throw AccountDeletionError.serverError("No active session.")
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["confirm": "DELETE"])
+        guard let req = makeRequest(path: "/functions/v1/delete-account", method: "POST", body: body) else {
+            throw AccountDeletionError.serverError("Invalid account deletion endpoint URL.")
+        }
+        do {
+            _ = try await perform(req)
+        } catch let error as NSError where error.domain == "SupabaseAPI" {
+            let serverCode = error.userInfo["pgCode"] as? String
+            if error.code == 403 && serverCode == "REAUTH_REQUIRED" {
+                throw AccountDeletionError.reauthRequired(error.localizedDescription)
+            }
+            if error.code == 409 && serverCode == "LAST_ADMIN" {
+                throw AccountDeletionError.lastAdmin(error.localizedDescription)
+            }
+            throw AccountDeletionError.serverError(error.localizedDescription)
+        }
     }
 
     func verifyEduOTP(email: String, code: String) async throws {
