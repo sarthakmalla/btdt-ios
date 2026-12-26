@@ -659,10 +659,13 @@ final class SupabaseService: ObservableObject {
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
                 iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-                _ = try? await perform(iReq)
+                _ = try await perform(iReq)
             }
-            self.currentRole = "student"
-            return RemoteProfile(id: uid, email: email, full_name: fallbackName, role: "student", status: "approved")
+            guard let created = try await fetchMyProfile() else {
+                throw Self.profileLoadError()
+            }
+            self.currentRole = created.role
+            return created
         }
         return nil
     }
@@ -884,8 +887,9 @@ final class SupabaseService: ObservableObject {
         }
 
         guard SupabaseConfig.isConfigured else {
-            let fallback = RemoteProfile(id: currentUserId ?? UUID().uuidString, email: "", full_name: "Student", role: "student", status: "approved")
-            return .verified(fallback)
+            emailConfirmationError = "Backend service is not configured. Please try again later."
+            showEmailConfirmationErrorSheet = true
+            return .failed
         }
 
         // Verify token and identify user without mutating the current session yet
@@ -971,10 +975,13 @@ final class SupabaseService: ObservableObject {
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
             iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-            _ = try? await perform(iReq)
+            _ = try await perform(iReq)
         }
-        self.currentRole = "student"
-        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "approved")
+        guard let created = try await fetchMyProfile() else {
+            throw Self.profileLoadError()
+        }
+        self.currentRole = created.role
+        return created
     }
 
     func handlePasswordRecoveryURL(_ url: URL) async {
@@ -1189,10 +1196,13 @@ final class SupabaseService: ObservableObject {
         if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
            var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
             iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-            _ = try? await perform(iReq)
+            _ = try await perform(iReq)
         }
-        self.currentRole = "student"
-        return RemoteProfile(id: user.id, email: email, full_name: resolvedName, role: "student", status: "approved")
+        guard let created = try await fetchMyProfile() else {
+            throw Self.profileLoadError()
+        }
+        self.currentRole = created.role
+        return created
     }
 
     func signInWithApple(idToken: String, fullName: String, email: String) async throws -> RemoteProfile? {
@@ -1235,12 +1245,23 @@ final class SupabaseService: ObservableObject {
             if let iBody = try? JSONSerialization.data(withJSONObject: insertPayload),
                var iReq = makeRequest(path: "/rest/v1/profiles?on_conflict=id", method: "POST", body: iBody) {
                 iReq.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-                _ = try? await perform(iReq)
+                _ = try await perform(iReq)
             }
-            self.currentRole = "student"
-            return RemoteProfile(id: uid, email: resolvedEmail, full_name: resolvedName, role: "student", status: "approved")
+            guard let created = try await fetchMyProfile() else {
+                throw Self.profileLoadError()
+            }
+            self.currentRole = created.role
+            return created
         }
         return nil
+    }
+
+    private static func profileLoadError() -> NSError {
+        NSError(
+            domain: "SupabaseProfile",
+            code: 500,
+            userInfo: [NSLocalizedDescriptionKey: "Could not load your profile. Please check your connection and try again."]
+        )
     }
 
     func fetchMyProfile() async throws -> RemoteProfile? {
@@ -2163,14 +2184,6 @@ final class SupabaseService: ObservableObject {
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard var req = makeRequest(path: "/rest/v1/kit_tasks?on_conflict=id", method: "POST", body: body) else { return }
         req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
-        try await perform(req)
-    }
-
-    func toggleKitTask(id: String, isDone: Bool) async throws {
-        guard SupabaseConfig.isConfigured else { return }
-        let body = try JSONSerialization.data(withJSONObject: ["is_done": isDone])
-        let encodedId = Self.encodePostgRESTFilterValue(id)
-        guard let req = makeRequest(path: "/rest/v1/kit_tasks?id=eq.\(encodedId)", method: "PATCH", body: body) else { return }
         try await perform(req)
     }
 

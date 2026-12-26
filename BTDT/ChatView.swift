@@ -349,16 +349,22 @@ struct ChatThreadView: View {
         throw NSError(domain: "BTDTChat", code: -1, userInfo: [NSLocalizedDescriptionKey: "Could not initialize conversation."])
     }
 
-    private func refreshMessages() async {
-        guard SupabaseConfig.isConfigured, !pollState.isPolling, let rid = thread.remoteId else { return }
+    @discardableResult
+    private func refreshMessages() async -> Bool {
+        guard SupabaseConfig.isConfigured, !pollState.isPolling, let rid = thread.remoteId else { return true }
         pollState.isPolling = true
         defer { pollState.isPolling = false }
-        guard let remote = try? await SupabaseService.shared.fetchMessages(threadId: rid) else { return }
+        let remote: [RemoteChatMessage]
+        do {
+            remote = try await SupabaseService.shared.fetchMessages(threadId: rid)
+        } catch {
+            return false
+        }
         let uid = SupabaseService.shared.currentUserId
         let existingRemoteIds = Set(thread.messages.compactMap(\.remoteId))
         let remoteIds = Set(remote.map(\.id))
         let hasNewOrChanged = (remoteIds != existingRemoteIds) || (remote.count != thread.messages.filter { $0.remoteId != nil }.count)
-        guard hasNewOrChanged else { return }
+        guard hasNewOrChanged else { return true }
 
         let oldByRemote = Dictionary(thread.messages.compactMap { msg -> (String, ChatMessage)? in
             guard let mid = msg.remoteId else { return nil }
@@ -392,6 +398,7 @@ struct ChatThreadView: View {
         }
         store.syncThread(thread)
         store.markThreadRead(threadId: rid, messageCount: remote.count)
+        return true
     }
 
     private func failLocalMessage(_ id: UUID, reason: String) {
@@ -597,13 +604,20 @@ struct ChatThreadView: View {
         }
         .task(id: thread.remoteId ?? thread.id.uuidString) {
             _ = try? await ensureRemoteThreadId()
-            await refreshMessages()
+            var consecutiveFailures = (await refreshMessages()) ? 0 : 1
             while !Task.isCancelled {
-                let isActive = pollState.isInputFocused || Date().timeIntervalSince(pollState.lastActivity) < 20
-                try? await Task.sleep(for: .seconds(isActive ? 1.5 : 4))
+                let delay: Double
+                if consecutiveFailures > 0 {
+                    delay = min(30.0, 3.0 * pow(2.0, Double(consecutiveFailures - 1)))
+                } else {
+                    let isActive = pollState.isInputFocused || Date().timeIntervalSince(pollState.lastActivity) < 20
+                    delay = isActive ? 2.0 : 3.0
+                }
+                try? await Task.sleep(for: .seconds(delay))
                 if Task.isCancelled { break }
                 if store.isInChatThread {
-                    await refreshMessages()
+                    let ok = await refreshMessages()
+                    consecutiveFailures = ok ? 0 : min(consecutiveFailures + 1, 5)
                 }
             }
         }

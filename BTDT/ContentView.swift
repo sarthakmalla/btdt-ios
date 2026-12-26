@@ -209,12 +209,3 @@ struct ContentView: View {
         .preferredColorScheme(.light)
     }
 }
-
-struct LiquidGlassCapsuleModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(Color.cardSurface, in: Capsule())
-            .overlay(Capsule().stroke(Color.surfaceBorder, lineWidth: 0.8))
-            .shadow(color: Color.black.opacity(0.12), radius: 14, y: 6)
-    }
-}

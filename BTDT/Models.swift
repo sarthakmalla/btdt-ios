@@ -231,42 +231,6 @@ enum UniversityCatalog {
         }
         return "uni_tum"
     }
-
-    static func crestCode(for universityName: String) -> String {
-        switch canonicalName(for: universityName) {
-        case "TU Munich": return "TUM"
-        case "LMU Munich": return "LMU"
-        case "RWTH Aachen": return "RWTH"
-        case "ETH Zürich": return "ETH"
-        case "EPFL Lausanne": return "EPFL"
-        case "University of Oxford": return "OXF"
-        case "University of Cambridge": return "CAM"
-        case "Imperial College London": return "IMP"
-        case "LSE London": return "LSE"
-        case "University of Edinburgh": return "EDIN"
-        case "University of Manchester": return "MAN"
-        case "MIT": return "MIT"
-        case "Stanford University": return "STAN"
-        case "Harvard University": return "HARV"
-        case "Columbia University": return "COL"
-        case "UC Berkeley": return "CAL"
-        case "Princeton University": return "PRIN"
-        case "Yale University": return "YALE"
-        case "Arizona State University": return "ASU"
-        case "University of Toronto": return "UofT"
-        case "McGill University": return "MCG"
-        case "UBC Vancouver": return "UBC"
-        case "University of Melbourne": return "MELB"
-        case "TU Delft": return "TUD"
-        case "University of Amsterdam": return "UvA"
-        case "University of Bologna": return "UNIBO"
-        case "Trinity College Dublin": return "TCD"
-        case "University of Wrocław": return "UWr"
-        case "University of Warsaw": return "UW"
-        case "KU Leuven": return "KUL"
-        default: return "UNI"
-        }
-    }
 }
 
 struct BookableSlotOption: Identifiable, Equatable {
@@ -325,6 +289,7 @@ final class BTDTStore: ObservableObject {
     @Published var mentorOnboarded = false
     @Published var mentorEduEmail = ""
     @Published var profileLoadFailed = false
+    @Published var lastError: String? = nil
     var mentorLanguages: Set<String> {
         get { Set(mentorLanguagesRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty }) }
         set {
@@ -339,6 +304,8 @@ final class BTDTStore: ObservableObject {
     private var isLoadingFromSupabase = false
     private var pendingReloadAfterCurrent = false
     private var loadGeneration = 0
+    private var lastCalendarSyncDate: Date? = nil
+    private static let calendarResyncInterval: TimeInterval = 15 * 60
     private var cancellables: Set<AnyCancellable> = []
     // Non-authoritative UI hints for student onboarding, tabs, and mentor availability preferences
     @AppStorage("btdt_student_home") var homeCountry = "India"
@@ -437,37 +404,6 @@ final class BTDTStore: ObservableObject {
         let hours = mins / 60
         if hours < 24 { return String(localized: "presence.last_online_hours", defaultValue: "Last online \(hours)h ago") }
         return String(localized: "presence.last_online_days", defaultValue: "Last online \(hours / 24)d ago")
-    }
-
-    func formattedAvailabilityForMentee(homeCountry: String) -> String {
-        let tzId: String = switch homeCountry {
-        case "India": "Asia/Kolkata"
-        case "Vietnam": "Asia/Ho_Chi_Minh"
-        case "Brazil": "America/Sao_Paulo"
-        case "Turkey": "Europe/Istanbul"
-        case "Nigeria": "Africa/Lagos"
-        case "China": "Asia/Shanghai"
-        case "Pakistan": "Asia/Karachi"
-        case "Bangladesh": "Asia/Dhaka"
-        case "Sri Lanka": "Asia/Colombo"
-        case "Nepal": "Asia/Kathmandu"
-        case "Mexico": "America/Mexico_City"
-        case "South Korea": "Asia/Seoul"
-        case "Japan": "Asia/Tokyo"
-        case "Egypt": "Africa/Cairo"
-        case "Colombia": "America/Bogota"
-        case "Indonesia": "Asia/Jakarta"
-        case "Kenya": "Africa/Nairobi"
-        case "Germany", "Poland", "Netherlands", "Switzerland", "Italy", "Belgium", "France", "Spain": "Europe/Berlin"
-        case "United Kingdom", "Ireland": "Europe/London"
-        case "United States", "Canada": "America/New_York"
-        case "Australia": "Australia/Sydney"
-        default: TimeZone.current.identifier
-        }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        fmt.timeZone = TimeZone(identifier: tzId) ?? .current
-        return "\(fmt.string(from: mentorStartTime))–\(fmt.string(from: mentorEndTime)) (\(fmt.timeZone.abbreviation() ?? tzId))"
     }
 
     static func formatHHMM(_ date: Date, in tz: TimeZone = .current) -> String {
@@ -706,28 +642,6 @@ final class BTDTStore: ObservableObject {
             }
         }
         return picked
-    }
-
-    static func convertedUpcomingSlots(
-        daysLabel: String?,
-        start: String?,
-        end: String?,
-        mentorTzId: String?,
-        studentTz: TimeZone = .current,
-        referenceDate: Date = Date(),
-        limit: Int = 2,
-        busyIntervals: [DateInterval] = []
-    ) -> [String] {
-        upcomingSlotOptions(
-            daysLabel: daysLabel,
-            start: start,
-            end: end,
-            mentorTzId: mentorTzId,
-            studentTz: studentTz,
-            referenceDate: referenceDate,
-            limit: limit,
-            busyIntervals: busyIntervals
-        ).map(\.label)
     }
 
     private static let isoFracFormatter: ISO8601DateFormatter = {
@@ -990,6 +904,21 @@ final class BTDTStore: ObservableObject {
         } while pendingReloadAfterCurrent && isSignedIn && !Task.isCancelled
     }
 
+    func syncCalendarIfNeeded() async {
+        guard SupabaseConfig.isConfigured, isSignedIn, userRole == "mentor", calendarConnected else { return }
+        let now = Date()
+        if let last = lastCalendarSyncDate, now.timeIntervalSince(last) < Self.calendarResyncInterval {
+            return
+        }
+        lastCalendarSyncDate = now
+        do {
+            let busy = try await CalendarSyncManager.requestAccessAndFetchBusyIntervals(daysAhead: 14)
+            try await SupabaseService.shared.replaceMyBusySlots(busy)
+        } catch {
+            // Non-fatal background sync; throttle window still prevents rapid retries.
+        }
+    }
+
     private func performLoadFromSupabase() async {
         let gen = loadGeneration
         guard isSignedIn else { return }
@@ -1001,19 +930,31 @@ final class BTDTStore: ObservableObject {
         }
         guard isSignedIn, loadGeneration == gen else { return }
         let sessionUid = SupabaseService.shared.currentUserId
+        var loadHadError = false
+        let genericLoadError = String(localized: "app.error.load_failed", defaultValue: "Couldn't refresh data. Check your connection and try again.")
 
-        if let me = try? await SupabaseService.shared.fetchMyProfile() {
+        do {
+            guard let me = try await SupabaseService.shared.fetchMyProfile() else {
+                guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
+                if !isProfileLoaded {
+                    setIfChanged(\.profileLoadFailed, true)
+                }
+                setIfChanged(\.lastError, genericLoadError)
+                return
+            }
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             applyRemoteProfile(me)
             setIfChanged(\.isProfileLoaded, true)
-        } else {
+        } catch {
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             if !isProfileLoaded {
                 setIfChanged(\.profileLoadFailed, true)
             }
+            setIfChanged(\.lastError, genericLoadError)
             return
         }
-        if let mentors = try? await SupabaseService.shared.fetchApprovedMentors() {
+        do {
+            let mentors = try await SupabaseService.shared.fetchApprovedMentors()
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             let nextPeers = mentors.map { m in
                 let days = Self.orderedWeekdays(m.available_days ?? ["Mon", "Tue", "Wed", "Thu", "Fri"]).joined(separator: ", ")
@@ -1043,9 +984,17 @@ final class BTDTStore: ObservableObject {
                 )
             }
             setIfChanged(\.peers, nextPeers)
+        } catch {
+            loadHadError = true
         }
         let uid = SupabaseService.shared.currentUserId
-        let fetchedTasks = try? await SupabaseService.shared.fetchKitTasks()
+        let fetchedTasks: [RemoteKitTask]?
+        do {
+            fetchedTasks = try await SupabaseService.shared.fetchKitTasks()
+        } catch {
+            fetchedTasks = nil
+            loadHadError = true
+        }
         guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         let defaultTitles = Set(Self.defaultKitTasks(from: self.homeCountry, to: self.targetCountry, userId: uid ?? "local").map { $0.title.lowercased() })
         let anyDefaultIds = Self.allDefaultKitTaskIds(userId: uid ?? "local")
@@ -1083,96 +1032,132 @@ final class BTDTStore: ObservableObject {
             let nextKitTasks = Self.mergeKitTasks(existing: localCustom, origin: homeCountry, destination: targetCountry, userId: uid ?? "local")
             setIfChanged(\.kitTasks, nextKitTasks)
         }
-        let remoteThreads = (try? await SupabaseService.shared.fetchChatThreads()) ?? []
-        let remoteBookings = (try? await SupabaseService.shared.fetchBookings()) ?? []
-        let remoteMentorTasks = (self.userRole == "mentor" || self.isAdmin)
-            ? ((try? await SupabaseService.shared.fetchMentorAssignedTasks()) ?? [])
-            : []
-        let neededIds = remoteThreads.flatMap { [$0.student_id, $0.mentor_id] }
-            + remoteBookings.flatMap { [$0.student_id, $0.mentor_id] }
-            + remoteMentorTasks.map(\.user_id)
-        let profileMap = (try? await SupabaseService.shared.fetchProfilesByIds(neededIds)) ?? [:]
+        let remoteThreads: [RemoteChatThread]?
+        do {
+            remoteThreads = try await SupabaseService.shared.fetchChatThreads()
+        } catch {
+            remoteThreads = nil
+            loadHadError = true
+        }
+        let remoteBookings: [RemoteBooking]?
+        do {
+            remoteBookings = try await SupabaseService.shared.fetchBookings()
+        } catch {
+            remoteBookings = nil
+            loadHadError = true
+        }
+        let remoteMentorTasks: [RemoteKitTask]?
+        if self.userRole == "mentor" || self.isAdmin {
+            do {
+                remoteMentorTasks = try await SupabaseService.shared.fetchMentorAssignedTasks()
+            } catch {
+                remoteMentorTasks = nil
+                loadHadError = true
+            }
+        } else {
+            remoteMentorTasks = []
+        }
+        let neededIds = (remoteThreads ?? []).flatMap { [$0.student_id, $0.mentor_id] }
+            + (remoteBookings ?? []).flatMap { [$0.student_id, $0.mentor_id] }
+            + (remoteMentorTasks ?? []).map(\.user_id)
+        let profileMap: [String: RemoteProfile]
+        do {
+            profileMap = try await SupabaseService.shared.fetchProfilesByIds(neededIds)
+        } catch {
+            profileMap = [:]
+            loadHadError = true
+        }
         guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
         let seenMap = seenCountsMap()
 
-        var loaded: [ChatThread] = []
-        for rt in remoteThreads {
-            let peerId = rt.student_id == uid ? rt.mentor_id : rt.student_id
-            let remotePeer = profileMap[peerId]
-            let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
-                id: UUID(uuidString: peerId) ?? Self.deterministicUUID(seed: "peer:\(peerId)"),
-                remoteId: peerId,
-                name: (remotePeer?.full_name.isEmpty == false ? remotePeer?.full_name : nil) ?? remotePeer?.email ?? "Campus Peer",
-                degree: (remotePeer?.degree?.isEmpty == false ? remotePeer?.degree : nil) ?? "Student",
-                year: remotePeer?.year ?? "",
-                languages: remotePeer?.languages ?? ["English"],
-                replyMinutes: remotePeer?.reply_minutes ?? 15,
-                aura: remotePeer?.aura ?? 90,
-                isOnline: remotePeer?.is_online ?? false,
-                bio: remotePeer?.bio ?? "",
-                homeCountry: remotePeer?.home_country,
-                targetCountry: remotePeer?.target_country,
-                targetUniversity: remotePeer?.target_university,
-                avatarUrl: remotePeer?.avatar_url
-            )
-            let existingMsgs = self.threads.first(where: { $0.remoteId == rt.id })?.messages ?? []
-            let msgs = (try? await SupabaseService.shared.fetchMessages(threadId: rt.id)) ?? []
-            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-            let mappedMsgs = msgs.map { m in
-                let existingLocal = existingMsgs.first(where: { $0.remoteId == m.id })
-                return ChatMessage(
-                    id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "msg:\(m.id)"),
-                    remoteId: m.id,
-                    text: m.text,
-                    isFromMe: m.sender_id == uid,
-                    timestamp: Self.formatMessageTimestamp(m.created_at),
-                    imageData: existingLocal?.imageData,
-                    imageUrl: m.image_url,
-                    pdfName: m.pdf_name,
-                    pdfUrl: m.pdf_url
+        if let remoteThreads {
+            var loaded: [ChatThread] = []
+            for rt in remoteThreads {
+                let peerId = rt.student_id == uid ? rt.mentor_id : rt.student_id
+                let remotePeer = profileMap[peerId]
+                let matchedPeer = self.peers.first(where: { $0.remoteId == peerId }) ?? Peer(
+                    id: UUID(uuidString: peerId) ?? Self.deterministicUUID(seed: "peer:\(peerId)"),
+                    remoteId: peerId,
+                    name: (remotePeer?.full_name.isEmpty == false ? remotePeer?.full_name : nil) ?? remotePeer?.email ?? "Campus Peer",
+                    degree: (remotePeer?.degree?.isEmpty == false ? remotePeer?.degree : nil) ?? "Student",
+                    year: remotePeer?.year ?? "",
+                    languages: remotePeer?.languages ?? ["English"],
+                    replyMinutes: remotePeer?.reply_minutes ?? 15,
+                    aura: remotePeer?.aura ?? 90,
+                    isOnline: remotePeer?.is_online ?? false,
+                    bio: remotePeer?.bio ?? "",
+                    homeCountry: remotePeer?.home_country,
+                    targetCountry: remotePeer?.target_country,
+                    targetUniversity: remotePeer?.target_university,
+                    avatarUrl: remotePeer?.avatar_url
                 )
+                let existingMsgs = self.threads.first(where: { $0.remoteId == rt.id })?.messages ?? []
+                let mappedMsgs: [ChatMessage]
+                do {
+                    let msgs = try await SupabaseService.shared.fetchMessages(threadId: rt.id)
+                    guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
+                    mappedMsgs = msgs.map { m in
+                        let existingLocal = existingMsgs.first(where: { $0.remoteId == m.id })
+                        return ChatMessage(
+                            id: UUID(uuidString: m.id) ?? Self.deterministicUUID(seed: "msg:\(m.id)"),
+                            remoteId: m.id,
+                            text: m.text,
+                            isFromMe: m.sender_id == uid,
+                            timestamp: Self.formatMessageTimestamp(m.created_at),
+                            imageData: existingLocal?.imageData,
+                            imageUrl: m.image_url,
+                            pdfName: m.pdf_name,
+                            pdfUrl: m.pdf_url
+                        )
+                    }
+                } catch {
+                    guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
+                    mappedMsgs = existingMsgs
+                    loadHadError = true
+                }
+                let lastSeen = seenMap[rt.id] ?? 0
+                let isUnread = mappedMsgs.count > lastSeen && (mappedMsgs.last?.isFromMe == false)
+                loaded.append(ChatThread(
+                    id: UUID(uuidString: rt.id) ?? Self.deterministicUUID(seed: "thread:\(rt.id)"),
+                    remoteId: rt.id,
+                    peer: matchedPeer,
+                    messages: mappedMsgs,
+                    unread: isUnread,
+                    isMentorThread: (rt.mentor_id == uid)
+                ))
             }
-            let lastSeen = seenMap[rt.id] ?? 0
-            let isUnread = mappedMsgs.count > lastSeen && (mappedMsgs.last?.isFromMe == false)
-            loaded.append(ChatThread(
-                id: UUID(uuidString: rt.id) ?? Self.deterministicUUID(seed: "thread:\(rt.id)"),
-                remoteId: rt.id,
-                peer: matchedPeer,
-                messages: mappedMsgs,
-                unread: isUnread,
-                isMentorThread: (rt.mentor_id == uid)
-            ))
-        }
-        guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
-        // Deduplicate reversed duplicate threads for the same peer without dropping any thread that has messages.
-        let expectMentor = (self.userRole == "mentor")
-        var groupedByPeer: [String: [ChatThread]] = [:]
-        var peerOrder: [String] = []
-        for t in loaded {
-            let key = t.peer.remoteId ?? t.id.uuidString
-            if groupedByPeer[key] == nil { peerOrder.append(key) }
-            groupedByPeer[key, default: []].append(t)
-        }
-        var deduped: [ChatThread] = []
-        for key in peerOrder {
-            let group = groupedByPeer[key] ?? []
-            if group.count <= 1 {
-                deduped.append(contentsOf: group)
-            } else {
-                let nonEmpty = group.filter { !$0.messages.isEmpty }
-                if !nonEmpty.isEmpty {
-                    deduped.append(contentsOf: nonEmpty)
-                } else if let roleMatched = group.first(where: { $0.isMentorThread == expectMentor }) {
-                    deduped.append(roleMatched)
-                } else if let first = group.first {
-                    deduped.append(first)
+            guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
+            // Deduplicate reversed duplicate threads for the same peer without dropping any thread that has messages.
+            let expectMentor = (self.userRole == "mentor")
+            var groupedByPeer: [String: [ChatThread]] = [:]
+            var peerOrder: [String] = []
+            for t in loaded {
+                let key = t.peer.remoteId ?? t.id.uuidString
+                if groupedByPeer[key] == nil { peerOrder.append(key) }
+                groupedByPeer[key, default: []].append(t)
+            }
+            var deduped: [ChatThread] = []
+            for key in peerOrder {
+                let group = groupedByPeer[key] ?? []
+                if group.count <= 1 {
+                    deduped.append(contentsOf: group)
+                } else {
+                    let nonEmpty = group.filter { !$0.messages.isEmpty }
+                    if !nonEmpty.isEmpty {
+                        deduped.append(contentsOf: nonEmpty)
+                    } else if let roleMatched = group.first(where: { $0.isMentorThread == expectMentor }) {
+                        deduped.append(roleMatched)
+                    } else if let first = group.first {
+                        deduped.append(first)
+                    }
                 }
             }
+            setIfChanged(\.threads, deduped)
+            setIfChanged(\.mentorThreads, deduped.filter { $0.isMentorThread || (expectMentor && !$0.messages.isEmpty) })
         }
-        setIfChanged(\.threads, deduped)
-        setIfChanged(\.mentorThreads, deduped.filter { $0.isMentorThread || (expectMentor && !$0.messages.isEmpty) })
 
-        let nextSessions = remoteBookings
+        if let remoteBookings {
+            let nextSessions = remoteBookings
             .filter { $0.student_id == uid }
             .map { b in
                 let otherProfile = profileMap[b.mentor_id]
@@ -1244,32 +1229,42 @@ final class BTDTStore: ObservableObject {
                 )
             }
         setIfChanged(\.mentorRequests, nextMentorRequests)
-
-        let nextAssignedTasks = remoteMentorTasks.map { t in
-            let student = profileMap[t.user_id]
-            let sName = (student?.full_name.isEmpty == false ? student?.full_name : nil) ?? student?.email ?? "Mentee"
-            return KitTask(
-                id: UUID(uuidString: t.id) ?? Self.deterministicUUID(seed: "mentor_kit:\(t.id)"),
-                phase: KitPhase(rawValue: t.phase) ?? .preArrival,
-                title: t.title,
-                subtitle: t.subtitle ?? "",
-                updatedByMentor: "Assigned to \(sName)",
-                mentorNote: t.mentor_note ?? "",
-                isDone: t.is_done,
-                recipientEmail: sName,
-                mentorId: t.mentor_id,
-                isCustom: true
-            )
         }
-        setIfChanged(\.mentorAssignedTasks, nextAssignedTasks)
-        if let groups = try? await SupabaseService.shared.fetchPeerGroups() {
+
+        if let remoteMentorTasks {
+            let nextAssignedTasks = remoteMentorTasks.map { t in
+                let student = profileMap[t.user_id]
+                let sName = (student?.full_name.isEmpty == false ? student?.full_name : nil) ?? student?.email ?? "Mentee"
+                return KitTask(
+                    id: UUID(uuidString: t.id) ?? Self.deterministicUUID(seed: "mentor_kit:\(t.id)"),
+                    phase: KitPhase(rawValue: t.phase) ?? .preArrival,
+                    title: t.title,
+                    subtitle: t.subtitle ?? "",
+                    updatedByMentor: "Assigned to \(sName)",
+                    mentorNote: t.mentor_note ?? "",
+                    isDone: t.is_done,
+                    recipientEmail: sName,
+                    mentorId: t.mentor_id,
+                    isCustom: true
+                )
+            }
+            setIfChanged(\.mentorAssignedTasks, nextAssignedTasks)
+        }
+        do {
+            let groups = try await SupabaseService.shared.fetchPeerGroups()
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             setIfChanged(\.peerGroups, groups)
+        } catch {
+            loadHadError = true
         }
-        if let memberships = try? await SupabaseService.shared.fetchMyGroupMemberships() {
+        do {
+            let memberships = try await SupabaseService.shared.fetchMyGroupMemberships()
             guard isSignedIn, loadGeneration == gen, SupabaseService.shared.currentUserId == sessionUid else { return }
             setIfChanged(\.myGroupMemberships, memberships)
+        } catch {
+            loadHadError = true
         }
+        setIfChanged(\.lastError, loadHadError ? genericLoadError : nil)
     }
 
     private static func scrubLegacyPrivilegeDefaults() {
@@ -1282,10 +1277,12 @@ final class BTDTStore: ObservableObject {
         let uidToClear = clearingUserId ?? SupabaseService.shared.currentUserId
         loadGeneration += 1
         pendingReloadAfterCurrent = false
+        lastCalendarSyncDate = nil
         isSignedIn = false
         isAdmin = false
         isProfileLoaded = false
         profileLoadFailed = false
+        lastError = nil
         Self.scrubLegacyPrivilegeDefaults()
         isInChatThread = false
         safeProtocolAccepted = false

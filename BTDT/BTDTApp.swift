@@ -112,6 +112,46 @@ struct BTDTApp: App {
                     .transition(.opacity)
                 }
 
+                if store.isSignedIn, store.isProfileLoaded, let errorMsg = store.lastError {
+                    VStack {
+                        HStack(spacing: 10) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .foregroundStyle(Color.crimzon)
+                            Text(errorMsg)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            Button(String(localized: "common.retry", defaultValue: "Retry")) {
+                                Task { await store.loadFromSupabase() }
+                            }
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.crimzon)
+                            Button {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    store.lastError = nil
+                                }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityLabel(String(localized: "common.dismiss", defaultValue: "Dismiss"))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.surfaceBorder, lineWidth: 0.9))
+                        .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(19)
+                }
+
                 if showEmailVerifiedBanner {
                     VStack {
                         HStack(spacing: 8) {
@@ -166,13 +206,16 @@ struct BTDTApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active && store.isSignedIn {
-                    Task { await store.loadFromSupabase() }
+                    Task {
+                        await store.loadFromSupabase()
+                        await store.syncCalendarIfNeeded()
+                    }
                 }
             }
             .task(id: scenePhase == .active && store.isSignedIn) {
                 guard scenePhase == .active && store.isSignedIn else { return }
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: .seconds(30))
                     guard !Task.isCancelled, scenePhase == .active, store.isSignedIn else { break }
                     if !store.isInChatThread {
                         await store.loadFromSupabase()
