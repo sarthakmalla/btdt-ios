@@ -77,27 +77,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Server configuration error" }, 500);
   }
 
-  // Pre-check verified-email uniqueness before consuming (also enforced atomically inside RPC).
-  const { data: existingVerified, error: dupCheckError } = await admin
-    .from("profiles")
-    .select("id")
-    .eq("edu_verified", true)
-    .eq("edu_email", eduEmail)
-    .neq("id", userId)
-    .maybeSingle();
-
-  if (dupCheckError) {
-    console.error("profiles edu_email uniqueness check error:", dupCheckError);
-    return jsonResponse({ error: "Could not verify code. Please try again." }, 500);
-  }
-  if (existingVerified) {
-    return jsonResponse(
-      { error: "This university email is already verified by another account." },
-      409,
-    );
-  }
-
-  // Atomic attempt increment & consumption via SQL RPC
+  // Atomic attempt increment, rejected check, & post-match uniqueness via SQL RPC
+  // (no pre-match profiles check so rejected/unverified callers cannot enumerate verified emails).
   const { data: consumeResult, error: consumeError } = await admin.rpc("consume_otp_attempt", {
     p_user_id: userId,
     p_edu_email: eduEmail,

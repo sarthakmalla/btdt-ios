@@ -184,6 +184,7 @@ run_rollback_sentinel_sql_test() {
 echo "==> Layer 1: SQL trigger guards, RLS, and B-01..B-18 negative suites..."
 run_normal_sql_test "docs/ci/assert_trigger_guards.sql" "TASK 4b PASS"
 run_normal_sql_test "supabase/tests/b_matrix_ci.sql" "B-MATRIX CI PASS"
+run_rollback_sentinel_sql_test "supabase/tests/024_safechat_corpus_test.sql" "024 PASS (all writes rolled back)"
 run_rollback_sentinel_sql_test "supabase/tests/026_revoke_direct_chat_insert_test.sql" "026 PASS (all writes rolled back)"
 run_rollback_sentinel_sql_test "supabase/tests/028_revoke_direct_booking_insert_test.sql" "028 PASS (all writes rolled back)"
 run_rollback_sentinel_sql_test "supabase/tests/029_storage_limits_delete_and_usage_test.sql" "029 PASS (all writes rolled back)" 1
@@ -193,6 +194,7 @@ run_rollback_sentinel_sql_test "supabase/tests/035_rejected_pending_rls_and_orac
 run_rollback_sentinel_sql_test "supabase/tests/036_restrict_avatars_select_policy_test.sql" "B-036 PASS (all writes rolled back)"
 run_normal_sql_test "supabase/tests/037_mod_create_review_and_revoke_direct_insert_test.sql" "037 PASS (all writes rolled back)"
 run_normal_sql_test "supabase/tests/038_account_deletion_test.sql" "PASS: All Migration 038"
+run_normal_sql_test "supabase/tests/039_security_audit_hardening_test.sql" "B-039 PASS (all writes rolled back)"
 
 echo "==> Layer 2: Multi-connection concurrency tests (B-05 overlap & B-11 OTP race)..."
 C_STU1="00000000-0000-4000-8000-c00000000001"

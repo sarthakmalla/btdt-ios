@@ -112,22 +112,24 @@ if cfg.get("db", {}).get("seed", {}).get("enabled") is not False:
 print("    OK (all 8 Edge Functions verify_jwt & import_map verified)")
 PY
 
-echo "==> 4. Checking b_matrix_ci.sql for swallowed FAIL sentinels..."
+echo "==> 4. Checking supabase/tests/*.sql for swallowed FAIL sentinels..."
 python3 - <<'PY'
-import re, sys
+import glob, re, sys
 
-with open("supabase/tests/b_matrix_ci.sql", "r", encoding="utf-8") as fh:
-    sql = fh.read()
+for path in sorted(glob.glob("supabase/tests/*.sql")):
+    with open(path, "r", encoding="utf-8") as fh:
+        sql = fh.read()
+    # Find any inner `begin ... exception when others|raise_exception|sqlstate 'P0001'` block
+    # whose try body raises a P0001 FAIL sentinel that the handler would swallow.
+    for m in re.finditer(r"(?is)\bbegin\b(.*?)\bexception\s+when\s+(?:others|raise_exception|sqlstate\s+'P0001')\b", sql):
+        inner = re.split(r'(?i)\bbegin\b', m.group(1))[-1]
+        if re.search(r"raise\s+exception\s+'[^']*FAIL", inner, re.IGNORECASE):
+            sys.exit(
+                f"SQL-LINT FAIL: {path} raises a FAIL sentinel inside a try block before EXCEPTION:\n"
+                f"{inner.strip()[:200]}"
+            )
 
-# Find any inner `begin ... exception ... end;` subtransaction block that raises a FAIL sentinel inside its try body
-for m in re.finditer(r'(?is)\bbegin\b(.*?)\bexception\b', sql):
-    body = m.group(1)
-    # Only inspect innermost sub-blocks (those not containing another nested `begin`)
-    inner = body.rsplit("begin", 1)[-1]
-    if re.search(r"raise\s+exception\s+'[^']*FAIL", inner, re.IGNORECASE):
-        sys.exit(f"SQL-LINT FAIL: b_matrix_ci.sql raises a FAIL sentinel inside a try block before EXCEPTION:\n{inner.strip()[:200]}")
-
-print("    OK (no FAIL sentinels inside exception-catching blocks)")
+print("    OK (no FAIL sentinels inside exception-catching blocks across supabase/tests/*.sql)")
 PY
 
 echo "SQL-LINT PASS"

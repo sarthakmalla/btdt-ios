@@ -523,18 +523,24 @@ create policy "Public can view approved profiles"
   on public.profiles for select
   to authenticated
   using (
-    status = 'approved'
+    (status = 'approved' and public.is_not_rejected())
     or id = (select auth.uid())
     or public.is_admin()
-    or exists (
-      select 1 from public.bookings b
-      where (b.student_id = profiles.id and b.mentor_id = (select auth.uid()))
-         or (b.mentor_id = profiles.id and b.student_id = (select auth.uid()))
+    or (
+      public.is_not_rejected()
+      and exists (
+        select 1 from public.bookings b
+        where (b.student_id = profiles.id and b.mentor_id = (select auth.uid()))
+           or (b.mentor_id = profiles.id and b.student_id = (select auth.uid()))
+      )
     )
-    or exists (
-      select 1 from public.chat_threads t
-      where (t.student_id = profiles.id and t.mentor_id = (select auth.uid()))
-         or (t.mentor_id = profiles.id and t.student_id = (select auth.uid()))
+    or (
+      public.is_not_rejected()
+      and exists (
+        select 1 from public.chat_threads t
+        where (t.student_id = profiles.id and t.mentor_id = (select auth.uid()))
+           or (t.mentor_id = profiles.id and t.student_id = (select auth.uid()))
+      )
     )
   );
 
@@ -570,8 +576,8 @@ drop policy if exists "Users can update own profile, admins can update any" on p
 create policy "Users can update own profile, admins can update any"
   on public.profiles for update
   to authenticated
-  using (id = (select auth.uid()) or public.is_admin())
-  with check (id = (select auth.uid()) or public.is_admin());
+  using ((id = (select auth.uid()) and public.is_not_rejected()) or public.is_admin())
+  with check ((id = (select auth.uid()) and public.is_not_rejected()) or public.is_admin());
 
 drop policy if exists "Approved group members can view fellow member profiles" on public.profiles;
 create policy "Approved group members can view fellow member profiles"
@@ -1258,7 +1264,9 @@ begin
 
   elsif tg_op = 'UPDATE' then
     if restricted then
-      if new.student_id is distinct from old.student_id
+      if new.id is distinct from old.id
+         or new.created_at is distinct from old.created_at
+         or new.student_id is distinct from old.student_id
          or new.mentor_id is distinct from old.mentor_id
          or new.tier is distinct from old.tier
          or new.price_eur is distinct from old.price_eur
@@ -1530,6 +1538,13 @@ create policy "Thread participants can create threads"
         and mp.role = 'mentor'
         and mp.status = 'approved'
     )
+    and exists (
+      select 1
+      from public.profiles sp
+      where sp.id = student_id
+        and sp.role = 'student'
+        and sp.status = 'approved'
+    )
     and (
       student_id = (select auth.uid())
       or (
@@ -1566,7 +1581,7 @@ set search_path = public
 as $$
 declare
   v_prefix  constant text := 'https://REPLACE_ME_PROJECT_REF.supabase.co/storage/v1/object/authenticated/chat-attachments/';
-  v_pattern constant text := '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/authenticated/chat-attachments/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/[A-Za-z0-9_-][A-Za-z0-9._-]*$';
+  v_pattern constant text := '^https://REPLACE_ME_PROJECT_REF\.supabase\.co/storage/v1/object/authenticated/chat-attachments/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[A-Za-z0-9_-][A-Za-z0-9._-]*$';
   v_caller  uuid := (select auth.uid());
   v_key     text;
   v_folder  text;
@@ -1595,7 +1610,7 @@ begin
     v_file := split_part(v_key, '/', 2);
 
     if new.sender_id is null
-       or lower(v_folder) is distinct from lower(new.sender_id::text)
+       or v_folder is distinct from lower(new.sender_id::text)
        or v_file = '' then
       raise exception 'Chat attachment image_url must reside in sender folder' using errcode = '42501';
     end if;
@@ -1625,7 +1640,7 @@ begin
     v_file := split_part(v_key, '/', 2);
 
     if new.sender_id is null
-       or lower(v_folder) is distinct from lower(new.sender_id::text)
+       or v_folder is distinct from lower(new.sender_id::text)
        or v_file = '' then
       raise exception 'Chat attachment pdf_url must reside in sender folder' using errcode = '42501';
     end if;
@@ -2015,11 +2030,14 @@ create policy "Authenticated users can read mentor reviews"
     student_id = (select auth.uid())
     or mentor_id = (select auth.uid())
     or public.is_admin()
-    or exists (
-      select 1
-      from public.profiles p
-      where p.id = mentor_reviews.mentor_id
-        and p.status = 'approved'
+    or (
+      public.is_not_rejected()
+      and exists (
+        select 1
+        from public.profiles p
+        where p.id = mentor_reviews.mentor_id
+          and p.status = 'approved'
+      )
     )
   );
 
@@ -2254,11 +2272,13 @@ create policy "Mentors and admins can delete busy slots"
 drop policy if exists "Anyone can view peer groups" on public.peer_groups;
 create policy "Anyone can view peer groups"
   on public.peer_groups for select
-  using (true);
+  to authenticated
+  using (public.is_not_rejected() or public.is_admin());
 
 drop policy if exists "Admins can manage peer groups" on public.peer_groups;
 create policy "Admins can manage peer groups"
   on public.peer_groups for all
+  to authenticated
   using (public.is_admin())
   with check (public.is_admin());
 
@@ -2266,7 +2286,11 @@ create policy "Admins can manage peer groups"
 drop policy if exists "Users see own kit tasks" on public.kit_tasks;
 create policy "Users see own kit tasks"
   on public.kit_tasks for select
-  using (user_id = auth.uid() or mentor_id = auth.uid() or public.is_admin());
+  to authenticated
+  using (
+    (public.is_not_rejected() and (user_id = (select auth.uid()) or mentor_id = (select auth.uid())))
+    or public.is_admin()
+  );
 
 drop policy if exists "Users and mentors can insert kit tasks" on public.kit_tasks;
 create policy "Users and mentors can insert kit tasks"
@@ -2318,7 +2342,7 @@ create policy "Users and mentors can delete kit tasks"
     or public.is_admin()
   );
 
--- Prevent non-admin kit_tasks UPDATE from reassigning user_id or mentor_id (Migration 021)
+-- Prevent non-admin kit_tasks UPDATE from reassigning identity/owner/mentor or cross-role fields (Migrations 021 & 039)
 create or replace function public.enforce_kit_task_immutability()
 returns trigger as $$
 declare
@@ -2327,9 +2351,27 @@ declare
     and not public.is_admin();
 begin
   if restricted then
-    if new.user_id is distinct from old.user_id
+    if new.id is distinct from old.id
+       or new.created_at is distinct from old.created_at
+       or new.user_id is distinct from old.user_id
        or new.mentor_id is distinct from old.mentor_id then
-      raise exception 'Kit task owner and mentor cannot be reassigned';
+      raise exception 'Kit task identity, owner, and mentor cannot be modified';
+    end if;
+
+    if old.mentor_id is not null and old.user_id <> old.mentor_id then
+      if (select auth.uid()) = old.user_id then
+        if new.title is distinct from old.title
+           or new.subtitle is distinct from old.subtitle
+           or new.mentor_note is distinct from old.mentor_note
+           or new.phase is distinct from old.phase then
+          raise exception 'Students cannot alter mentor-authored kit task fields';
+        end if;
+      elsif (select auth.uid()) = old.mentor_id then
+        if new.is_done is distinct from old.is_done
+           or new.decision is distinct from old.decision then
+          raise exception 'Mentors cannot alter student completion or decision fields';
+        end if;
+      end if;
     end if;
   end if;
   return new;
@@ -2380,6 +2422,7 @@ alter default privileges in schema public grant select, insert, update, delete o
 alter default privileges in schema public grant usage, select on sequences to service_role;
 grant select, insert, update on all tables in schema public to authenticated;
 grant delete on public.kit_tasks to authenticated;
+grant delete on public.peer_groups to authenticated;
 
 -- Restrict authenticated SELECT on public.profiles to non-PII display columns (Migration 018);
 -- MUST follow the blanket grant above (excludes email, edu_email, student_id_url).
@@ -2691,19 +2734,6 @@ begin
     );
   end if;
 
-  if exists (
-    select 1
-    from public.profiles
-    where edu_verified = true
-      and lower(trim(edu_email)) = v_email
-      and id <> p_user_id
-  ) then
-    return jsonb_build_object(
-      'ok', false,
-      'status', 'email_already_verified'
-    );
-  end if;
-
   update public.edu_otp_codes
   set
     attempts = attempts + 1,
@@ -2934,7 +2964,10 @@ begin
   where email = v_email
     and consumed_at is null;
 
-  if v_user_id is null or coalesce(v_profile_status, 'pending') = 'rejected' then
+  if v_user_id is null
+     or v_profile_status is null
+     or v_profile_status = 'rejected'
+     or exists (select 1 from public.account_deletion_jobs j where j.user_id = v_user_id) then
     insert into public.recovery_otp_codes (
       user_id, email, code_hash, request_ip_hash, expires_at, consumed_at
     )
@@ -3158,7 +3191,7 @@ create policy "Users upload own mentor ID, admins read all"
   using (
     bucket_id = 'mentor-ids'
     and (
-      name = lower((select auth.uid())::text) || '.jpg'
+      (name = lower((select auth.uid())::text) || '.jpg' and public.is_not_rejected())
       or public.is_admin()
     )
   );
@@ -3197,7 +3230,7 @@ create policy "Authenticated users upload chat attachments"
     bucket_id = 'chat-attachments'
     and public.is_approved()
     and array_length(storage.foldername(name), 1) = 1
-    and lower((select auth.uid())::text) = lower((storage.foldername(name))[1])
+    and (storage.foldername(name))[1] = lower((select auth.uid())::text)
     and split_part(name, '/', 2) ~ '^[A-Za-z0-9_-][A-Za-z0-9._-]*$'
     and position('..' in name) = 0
   );
@@ -3529,6 +3562,7 @@ as $$
 declare
   v_role            text;
   v_status          text;
+  v_auth_email      text;
   v_uid_lower       text;
   v_deleted_profile boolean := false;
   v_other_admins    bigint;
@@ -3551,11 +3585,12 @@ begin
   v_uid_lower := lower(p_user_id::text);
   perform pg_advisory_xact_lock(hashtext('btdt_delete_account:' || v_uid_lower));
 
-  if not exists (
-    select 1
-    from auth.users u
-    where u.id = p_user_id
-  ) then
+  select lower(btrim(u.email))
+    into v_auth_email
+  from auth.users u
+  where u.id = p_user_id;
+
+  if not found then
     return jsonb_build_object(
       'user_id', p_user_id,
       'deleted_profile', false,
@@ -3638,7 +3673,9 @@ begin
   end if;
 
   delete from public.edu_otp_codes where user_id = p_user_id;
-  delete from public.recovery_otp_codes where user_id = p_user_id;
+  delete from public.recovery_otp_codes
+  where user_id = p_user_id
+     or (v_auth_email is not null and v_auth_email <> '' and email = v_auth_email);
 
   insert into public.account_deletion_storage_queue (user_id, bucket_id, object_name)
   select p_user_id, 'mentor-ids', o.name

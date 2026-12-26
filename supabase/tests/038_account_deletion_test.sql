@@ -35,6 +35,8 @@ declare
   v_count            bigint;
   v_aura             integer;
   v_sqlstate         text;
+  v_sqlerrm          text;
+  v_blocked          boolean;
   v_shared_path      text;
   v_unique_path      text;
   v_upper_own_path   text;
@@ -189,17 +191,19 @@ begin
   update public.profiles set role = 'mentor', status = 'approved', calendar_connected = false where id = v_mentor_b;
   execute 'set local role authenticated';
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', v_mentor_b)::text, true);
+  v_blocked := false;
+  v_sqlstate := null;
   begin
     insert into public.mentor_busy_slots (mentor_id, start_at, end_at)
     values (v_mentor_b, now() + interval '3 days', now() + interval '3 days 1 hour');
-    raise exception 'FAIL: disconnected mentor inserted mentor_busy_slots';
   exception when others then
+    v_blocked := true;
     get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> '42501' then
-      raise exception 'FAIL: expected 42501, got % (%)', v_sqlstate, sqlerrm;
-    end if;
   end;
   execute 'reset role';
+  if not v_blocked or v_sqlstate <> '42501' then
+    raise exception 'FAIL: disconnected mentor inserted mentor_busy_slots (blocked=%, sqlstate=%)', v_blocked, v_sqlstate;
+  end if;
 
   -- =====================================================================
   -- 4. Test cascade delete, F-01 composite PK (no silent skip on Mentor B delete),
@@ -259,42 +263,50 @@ begin
   end if;
 
   -- Queued attachment reuse in Thread CB MUST fail (23503)
+  v_blocked := false;
+  v_sqlstate := null;
   begin
     insert into public.chat_messages (thread_id, sender_id, text, pdf_name, pdf_url)
     values (v_thread_cb, v_mentor_b, 'Reusing deleted file', 'only_ab.pdf', v_unique_url);
-    raise exception 'FAIL: queued attachment reuse was allowed!';
   exception when others then
+    v_blocked := true;
     get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> '23503' then
-      raise exception 'FAIL: expected 23503, got % (%)', v_sqlstate, sqlerrm;
-    end if;
   end;
+  if not v_blocked or v_sqlstate <> '23503' then
+    raise exception 'FAIL: queued attachment reuse was allowed (blocked=%, sqlstate=%)', v_blocked, v_sqlstate;
+  end if;
 
-  -- Mid-deletion profile recreation & client storage write MUST fail (42501)
+  -- Mid-deletion profile recreation & client storage write MUST fail via lockdown triggers (42501)
+  v_blocked := false;
+  v_sqlstate := null;
+  v_sqlerrm := null;
   begin
     insert into public.profiles (id, email, full_name, role, status)
     values (v_student_a, 'reborn@example.test', 'Reborn', 'student', 'approved');
-    raise exception 'FAIL: profile recreation during active deletion was allowed!';
   exception when others then
-    get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> '42501' then
-      raise exception 'FAIL: expected 42501, got % (%)', v_sqlstate, sqlerrm;
-    end if;
+    v_blocked := true;
+    get stacked diagnostics v_sqlstate = returned_sqlstate, v_sqlerrm = message_text;
   end;
+  if not v_blocked or v_sqlstate <> '42501' or v_sqlerrm not ilike '%Account deletion is in progress%' then
+    raise exception 'FAIL: profile recreation during active deletion was not blocked by trigger (blocked=%, sqlstate=%, err=%)', v_blocked, v_sqlstate, v_sqlerrm;
+  end if;
 
   execute 'set local role authenticated';
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', v_student_a)::text, true);
+  v_blocked := false;
+  v_sqlstate := null;
+  v_sqlerrm := null;
   begin
     insert into storage.objects (bucket_id, name, owner, metadata)
-    values ('avatars', lower(v_student_a::text) || '_sneak.jpg', v_student_a, '{"size": 10}'::jsonb);
-    raise exception 'FAIL: storage write during active deletion was allowed!';
+    values ('avatars', lower(v_student_a::text) || '.jpg', v_student_a, '{"size": 10, "mimetype": "image/jpeg"}'::jsonb);
   exception when others then
-    get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> '42501' then
-      raise exception 'FAIL: expected 42501, got % (%)', v_sqlstate, sqlerrm;
-    end if;
+    v_blocked := true;
+    get stacked diagnostics v_sqlstate = returned_sqlstate, v_sqlerrm = message_text;
   end;
   execute 'reset role';
+  if not v_blocked or v_sqlstate <> '42501' or v_sqlerrm not ilike '%Account deletion is in progress%' then
+    raise exception 'FAIL: storage write during active deletion was not blocked by trigger (blocked=%, sqlstate=%, err=%)', v_blocked, v_sqlstate, v_sqlerrm;
+  end if;
 
   -- R-1 F-01: While Student A's job STILL holds `v_unique_path` in the queue, Mentor B deletes
   -- their own account -> Mentor B MUST ALSO receive `v_unique_path` (no PK collision skip!)
@@ -344,35 +356,41 @@ begin
   v_res := public.delete_user_account(v_admin_a);
   perform public.finalize_user_account_deletion(v_admin_a);
 
+  v_blocked := false;
+  v_sqlstate := null;
   begin
     update public.profiles set role = 'student' where id = v_admin_b;
-    raise exception 'FAIL: demoting last admin was allowed';
   exception when others then
+    v_blocked := true;
     get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> 'P0001' then
-      raise exception 'FAIL: expected P0001 for last-admin demotion, got %', v_sqlstate;
-    end if;
   end;
+  if not v_blocked or v_sqlstate <> 'P0001' then
+    raise exception 'FAIL: demoting last admin was allowed (blocked=%, sqlstate=%)', v_blocked, v_sqlstate;
+  end if;
 
+  v_blocked := false;
+  v_sqlstate := null;
   begin
     delete from public.profiles where id = v_admin_b;
-    raise exception 'FAIL: direct DELETE of last admin was allowed!';
   exception when others then
+    v_blocked := true;
     get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> 'P0001' then
-      raise exception 'FAIL: expected P0001 for direct DELETE of last admin, got %', v_sqlstate;
-    end if;
   end;
+  if not v_blocked or v_sqlstate <> 'P0001' then
+    raise exception 'FAIL: direct DELETE of last admin was allowed (blocked=%, sqlstate=%)', v_blocked, v_sqlstate;
+  end if;
 
+  v_blocked := false;
+  v_sqlstate := null;
   begin
     perform public.delete_user_account(v_admin_b);
-    raise exception 'FAIL: delete_user_account of last admin was allowed';
   exception when others then
+    v_blocked := true;
     get stacked diagnostics v_sqlstate = returned_sqlstate;
-    if v_sqlstate <> 'P0001' then
-      raise exception 'FAIL: expected P0001 for RPC delete of last admin, got %', v_sqlstate;
-    end if;
   end;
+  if not v_blocked or v_sqlstate <> 'P0001' then
+    raise exception 'FAIL: delete_user_account of last admin was allowed (blocked=%, sqlstate=%)', v_blocked, v_sqlstate;
+  end if;
 
   raise notice 'PASS: All Migration 038 (F-23 + R-1 v1/v2/v3 fixes) SQL checks passed.';
 end;
