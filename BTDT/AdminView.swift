@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SwiftUI
 
 private struct AdminSignedImage: View {
@@ -66,9 +67,23 @@ private struct AdminSignedImage: View {
 struct AdminView: View {
     @EnvironmentObject var store: BTDTStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var supabase = SupabaseService.shared
+    private static let stepUpTTLSeconds: Int = 5 * 60
     @State private var isAdminVerified = false
     @State private var isVerifyingAdmin = true
+    @State private var isStepUpAuthenticated = false
+    @State private var stepUpExpiresAt: ContinuousClock.Instant? = nil
+    @State private var stepUpExpiryTask: Task<Void, Never>? = nil
+    @State private var isStepUpInFlight = false
+    @State private var stepUpGeneration: UInt64 = 0
+    @State private var activeLAContext: LAContext? = nil
+    @State private var expandedIdUserIds: Set<String> = []
+
+    private var hasValidStepUp: Bool {
+        guard isStepUpAuthenticated, let exp = stepUpExpiresAt else { return false }
+        return ContinuousClock.now < exp
+    }
     @State private var pendingProfiles: [RemoteProfile] = []
     @State private var allProfiles: [RemoteProfile] = []
     @State private var peerGroups: [RemotePeerGroup] = []
@@ -124,7 +139,9 @@ struct AdminView: View {
                         ForEach(pendingProfiles) { profile in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text(profile.full_name.isEmpty ? (profile.email ?? "") : profile.full_name)
+                                    Text(profile.full_name.isEmpty
+                                         ? (hasValidStepUp ? (profile.email ?? "") : "User \(String(profile.id.prefix(8)))")
+                                         : profile.full_name)
                                         .font(.headline)
                                     Spacer()
                                     Text(profile.role.uppercased())
@@ -133,7 +150,9 @@ struct AdminView: View {
                                         .padding(.vertical, 2)
                                         .background(Color.crimzon.opacity(0.15), in: Capsule())
                                 }
-                                Text(profile.email ?? "")
+                                Text(hasValidStepUp
+                                     ? (profile.email ?? "")
+                                     : String(localized: "admin.pii_hidden", defaultValue: "Email hidden — authenticate to view"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if let uni = profile.target_university, !uni.isEmpty {
@@ -142,12 +161,13 @@ struct AdminView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 if let edu = profile.edu_email?.trimmingCharacters(in: .whitespacesAndNewlines), !edu.isEmpty {
+                                    let displayEdu = hasValidStepUp ? edu : String(localized: "admin.pii_redacted", defaultValue: "Hidden until authenticated")
                                     if profile.edu_verified == true {
-                                        Label(String(localized: "admin.edu_verified_otp", defaultValue: "Verified Academic Email: \(edu)"), systemImage: "checkmark.seal.fill")
+                                        Label(String(localized: "admin.edu_verified_otp", defaultValue: "Verified Academic Email: \(displayEdu)"), systemImage: "checkmark.seal.fill")
                                             .font(.caption2.bold())
                                             .foregroundStyle(.green)
                                     } else {
-                                        Label(String(localized: "admin.edu_unverified", defaultValue: "Academic Email (Unverified — Admin Review): \(edu)"), systemImage: "envelope.badge")
+                                        Label(String(localized: "admin.edu_unverified", defaultValue: "Academic Email (Unverified — Admin Review): \(displayEdu)"), systemImage: "envelope.badge")
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.orange)
                                     }
@@ -161,17 +181,39 @@ struct AdminView: View {
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(Color.crimzon)
 
-                                        AdminSignedImage(profileId: profile.id) { version in
-                                            recordLoadedIdVersion(version, for: profile.id)
-                                        }
-
-                                        if profile.edu_verified != true {
-                                            Toggle(isOn: idVerifiedBinding(for: profile.id)) {
-                                                Text(String(localized: "admin.checkbox.id_visually_verified", defaultValue: "ID visually verified"))
-                                                    .font(.caption.weight(.semibold))
+                                        if hasValidStepUp {
+                                            AdminSignedImage(profileId: profile.id) { version in
+                                                recordLoadedIdVersion(version, for: profile.id)
                                             }
-                                            .tint(.green)
-                                            .disabled(busyActionId == profile.id || loadedIdVersions[profile.id] == nil)
+
+                                            if profile.edu_verified != true {
+                                                Toggle(isOn: idVerifiedBinding(for: profile.id)) {
+                                                    Text(String(localized: "admin.checkbox.id_visually_verified", defaultValue: "ID visually verified"))
+                                                        .font(.caption.weight(.semibold))
+                                                }
+                                                .tint(.green)
+                                                .disabled(busyActionId == profile.id || loadedIdVersions[profile.id] == nil)
+                                            }
+                                        } else {
+                                            Button {
+                                                Task {
+                                                    _ = await ensureAdminStepUp(
+                                                        reason: String(
+                                                            localized: "admin.auth.reason.id_preview",
+                                                            defaultValue: "Authenticate to view Student ID card"
+                                                        )
+                                                    )
+                                                }
+                                            } label: {
+                                                Label(
+                                                    String(localized: "admin.action.unlock_id_preview", defaultValue: "Authenticate to reveal Student ID"),
+                                                    systemImage: "faceid"
+                                                )
+                                                .font(.caption.weight(.semibold))
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .tint(Color.crimzon)
+                                            .disabled(isStepUpInFlight)
                                         }
                                     }
                                     .padding(.top, 2)
@@ -182,20 +224,20 @@ struct AdminView: View {
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .tint(.green)
-                                    .disabled(busyActionId == profile.id)
+                                    .disabled(busyActionId == profile.id || isStepUpInFlight)
 
                                     Button(String(localized: "admin.action.approve_mentor", defaultValue: "Approve as Mentor")) {
                                         Task { await approveProfile(profile, asMentor: true) }
                                     }
                                     .buttonStyle(.bordered)
-                                    .disabled(busyActionId == profile.id)
+                                    .disabled(busyActionId == profile.id || isStepUpInFlight)
 
                                     Button(String(localized: "admin.action.reject", defaultValue: "Reject")) {
                                         Task { await rejectProfile(profile) }
                                     }
                                     .buttonStyle(.bordered)
                                     .tint(.red)
-                                    .disabled(busyActionId == profile.id)
+                                    .disabled(busyActionId == profile.id || isStepUpInFlight)
                                 }
                                 .font(.caption)
                                 .padding(.top, 4)
@@ -213,7 +255,11 @@ struct AdminView: View {
                     } else {
                         ForEach(pendingGroups) { req in
                             HStack {
-                                let userName = allProfiles.first(where: { $0.id == req.user_id }).map { $0.full_name.isEmpty ? ($0.email ?? "") : $0.full_name } ?? String(req.user_id.prefix(8))
+                                let userName = allProfiles.first(where: { $0.id == req.user_id }).map {
+                                    $0.full_name.isEmpty
+                                        ? (hasValidStepUp ? ($0.email ?? "") : "User \(String($0.id.prefix(8)))")
+                                        : $0.full_name
+                                } ?? String(req.user_id.prefix(8))
                                 let groupName = peerGroups.first(where: { $0.id == req.group_id })?.name ?? String(req.group_id.prefix(8))
                                 VStack(alignment: .leading) {
                                     Text(userName)
@@ -229,7 +275,7 @@ struct AdminView: View {
                                 .buttonStyle(.borderedProminent)
                                 .tint(.green)
                                 .font(.caption)
-                                .disabled(busyActionId == req.id)
+                                .disabled(busyActionId == req.id || isStepUpInFlight)
 
                                 Button(String(localized: "admin.action.reject", defaultValue: "Reject")) {
                                     Task { await updateGroup(req.id, status: "rejected") }
@@ -237,7 +283,7 @@ struct AdminView: View {
                                 .buttonStyle(.bordered)
                                 .tint(.red)
                                 .font(.caption)
-                                .disabled(busyActionId == req.id)
+                                .disabled(busyActionId == req.id || isStepUpInFlight)
                             }
                         }
                     }
@@ -245,11 +291,22 @@ struct AdminView: View {
 
                 Section {
                     Button {
-                        showCreateGroup = true
+                        Task {
+                            let granted = await ensureAdminStepUp(
+                                reason: String(
+                                    localized: "admin.auth.reason.create_group",
+                                    defaultValue: "Authenticate to create a campus peer group"
+                                )
+                            )
+                            if granted {
+                                showCreateGroup = true
+                            }
+                        }
                     } label: {
                         Label(String(localized: "admin.action.create_group", defaultValue: "Create Campus Peer Group"), systemImage: "plus.circle.fill")
                             .foregroundStyle(Color.crimzon)
                     }
+                    .disabled(isStepUpInFlight)
                     ForEach(peerGroups) { grp in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(grp.name).font(.subheadline.weight(.semibold))
@@ -269,7 +326,9 @@ struct AdminView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(user.full_name.isEmpty ? (user.email ?? "") : user.full_name)
+                                    Text(user.full_name.isEmpty
+                                         ? (hasValidStepUp ? (user.email ?? "") : "User \(String(user.id.prefix(8)))")
+                                         : user.full_name)
                                         .font(.subheadline.bold())
                                     Text("\(user.role.uppercased()) • \(user.status.uppercased())")
                                         .font(.caption2)
@@ -283,24 +342,51 @@ struct AdminView: View {
                                 }
                             }
                             if let edu = user.edu_email?.trimmingCharacters(in: .whitespacesAndNewlines), !edu.isEmpty {
-                                Text(edu)
+                                Text(hasValidStepUp ? edu : String(localized: "admin.pii_hidden", defaultValue: "Email hidden — authenticate to view"))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                             if let idUrlStr = user.student_id_url, !idUrlStr.isEmpty {
-                                DisclosureGroup {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        AdminSignedImage(profileId: user.id) { version in
-                                            recordLoadedIdVersion(version, for: user.id)
-                                        }
-                                        .padding(.top, 4)
-                                        if user.edu_verified != true {
-                                            Toggle(isOn: idVerifiedBinding(for: user.id)) {
-                                                Text(String(localized: "admin.checkbox.id_visually_verified", defaultValue: "ID visually verified"))
-                                                    .font(.caption.weight(.semibold))
+                                DisclosureGroup(
+                                    isExpanded: Binding(
+                                        get: { hasValidStepUp && expandedIdUserIds.contains(user.id) },
+                                        set: { wantsExpanded in
+                                            if wantsExpanded {
+                                                if hasValidStepUp {
+                                                    expandedIdUserIds.insert(user.id)
+                                                } else {
+                                                    Task {
+                                                        let granted = await ensureAdminStepUp(
+                                                            reason: String(
+                                                                localized: "admin.auth.reason.id_preview",
+                                                                defaultValue: "Authenticate to view Student ID card"
+                                                            )
+                                                        )
+                                                        if granted {
+                                                            expandedIdUserIds.insert(user.id)
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                expandedIdUserIds.remove(user.id)
                                             }
-                                            .tint(.green)
-                                            .disabled(busyActionId == user.id || loadedIdVersions[user.id] == nil)
+                                        }
+                                    )
+                                ) {
+                                    if hasValidStepUp && expandedIdUserIds.contains(user.id) {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            AdminSignedImage(profileId: user.id) { version in
+                                                recordLoadedIdVersion(version, for: user.id)
+                                            }
+                                            .padding(.top, 4)
+                                            if user.edu_verified != true {
+                                                Toggle(isOn: idVerifiedBinding(for: user.id)) {
+                                                    Text(String(localized: "admin.checkbox.id_visually_verified", defaultValue: "ID visually verified"))
+                                                        .font(.caption.weight(.semibold))
+                                                }
+                                                .tint(.green)
+                                                .disabled(busyActionId == user.id || loadedIdVersions[user.id] == nil)
+                                            }
                                         }
                                     }
                                 } label: {
@@ -323,7 +409,7 @@ struct AdminView: View {
                                         .buttonStyle(.borderedProminent)
                                         .tint(.blue)
                                         .font(.caption)
-                                        .disabled(busyActionId == user.id || !idVisuallyVerifiedIds.contains(user.id) || loadedIdVersions[user.id] == nil)
+                                        .disabled(busyActionId == user.id || isStepUpInFlight || !idVisuallyVerifiedIds.contains(user.id) || loadedIdVersions[user.id] == nil)
                                     }
                                     if user.status != "approved" {
                                         Button(String(localized: "admin.action.approve", defaultValue: "Approve")) {
@@ -332,7 +418,7 @@ struct AdminView: View {
                                         .buttonStyle(.borderedProminent)
                                         .tint(.green)
                                         .font(.caption)
-                                        .disabled(busyActionId == user.id)
+                                        .disabled(busyActionId == user.id || isStepUpInFlight)
                                     }
                                     if user.role == "student" {
                                         Button(String(localized: "admin.action.make_mentor", defaultValue: "Make Mentor")) {
@@ -340,14 +426,14 @@ struct AdminView: View {
                                         }
                                         .buttonStyle(.bordered)
                                         .font(.caption)
-                                        .disabled(busyActionId == user.id)
+                                        .disabled(busyActionId == user.id || isStepUpInFlight)
                                     } else if user.role == "mentor" {
                                         Button(String(localized: "admin.action.set_student", defaultValue: "Set Student")) {
                                             Task { await demoteToStudent(user) }
                                         }
                                         .buttonStyle(.bordered)
                                         .font(.caption)
-                                        .disabled(busyActionId == user.id)
+                                        .disabled(busyActionId == user.id || isStepUpInFlight)
                                     }
                                     if user.status != "rejected" {
                                         Button(String(localized: "admin.action.reject", defaultValue: "Reject")) {
@@ -356,7 +442,7 @@ struct AdminView: View {
                                         .buttonStyle(.bordered)
                                         .tint(.red)
                                         .font(.caption)
-                                        .disabled(busyActionId == user.id)
+                                        .disabled(busyActionId == user.id || isStepUpInFlight)
                                     }
                                 }
                             }
@@ -388,10 +474,23 @@ struct AdminView: View {
                                    : String(localized: "admin.new_group.create_button", defaultValue: "Create Group")) {
                                 let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let home = newGroupHome.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !name.isEmpty, !home.isEmpty, busyActionId == nil else { return }
-                                busyActionId = "create_group"
+                                guard !name.isEmpty, !home.isEmpty, busyActionId == nil, !isStepUpInFlight else { return }
                                 createGroupError = nil
                                 Task {
+                                    guard await ensureAdminStepUp(
+                                        reason: String(
+                                            localized: "admin.auth.reason.create_group",
+                                            defaultValue: "Authenticate to create a campus peer group"
+                                        )
+                                    ) else {
+                                        createGroupError = String(
+                                            localized: "admin.auth.cancelled",
+                                            defaultValue: "Admin verification required to continue."
+                                        )
+                                        return
+                                    }
+                                    guard busyActionId == nil else { return }
+                                    busyActionId = "create_group"
                                     defer { busyActionId = nil }
                                     do {
                                         _ = try await supabase.createPeerGroup(name: name, university: newGroupUni, homeCountry: home)
@@ -408,6 +507,7 @@ struct AdminView: View {
                             .foregroundStyle(Color.crimzon)
                             .disabled(
                                 busyActionId == "create_group"
+                                || isStepUpInFlight
                                 || newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 || newGroupHome.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             )
@@ -483,6 +583,106 @@ struct AdminView: View {
         }
         .task {
             await loadData()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                resetStepUpSession()
+            }
+        }
+        .onChange(of: store.isSignedIn) { _, signedIn in
+            if !signedIn {
+                resetStepUpSession()
+            }
+        }
+        .onChange(of: isAdminVerified) { _, verified in
+            if !verified {
+                resetStepUpSession()
+            }
+        }
+        .onDisappear {
+            resetStepUpSession()
+        }
+    }
+
+    private func resetStepUpSession() {
+        stepUpGeneration &+= 1
+        stepUpExpiryTask?.cancel()
+        stepUpExpiryTask = nil
+        activeLAContext?.invalidate()
+        activeLAContext = nil
+        isStepUpInFlight = false
+        isStepUpAuthenticated = false
+        stepUpExpiresAt = nil
+        statusMessage = nil
+        showCreateGroup = false
+        createGroupError = nil
+        expandedIdUserIds.removeAll()
+        loadedIdVersions.removeAll()
+        idVisuallyVerifiedIds.removeAll()
+    }
+
+    @MainActor
+    private func ensureAdminStepUp(reason: String) async -> Bool {
+        guard isAdminVerified && store.isAdmin else { return false }
+        if hasValidStepUp { return true }
+        if isStepUpAuthenticated {
+            // TTL expired — clear cached step-up state and any prior status PII before prompting again
+            resetStepUpSession()
+        }
+        // Reject overlapping step-up calls rather than coalescing distinct actions onto one prompt
+        guard !isStepUpInFlight else { return false }
+
+        let generation = stepUpGeneration
+        let context = LAContext()
+        var authError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) else {
+            statusMessage = String(
+                localized: "admin.auth.device_passcode_required",
+                defaultValue: "Device Face ID, Touch ID, or passcode is required for admin actions."
+            )
+            return false
+        }
+
+        isStepUpInFlight = true
+        activeLAContext = context
+        defer {
+            if stepUpGeneration == generation {
+                activeLAContext = nil
+                isStepUpInFlight = false
+            }
+        }
+
+        do {
+            let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            guard ok,
+                  !Task.isCancelled,
+                  stepUpGeneration == generation,
+                  isAdminVerified && store.isAdmin else {
+                if stepUpGeneration == generation {
+                    statusMessage = String(
+                        localized: "admin.auth.cancelled",
+                        defaultValue: "Admin verification required to continue."
+                    )
+                }
+                return false
+            }
+            isStepUpAuthenticated = true
+            stepUpExpiresAt = ContinuousClock.now.advanced(by: .seconds(Self.stepUpTTLSeconds))
+            stepUpExpiryTask?.cancel()
+            stepUpExpiryTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(Self.stepUpTTLSeconds))
+                guard !Task.isCancelled, stepUpGeneration == generation else { return }
+                resetStepUpSession()
+            }
+            return true
+        } catch {
+            if stepUpGeneration == generation {
+                statusMessage = String(
+                    localized: "admin.auth.cancelled",
+                    defaultValue: "Admin verification required to continue."
+                )
+            }
+            return false
         }
     }
 
@@ -584,6 +784,13 @@ struct AdminView: View {
     }
 
     private func approveProfile(_ profile: RemoteProfile, asMentor: Bool) async {
+        guard await ensureAdminStepUp(
+            reason: String(
+                localized: "admin.auth.reason.approve",
+                defaultValue: "Authenticate to approve this account"
+            )
+        ) else { return }
+        guard busyActionId == nil else { return }
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
@@ -615,6 +822,12 @@ struct AdminView: View {
     }
 
     private func verifyStudentID(_ profile: RemoteProfile) async {
+        guard await ensureAdminStepUp(
+            reason: String(
+                localized: "admin.auth.reason.verify_id",
+                defaultValue: "Authenticate to verify Student ID"
+            )
+        ) else { return }
         let hasStudentID = !(profile.student_id_url ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard hasStudentID,
               idVisuallyVerifiedIds.contains(profile.id),
@@ -622,6 +835,7 @@ struct AdminView: View {
             statusMessage = String(localized: "admin.status.confirm_id_required", defaultValue: "Load the Student ID card and tick 'ID visually verified' first.")
             return
         }
+        guard busyActionId == nil else { return }
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
@@ -646,6 +860,13 @@ struct AdminView: View {
     }
 
     private func demoteToStudent(_ profile: RemoteProfile) async {
+        guard await ensureAdminStepUp(
+            reason: String(
+                localized: "admin.auth.reason.demote",
+                defaultValue: "Authenticate to change this account's role"
+            )
+        ) else { return }
+        guard busyActionId == nil else { return }
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
@@ -666,6 +887,13 @@ struct AdminView: View {
     }
 
     private func rejectProfile(_ profile: RemoteProfile) async {
+        guard await ensureAdminStepUp(
+            reason: String(
+                localized: "admin.auth.reason.reject",
+                defaultValue: "Authenticate to reject this account"
+            )
+        ) else { return }
+        guard busyActionId == nil else { return }
         busyActionId = profile.id
         defer { busyActionId = nil }
         do {
@@ -680,6 +908,13 @@ struct AdminView: View {
     }
 
     private func updateGroup(_ id: String, status: String) async {
+        guard await ensureAdminStepUp(
+            reason: String(
+                localized: "admin.auth.reason.group_membership",
+                defaultValue: "Authenticate to update group membership"
+            )
+        ) else { return }
+        guard busyActionId == nil else { return }
         busyActionId = id
         defer { busyActionId = nil }
         do {

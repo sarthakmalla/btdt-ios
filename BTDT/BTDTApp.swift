@@ -1,9 +1,88 @@
 import SwiftUI
+import UIKit
+
+@MainActor
+private final class AppPrivacyCurtain: ObservableObject {
+    private var privacyWindows: [ObjectIdentifier: UIWindow] = [:]
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let nc = NotificationCenter.default
+        observers.append(
+            nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.show() }
+            }
+        )
+        observers.append(
+            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.show() }
+            }
+        )
+        observers.append(
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hide() }
+            }
+        )
+    }
+
+    deinit {
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    func show() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let curtainBg = UIColor(red: 0.98, green: 0.97, blue: 0.96, alpha: 1.0)
+        for scene in scenes {
+            let key = ObjectIdentifier(scene)
+            if let existing = privacyWindows[key] {
+                existing.isHidden = false
+                continue
+            }
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = .alert + 1
+            window.isUserInteractionEnabled = false
+            window.backgroundColor = curtainBg
+            let host = UIHostingController(rootView: PrivacyCurtainView())
+            host.view.backgroundColor = curtainBg
+            host.view.isOpaque = true
+            window.rootViewController = host
+            window.isHidden = false
+            privacyWindows[key] = window
+        }
+        CATransaction.flush()
+    }
+
+    func hide() {
+        for window in privacyWindows.values {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        privacyWindows.removeAll()
+    }
+}
+
+private struct PrivacyCurtainView: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.98, green: 0.97, blue: 0.96)
+                .ignoresSafeArea()
+            VStack(spacing: 12) {
+                BTDTLogoMark(size: 56)
+                Text(String(localized: "app.privacy_screen.title", defaultValue: "BTDT"))
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.crimzon)
+            }
+        }
+    }
+}
 
 @main
 struct BTDTApp: App {
     @StateObject private var store = BTDTStore()
     @StateObject private var supabase = SupabaseService.shared
+    @StateObject private var privacyCurtain = AppPrivacyCurtain()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
     @State private var splashMinElapsed = false
@@ -179,6 +258,12 @@ struct BTDTApp: App {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(20)
                 }
+
+                if scenePhase != .active {
+                    PrivacyCurtainView()
+                        .allowsHitTesting(false)
+                        .zIndex(100)
+                }
             }
             .preferredColorScheme(.light)
             .tint(Color.crimzon)
@@ -205,11 +290,16 @@ struct BTDTApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active && store.isSignedIn {
-                    Task {
-                        await store.loadFromSupabase()
-                        await store.syncCalendarIfNeeded()
+                if phase == .active {
+                    privacyCurtain.hide()
+                    if store.isSignedIn {
+                        Task {
+                            await store.loadFromSupabase()
+                            await store.syncCalendarIfNeeded()
+                        }
                     }
+                } else {
+                    privacyCurtain.show()
                 }
             }
             .task(id: scenePhase == .active && store.isSignedIn) {
@@ -272,6 +362,19 @@ struct BTDTApp: App {
                 let currentEmail = store.userEmail.isEmpty ? String(localized: "app.switch_account.another", defaultValue: "another account") : store.userEmail
                 let incomingEmail = (pending.user.email?.isEmpty == false) ? pending.user.email! : String(localized: "app.switch_account.new", defaultValue: "this new account")
                 Text(String(localized: "app.switch_account.message", defaultValue: "You're currently signed in as \(currentEmail). Sign out and continue as \(incomingEmail)?"))
+            }
+            .alert(
+                String(localized: "auth.error.session_save_title", defaultValue: "Sign In Required"),
+                isPresented: Binding(
+                    get: { supabase.keychainSaveFailureMessage != nil },
+                    set: { if !$0 { supabase.keychainSaveFailureMessage = nil } }
+                )
+            ) {
+                Button(String(localized: "common.ok", defaultValue: "OK"), role: .cancel) {
+                    supabase.keychainSaveFailureMessage = nil
+                }
+            } message: {
+                Text(supabase.keychainSaveFailureMessage ?? String(localized: "auth.error.keychain_save_failed", defaultValue: "Could not securely save your session. Please sign in again."))
             }
         }
     }

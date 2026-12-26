@@ -300,26 +300,32 @@ private enum TokenKeychain {
         return str
     }
 
-    static func save(_ value: String?, key: String) {
+    @discardableResult
+    static func save(_ value: String?, key: String) -> OSStatus {
         let baseQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: key
         ]
         guard let value, !value.isEmpty, let data = value.data(using: .utf8) else {
-            SecItemDelete(baseQuery as CFDictionary)
-            return
+            let deleteStatus = SecItemDelete(baseQuery as CFDictionary)
+            return (deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound) ? errSecSuccess : deleteStatus
         }
         let attrs: [CFString: Any] = [
             kSecValueData: data,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
-        if SecItemUpdate(baseQuery as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attrs as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return errSecSuccess
+        }
+        if updateStatus == errSecItemNotFound {
             var addQuery = baseQuery
             addQuery[kSecValueData] = data
             addQuery[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            SecItemAdd(addQuery as CFDictionary, nil)
+            return SecItemAdd(addQuery as CFDictionary, nil)
         }
+        return updateStatus
     }
 }
 
@@ -327,17 +333,46 @@ private enum TokenKeychain {
 final class SupabaseService: ObservableObject {
     static let shared = SupabaseService()
     static let sessionInvalidatedNotification = Notification.Name("BTDTSessionInvalidated")
+    private static let pendingKeychainWipeKey = "btdt_pending_keychain_wipe"
+    private static let keychainSaveFailureDescription = String(
+        localized: "auth.error.keychain_save_failed",
+        defaultValue: "Could not securely save your session. Please sign in again."
+    )
     private var refreshTask: Task<Bool, Never>?
     private var sessionGeneration: UInt64 = 0
+    private var isHandlingKeychainFailure = false
+    private var skipNextTokenKeychainSync = false
+
+    @Published var keychainSaveFailureMessage: String? = nil
 
     var hasActiveSession: Bool {
         !(accessToken ?? "").isEmpty && !(currentUserId ?? "").isEmpty
     }
     @Published var accessToken: String? {
-        didSet { TokenKeychain.save(accessToken, key: "btdt_sb_access_token") }
+        didSet {
+            guard !skipNextTokenKeychainSync else { return }
+            let status = TokenKeychain.save(accessToken, key: "btdt_sb_access_token")
+            if let value = accessToken, !value.isEmpty {
+                if status != errSecSuccess {
+                    handleKeychainSaveFailure(status: status, failedAccessToken: value)
+                }
+            } else if status != errSecSuccess {
+                UserDefaults.standard.set(true, forKey: Self.pendingKeychainWipeKey)
+            }
+        }
     }
     @Published var refreshToken: String? {
-        didSet { TokenKeychain.save(refreshToken, key: "btdt_sb_refresh_token") }
+        didSet {
+            guard !skipNextTokenKeychainSync else { return }
+            let status = TokenKeychain.save(refreshToken, key: "btdt_sb_refresh_token")
+            if let value = refreshToken, !value.isEmpty {
+                if status != errSecSuccess {
+                    handleKeychainSaveFailure(status: status, failedRefreshToken: value)
+                }
+            } else if status != errSecSuccess {
+                UserDefaults.standard.set(true, forKey: Self.pendingKeychainWipeKey)
+            }
+        }
     }
     @Published var currentUserId: String? {
         didSet { UserDefaults.standard.set(currentUserId, forKey: "btdt_sb_user_id") }
@@ -371,24 +406,231 @@ final class SupabaseService: ObservableObject {
     @Published var pendingEmailConfirmation: PendingEmailConfirmation? = nil
 
     private init() {
+        // Complete any deferred Keychain wipe left over from an earlier locked-Keychain rollback failure
+        let hadPendingWipe = UserDefaults.standard.bool(forKey: Self.pendingKeychainWipeKey)
+        if hadPendingWipe {
+            let wipeAccess = TokenKeychain.save(nil, key: "btdt_sb_access_token")
+            let wipeRefresh = TokenKeychain.save(nil, key: "btdt_sb_refresh_token")
+            if wipeAccess == errSecSuccess && wipeRefresh == errSecSuccess {
+                UserDefaults.standard.removeObject(forKey: Self.pendingKeychainWipeKey)
+            }
+            if let oldUid = UserDefaults.standard.string(forKey: "btdt_sb_user_id"), !oldUid.isEmpty {
+                UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_\(oldUid)")
+            }
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_user_id")
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_access_token")
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_refresh_token")
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_role")
+            self.accessToken = nil
+            self.refreshToken = nil
+            self.currentUserId = nil
+            self.currentRole = "student"
+            return
+        }
+
         // Migrate legacy plaintext tokens into iOS Keychain if present, then scrub UserDefaults
+        var legacyMigrationFailed = false
         if let legacyAccess = UserDefaults.standard.string(forKey: "btdt_sb_access_token") {
             if TokenKeychain.read(key: "btdt_sb_access_token") == nil {
-                TokenKeychain.save(legacyAccess, key: "btdt_sb_access_token")
+                if TokenKeychain.save(legacyAccess, key: "btdt_sb_access_token") != errSecSuccess {
+                    legacyMigrationFailed = true
+                }
             }
             UserDefaults.standard.removeObject(forKey: "btdt_sb_access_token")
         }
         if let legacyRefresh = UserDefaults.standard.string(forKey: "btdt_sb_refresh_token") {
             if TokenKeychain.read(key: "btdt_sb_refresh_token") == nil {
-                TokenKeychain.save(legacyRefresh, key: "btdt_sb_refresh_token")
+                if TokenKeychain.save(legacyRefresh, key: "btdt_sb_refresh_token") != errSecSuccess {
+                    legacyMigrationFailed = true
+                }
             }
             UserDefaults.standard.removeObject(forKey: "btdt_sb_refresh_token")
         }
-        self.accessToken = TokenKeychain.read(key: "btdt_sb_access_token")
-        self.refreshToken = TokenKeychain.read(key: "btdt_sb_refresh_token")
-        self.currentUserId = UserDefaults.standard.string(forKey: "btdt_sb_user_id")
+        if legacyMigrationFailed {
+            let wipeAccess = TokenKeychain.save(nil, key: "btdt_sb_access_token")
+            let wipeRefresh = TokenKeychain.save(nil, key: "btdt_sb_refresh_token")
+            if wipeAccess != errSecSuccess || wipeRefresh != errSecSuccess {
+                UserDefaults.standard.set(true, forKey: Self.pendingKeychainWipeKey)
+            }
+            if let oldUid = UserDefaults.standard.string(forKey: "btdt_sb_user_id"), !oldUid.isEmpty {
+                UserDefaults.standard.removeObject(forKey: "btdt_custom_kit_tasks_\(oldUid)")
+            }
+            UserDefaults.standard.removeObject(forKey: "btdt_sb_user_id")
+            self.accessToken = nil
+            self.refreshToken = nil
+            self.currentUserId = nil
+            self.keychainSaveFailureMessage = Self.keychainSaveFailureDescription
+        } else {
+            self.accessToken = TokenKeychain.read(key: "btdt_sb_access_token")
+            self.refreshToken = TokenKeychain.read(key: "btdt_sb_refresh_token")
+            self.currentUserId = UserDefaults.standard.string(forKey: "btdt_sb_user_id")
+        }
         UserDefaults.standard.removeObject(forKey: "btdt_sb_role")
         self.currentRole = "student"
+    }
+
+    private func revokeUnpersistedTokensBestEffort(accessToken token: String?, refreshToken rt: String?) {
+        guard SupabaseConfig.isConfigured else { return }
+        let logoutRequest: URLRequest? = {
+            guard let token, !token.isEmpty,
+                  var req = makeRequest(path: "/auth/v1/logout?scope=global", method: "POST", useAuthHeader: false) else {
+                return nil
+            }
+            req.timeoutInterval = 5
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            return req
+        }()
+        let refreshRequest: URLRequest? = {
+            guard let rt, !rt.isEmpty,
+                  let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]),
+                  var req = makeRequest(path: "/auth/v1/token?grant_type=refresh_token", method: "POST", body: body, useAuthHeader: false) else {
+                return nil
+            }
+            req.timeoutInterval = 5
+            return req
+        }()
+        let retryLogoutTemplate = makeRequest(path: "/auth/v1/logout?scope=global", method: "POST", useAuthHeader: false)
+        guard logoutRequest != nil || refreshRequest != nil else { return }
+        Task {
+            var needsRefresh = (logoutRequest == nil)
+            if let req = logoutRequest,
+               let (_, res) = try? await URLSession.shared.data(for: req),
+               let http = res as? HTTPURLResponse,
+               http.statusCode == 401 {
+                needsRefresh = true
+            }
+            guard needsRefresh,
+                  let rReq = refreshRequest,
+                  let logoutTemplate = retryLogoutTemplate,
+                  let (data, res) = try? await URLSession.shared.data(for: rReq),
+                  let http = res as? HTTPURLResponse,
+                  http.statusCode < 400,
+                  let auth = try? JSONDecoder().decode(AuthResponse.self, from: data),
+                  let freshAccess = auth.access_token, !freshAccess.isEmpty else {
+                return
+            }
+            var req = logoutTemplate
+            req.timeoutInterval = 5
+            req.setValue("Bearer \(freshAccess)", forHTTPHeaderField: "Authorization")
+            _ = try? await URLSession.shared.data(for: req)
+        }
+    }
+
+    private func handleKeychainSaveFailure(
+        status: OSStatus,
+        failedAccessToken: String? = nil,
+        failedRefreshToken: String? = nil
+    ) {
+        guard !isHandlingKeychainFailure else { return }
+        isHandlingKeychainFailure = true
+        defer { isHandlingKeychainFailure = false }
+        let failedUid = currentUserId
+        let previousAccessToken = accessToken
+        let previousRefreshToken = refreshToken
+        // Revoke existing session remotely (best-effort) and clear local state immediately
+        signOut(revokeRemote: true)
+        let unpersistedAccess = (failedAccessToken?.isEmpty == false && failedAccessToken != previousAccessToken) ? failedAccessToken : nil
+        let unpersistedRefresh = (failedRefreshToken?.isEmpty == false && failedRefreshToken != previousRefreshToken) ? failedRefreshToken : nil
+        revokeUnpersistedTokensBestEffort(accessToken: unpersistedAccess, refreshToken: unpersistedRefresh)
+        keychainSaveFailureMessage = Self.keychainSaveFailureDescription
+        var userInfo: [AnyHashable: Any] = [
+            "reason": "keychain_save_failed",
+            "osStatus": Int(status)
+        ]
+        if let failedUid {
+            userInfo["uid"] = failedUid
+        }
+        NotificationCenter.default.post(name: Self.sessionInvalidatedNotification, object: nil, userInfo: userInfo)
+    }
+
+    /// Persists session tokens to Keychain before updating in-memory state.
+    /// On any SecItemAdd/SecItemUpdate/stale-delete failure, rolls back/flags wipe, revokes tokens best-effort,
+    /// notifies observers to re-login, and throws.
+    private func persistSessionTokens(
+        accessToken newAccessToken: String?,
+        refreshToken newRefreshToken: String?,
+        keepExistingRefreshIfNil: Bool = false
+    ) throws {
+        let hasNewAccess = (newAccessToken?.isEmpty == false)
+        if let newAccessToken, !newAccessToken.isEmpty {
+            let status = TokenKeychain.save(newAccessToken, key: "btdt_sb_access_token")
+            guard status == errSecSuccess else {
+                handleKeychainSaveFailure(
+                    status: status,
+                    failedAccessToken: newAccessToken,
+                    failedRefreshToken: newRefreshToken
+                )
+                throw NSError(
+                    domain: "SupabaseKeychain",
+                    code: Int(status),
+                    userInfo: [NSLocalizedDescriptionKey: Self.keychainSaveFailureDescription]
+                )
+            }
+        } else {
+            let deleteStatus = TokenKeychain.save(nil, key: "btdt_sb_access_token")
+            if deleteStatus != errSecSuccess {
+                UserDefaults.standard.set(true, forKey: Self.pendingKeychainWipeKey)
+            }
+        }
+
+        let resolvedRefreshToken: String?
+        var refreshSlotReconciled = false
+        if let newRefreshToken, !newRefreshToken.isEmpty {
+            let status = TokenKeychain.save(newRefreshToken, key: "btdt_sb_refresh_token")
+            guard status == errSecSuccess else {
+                let rollbackStatus = TokenKeychain.save(nil, key: "btdt_sb_access_token")
+                if rollbackStatus != errSecSuccess {
+                    UserDefaults.standard.set(true, forKey: Self.pendingKeychainWipeKey)
+                }
+                handleKeychainSaveFailure(
+                    status: status,
+                    failedAccessToken: newAccessToken,
+                    failedRefreshToken: newRefreshToken
+                )
+                throw NSError(
+                    domain: "SupabaseKeychain",
+                    code: Int(status),
+                    userInfo: [NSLocalizedDescriptionKey: Self.keychainSaveFailureDescription]
+                )
+            }
+            resolvedRefreshToken = newRefreshToken
+            refreshSlotReconciled = true
+        } else if keepExistingRefreshIfNil && hasNewAccess {
+            resolvedRefreshToken = self.refreshToken
+            refreshSlotReconciled = false
+        } else {
+            let deleteStatus = TokenKeychain.save(nil, key: "btdt_sb_refresh_token")
+            if deleteStatus != errSecSuccess {
+                UserDefaults.standard.set(true, forKey: Self.pendingKeychainWipeKey)
+                if hasNewAccess {
+                    _ = TokenKeychain.save(nil, key: "btdt_sb_access_token")
+                    handleKeychainSaveFailure(
+                        status: deleteStatus,
+                        failedAccessToken: newAccessToken,
+                        failedRefreshToken: nil
+                    )
+                    throw NSError(
+                        domain: "SupabaseKeychain",
+                        code: Int(deleteStatus),
+                        userInfo: [NSLocalizedDescriptionKey: Self.keychainSaveFailureDescription]
+                    )
+                }
+            } else {
+                refreshSlotReconciled = true
+            }
+            resolvedRefreshToken = nil
+        }
+
+        skipNextTokenKeychainSync = true
+        defer { skipNextTokenKeychainSync = false }
+        self.accessToken = hasNewAccess ? newAccessToken : nil
+        self.refreshToken = resolvedRefreshToken
+        if hasNewAccess {
+            if refreshSlotReconciled {
+                UserDefaults.standard.removeObject(forKey: Self.pendingKeychainWipeKey)
+            }
+            self.keychainSaveFailureMessage = nil
+        }
     }
 
     @discardableResult
@@ -427,8 +669,15 @@ final class SupabaseService: ObservableObject {
                   let token = auth.access_token, !token.isEmpty else {
                 return false
             }
-            self.accessToken = token
-            if let newRt = auth.refresh_token { self.refreshToken = newRt }
+            do {
+                try self.persistSessionTokens(
+                    accessToken: token,
+                    refreshToken: auth.refresh_token,
+                    keepExistingRefreshIfNil: true
+                )
+            } catch {
+                return false
+            }
             if let uid = auth.user?.id {
                 self.currentUserId = uid
                 let encodedUid = Self.encodePostgRESTFilterValue(uid)
@@ -632,8 +881,7 @@ final class SupabaseService: ObservableObject {
         } catch {
             throw mappedAuthError(error, context: .signIn)
         }
-        self.accessToken = auth.access_token
-        self.refreshToken = auth.refresh_token
+        try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
         self.currentUserId = auth.user?.id
         if let uid = auth.user?.id {
             let existing: RemoteProfile?
@@ -688,8 +936,7 @@ final class SupabaseService: ObservableObject {
         } catch {
             throw mappedAuthError(error, context: .signUp)
         }
-        self.accessToken = auth.access_token
-        self.refreshToken = auth.refresh_token
+        try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
         self.currentUserId = auth.user?.id
         // Only write profile via REST if an authenticated session token was issued (autoconfirm on);
         // when email confirmation is required, handle_new_user() creates the profile server-side.
@@ -928,8 +1175,10 @@ final class SupabaseService: ObservableObject {
             )
             return .verified(profile)
         } catch {
-            emailConfirmationError = "Your email was confirmed, but we couldn't load your profile. Try signing in."
-            showEmailConfirmationErrorSheet = true
+            if (error as NSError).domain != "SupabaseKeychain" {
+                emailConfirmationError = "Your email was confirmed, but we couldn't load your profile. Try signing in."
+                showEmailConfirmationErrorSheet = true
+            }
             return .failed
         }
     }
@@ -943,17 +1192,22 @@ final class SupabaseService: ObservableObject {
                 user: pending.user
             )
         } catch {
-            emailConfirmationError = "Your email was confirmed, but we couldn't load your profile. Try signing in."
-            showEmailConfirmationErrorSheet = true
+            if (error as NSError).domain != "SupabaseKeychain" {
+                emailConfirmationError = "Your email was confirmed, but we couldn't load your profile. Try signing in."
+                showEmailConfirmationErrorSheet = true
+            }
             return nil
         }
     }
 
     private func applyConfirmedSession(accessToken: String, refreshToken: String?, user: AuthUser) async throws -> RemoteProfile {
-        self.accessToken = accessToken
-        if let refreshToken, !refreshToken.isEmpty {
-            self.refreshToken = refreshToken
-        }
+        // Only preserve an existing refreshToken if confirming the exact same currently-active user.
+        let isSameActiveUser = hasActiveSession && currentUserId == user.id
+        try persistSessionTokens(
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+            keepExistingRefreshIfNil: isSameActiveUser
+        )
         self.currentUserId = user.id
 
         if let existing = try await fetchMyProfile() {
@@ -1146,17 +1400,20 @@ final class SupabaseService: ObservableObject {
         if let code = queryParams["code"] {
             let body = try JSONSerialization.data(withJSONObject: ["auth_code": code, "code_verifier": pkce.verifier])
             guard let exchReq = makeRequest(path: "/auth/v1/token?grant_type=pkce", method: "POST", body: body, useAuthHeader: false) else { return nil }
+            let auth: AuthResponse
             do {
                 let data = try await perform(exchReq, retryOnUnauthorized: false)
-                let auth = try JSONDecoder().decode(AuthResponse.self, from: data)
-                self.accessToken = auth.access_token
-                self.refreshToken = auth.refresh_token
+                auth = try JSONDecoder().decode(AuthResponse.self, from: data)
             } catch {
                 throw mappedAuthError(error, context: .oauthGoogle)
             }
+            try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
         } else if let token = fragmentParams["access_token"] {
-            self.accessToken = token
-            if let rt = fragmentParams["refresh_token"] { self.refreshToken = rt }
+            try persistSessionTokens(
+                accessToken: token,
+                refreshToken: fragmentParams["refresh_token"],
+                keepExistingRefreshIfNil: false
+            )
         } else {
             throw NSError(domain: "SupabaseAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Google sign-in could not be completed. Please try again."])
         }
@@ -1219,8 +1476,7 @@ final class SupabaseService: ObservableObject {
         } catch {
             throw mappedAuthError(error, context: .oauthApple)
         }
-        self.accessToken = auth.access_token
-        self.refreshToken = auth.refresh_token
+        try persistSessionTokens(accessToken: auth.access_token, refreshToken: auth.refresh_token)
         self.currentUserId = auth.user?.id
         if let uid = auth.user?.id {
             let resolvedEmail = auth.user?.email ?? email

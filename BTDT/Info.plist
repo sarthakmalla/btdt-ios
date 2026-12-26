@@ -4,6 +4,8 @@
 <dict>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>BTDT checks busy times on your Apple Calendar so students only see open booking slots. Event titles and details are never stored.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>BTDT uses Face ID to verify your identity before sensitive admin actions and Student ID card previews.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
