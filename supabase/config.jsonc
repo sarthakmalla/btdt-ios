@@ -497,6 +497,10 @@
     "delete-account": {
       "verify_jwt": true,
       "import_map": "./functions/deno.json"
+    },
+    "purge-mentor-ids": {
+      "verify_jwt": false,
+      "import_map": "./functions/deno.json"
     }
   },
 

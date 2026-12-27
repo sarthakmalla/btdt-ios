@@ -97,6 +97,7 @@ expected = {
     "create-booking": True,
     "create-review": True,
     "delete-account": True,
+    "purge-mentor-ids": False,
 }
 for name, want in expected.items():
     got = funcs.get(name, {}).get("verify_jwt")
@@ -109,7 +110,7 @@ for name, want in expected.items():
 if cfg.get("db", {}).get("seed", {}).get("enabled") is not False:
     sys.exit("SQL-LINT FAIL: supabase/config.jsonc db.seed.enabled must be false")
 
-print("    OK (all 8 Edge Functions verify_jwt & import_map verified)")
+print("    OK (all 9 Edge Functions verify_jwt & import_map verified)")
 PY
 
 echo "==> 4. Checking supabase/tests/*.sql for swallowed FAIL sentinels..."

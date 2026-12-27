@@ -59,11 +59,11 @@ struct MentorHeaderBar: View {
             } label: {
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(store.isMentorOnline ? Color.green : Color.red)
+                        .fill(store.isMentorOnline ? Color.crimzon : Color.secondary)
                         .frame(width: 7, height: 7)
-                    Text(store.isMentorOnline ? String(localized: "mentor.status.online", defaultValue: "Online") : String(localized: "mentor.status.offline", defaultValue: "Offline"))
+                    Text(store.isMentorOnline ? String(localized: "mentor.status.online", defaultValue: "Accepting") : String(localized: "mentor.status.offline", defaultValue: "Not accepting"))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(store.isMentorOnline ? .green : .red)
+                        .foregroundStyle(store.isMentorOnline ? Color.crimzon : .secondary)
                 }
             }
             .buttonStyle(.plain)
@@ -97,9 +97,9 @@ struct MentorHeaderBar: View {
         .sheet(isPresented: $showNotifications) {
             NavigationStack {
                 List {
-                    Section(String(localized: "mentor.notifications.title", defaultValue: "Notifications")) {
+                    Section(String(localized: "mentor.notifications.title", defaultValue: "Booking Alerts")) {
                         if store.mentorRequests.isEmpty {
-                            Text(String(localized: "mentor.notifications.empty", defaultValue: "No notifications yet."))
+                            Text(String(localized: "mentor.notifications.empty", defaultValue: "No booking alerts yet."))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -128,7 +128,7 @@ struct MentorHeaderBar: View {
                 }
                 .scrollContentBackground(.hidden)
                 .background(AltiqBackground())
-                .navigationTitle(String(localized: "mentor.notifications.title", defaultValue: "Notifications"))
+                .navigationTitle(String(localized: "mentor.notifications.title", defaultValue: "Booking Alerts"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -230,7 +230,7 @@ struct AcademicVerificationCard: View {
                 Text(
                     String(
                         localized: "profile.verify_card.instructions",
-                        defaultValue: "Verify instantly with a 6-digit code sent to your university email, or upload your Student ID card for manual Admin review."
+                        defaultValue: "Verify with a 6-digit code sent to your university email, or upload your Student ID card for manual Admin review."
                     )
                 )
                 .font(.caption)
@@ -293,7 +293,7 @@ struct AcademicVerificationCard: View {
                                 verifyOTP(for: targetEmail)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.green)
+                            .tint(Color.crimzon)
                             .font(.caption.weight(.semibold))
                             .disabled(isVerifyingOTP || otpCode.count != 6)
                         }
@@ -489,7 +489,7 @@ struct MentorView: View {
         [
             TopTabItem(id: 0, title: String(localized: "tab.chat", defaultValue: "Chat"), icon: "bubble.left.and.bubble.right.fill", showBadge: store.mentorThreads.contains(where: \.unread)),
             TopTabItem(id: 1, title: String(localized: "mentor.tab.requests", defaultValue: "Requests"), icon: "tray.full.fill"),
-            TopTabItem(id: 2, title: String(localized: "mentor.tab.earnings", defaultValue: "Earnings"), icon: "eurosign.circle.fill"),
+            TopTabItem(id: 2, title: String(localized: "mentor.tab.earnings", defaultValue: "Services"), icon: "briefcase.fill"),
             TopTabItem(id: 3, title: String(localized: "mentor.tab.profile", defaultValue: "Profile"), icon: "person.crop.circle.fill")
         ]
     }
@@ -635,7 +635,7 @@ private struct PendingMentorChecklistView: View {
                     Text(
                         String(
                             localized: "mentor.pending.subtitle",
-                            defaultValue: "Mentor Studio tabs (Chat, Requests, Earnings, Profile) unlock automatically once an admin approves your mentor account."
+                            defaultValue: "Mentor Studio tabs (Chat, Requests, Services, Profile) unlock automatically once an admin approves your mentor account."
                         )
                     )
                     .font(.caption)
@@ -1012,9 +1012,7 @@ private struct MentorRequestsTab: View {
                                         .fill(req.status == "completed" ? Color.green : Color.secondary)
                                         .frame(width: 7, height: 7)
                                     Text(req.status == "completed"
-                                         ? (req.priceEur > 0
-                                            ? String(localized: "mentor.requests.completed_earnings", defaultValue: "Completed · Added to Earnings")
-                                            : String(localized: "mentor.requests.completed_verified", defaultValue: "Completed · Verified Session"))
+                                         ? String(localized: "mentor.requests.completed", defaultValue: "Completed")
                                          : localizedStatusLabel(req.status))
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(req.status == "completed" ? .green : .secondary)
@@ -1288,57 +1286,45 @@ private struct MentorEarningsTab: View {
         }
     }
 
-    private var completedPayouts: [(String, String, String, String)] {
+    private var completedPayouts: [(String, String, String)] {
         store.mentorRequests
             .filter { $0.status == "completed" }
             .map { req in
-                let price = req.priceEur > 0 ? "€\(req.priceEur).00" : "Free (Beta)"
                 let details = req.slotLabel.isEmpty ? req.tier : "\(req.tier) · \(req.slotLabel)"
-                return (req.studentName, details, "Completed", price)
-            }
-    }
-
-    private var totalBalanceEur: Int {
-        store.mentorRequests
-            .filter { $0.status == "completed" }
-            .reduce(0) { sum, req in
-                sum + max(req.priceEur, 0)
+                return (req.studentName, details, String(localized: "mentor.requests.completed", defaultValue: "Completed"))
             }
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                    // Chic Minimal Payout Hero Card
+                    // Completed Sessions Hero Card (Free Beta)
                     Button {
                         showSessionsBreakdown = true
                     } label: {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack {
-                                Text(String(localized: "mentor.earnings.ledger_badge", defaultValue: "BOOKING LEDGER · FREE BETA"))
+                                Text(String(localized: "mentor.earnings.ledger_badge", defaultValue: "COMPLETED SESSIONS · FREE BETA"))
                                     .font(.caption2.monospaced().weight(.bold))
                                     .foregroundStyle(Color.crimzon)
                                 Spacer()
-                                Label(String(localized: "mentor.earnings.completed_only", defaultValue: "Completed Only"), systemImage: "checkmark.seal.fill")
+                                Label(String(localized: "mentor.earnings.completed_only", defaultValue: "Completed"), systemImage: "checkmark.circle")
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(.secondary)
                             }
 
-                            HStack(alignment: .lastTextBaseline) {
-                                Text("€\(totalBalanceEur).00")
-                                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                            HStack(alignment: .center) {
+                                let completedCount = completedPayouts.count
+                                Text(String(localized: "mentor.earnings.completed_count", defaultValue: "\(completedCount) completed"))
+                                    .font(.system(size: 32, weight: .bold, design: .rounded))
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                HStack(spacing: 4) {
-                                    let completedCount = completedPayouts.count
-                                    Text(String(localized: "mentor.earnings.completed_count", defaultValue: "\(completedCount) completed"))
-                                    Image(systemName: "chevron.right")
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
                             }
 
-                            Text(String(localized: "mentor.earnings.beta_notice", defaultValue: "Payments and payouts are disabled during Free Beta. Sessions are free (€0) and only completed sessions appear here."))
+                            Text(String(localized: "mentor.earnings.beta_notice", defaultValue: "All mentoring sessions are free during Beta. Sessions appear here after you mark them completed."))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -1376,35 +1362,15 @@ private struct MentorEarningsTab: View {
                             .padding(.horizontal, 4)
                     }
 
-                    // Chic Minimal Service Cards
+                    // Bundle 1 (2C): Async Q&A only during Beta (Video Call & Airport Concierge hidden)
                     ServiceToggleCard(
                         icon: "bubble.left.and.text.bubble.right.fill",
                         title: String(localized: "service.async.title", defaultValue: "Async Q&A"),
-                        subtitle: String(localized: "service.async.subtitle", defaultValue: "Voice & text replies within 24h"),
+                        subtitle: String(localized: "service.async.subtitle", defaultValue: "Text, photo & PDF Q&A in Safe-Chat"),
                         price: String(localized: "service.free_beta", defaultValue: "Free (Beta)"),
                         isOn: store.acceptAsync,
                         isDisabled: isSavingSettings,
                         onToggle: { toggleService(\.acceptAsync) }
-                    )
-
-                    ServiceToggleCard(
-                        icon: "video.fill",
-                        title: String(localized: "service.call.title", defaultValue: "1-on-1 Video Call"),
-                        subtitle: String(localized: "service.call.subtitle", defaultValue: "30-min live screen-share session"),
-                        price: String(localized: "service.free_beta", defaultValue: "Free (Beta)"),
-                        isOn: store.acceptCalls,
-                        isDisabled: isSavingSettings,
-                        onToggle: { toggleService(\.acceptCalls) }
-                    )
-
-                    ServiceToggleCard(
-                        icon: "airplane.arrival",
-                        title: String(localized: "service.concierge.title", defaultValue: "Airport Concierge"),
-                        subtitle: String(localized: "service.concierge.subtitle", defaultValue: "Meet at arrivals & transit setup"),
-                        price: String(localized: "service.free_beta", defaultValue: "Free (Beta)"),
-                        isOn: store.acceptPickup,
-                        isDisabled: isSavingSettings,
-                        onToggle: { toggleService(\.acceptPickup) }
                     )
                 }
             .padding(.horizontal)
@@ -1433,16 +1399,13 @@ private struct MentorEarningsTab: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Text(item.3)
-                                        .font(.subheadline.monospacedDigit().weight(.bold))
-                                        .foregroundStyle(.green)
                                 }
                             }
                         }
                     }
                     .scrollContentBackground(.hidden)
                     .background(AltiqBackground())
-                    .navigationTitle(String(localized: "mentor.earnings.verified_sessions_title", defaultValue: "Verified Sessions"))
+                    .navigationTitle(String(localized: "mentor.earnings.verified_sessions_title", defaultValue: "Completed Sessions"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -1730,11 +1693,11 @@ private struct MentorProfileTab: View {
                             if let lastSeen = store.lastSeenLabel {
                                 HStack(spacing: 4) {
                                     Circle()
-                                        .fill(store.isMentorOnline ? Color.green : Color.red)
+                                        .fill(store.isMentorOnline ? Color.crimzon : Color.secondary)
                                         .frame(width: 7, height: 7)
                                     Text(lastSeen)
                                         .font(.caption2.weight(.medium))
-                                        .foregroundStyle(store.isMentorOnline ? .green : .red)
+                                        .foregroundStyle(store.isMentorOnline ? Color.crimzon : .secondary)
                                 }
                             }
                         }
@@ -1941,11 +1904,11 @@ private struct MentorProfileTab: View {
                                 if let lastSeen = store.lastSeenLabel {
                                     HStack(spacing: 5) {
                                         Circle()
-                                            .fill(store.isMentorOnline ? .green : .red)
+                                            .fill(store.isMentorOnline ? Color.crimzon : Color.secondary)
                                             .frame(width: 7, height: 7)
                                         Text(lastSeen)
                                             .font(.caption2)
-                                            .foregroundStyle(store.isMentorOnline ? .green : .red)
+                                            .foregroundStyle(store.isMentorOnline ? Color.crimzon : .secondary)
                                     }
                                 }
                             }
@@ -2123,7 +2086,7 @@ private struct MentorProfileTab: View {
                         }
 
                         Section {
-                            Toggle(String(localized: "mentor.availability.show_online", defaultValue: "Show as Online"), isOn: Binding(
+                            Toggle(String(localized: "mentor.availability.show_online", defaultValue: "Accepting Messages"), isOn: Binding(
                                 get: { store.isMentorOnline },
                                 set: { next in
                                     let prev = store.isMentorOnline
@@ -2145,7 +2108,7 @@ private struct MentorProfileTab: View {
                                     }
                                 }
                             ))
-                            .tint(.green)
+                            .tint(Color.crimzon)
                             Toggle(String(localized: "mentor.availability.sync_calendar", defaultValue: "Sync Apple Calendar"), isOn: Binding(
                                 get: { store.calendarConnected },
                                 set: { next in

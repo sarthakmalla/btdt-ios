@@ -93,7 +93,7 @@ Deno.test("create-booking: blocks PII (email) in notes with 422 { code: pii_cont
   const { deps, rpcCalls } = makeDeps();
   const req = makeRequest({
     mentor_id: MENTOR_ID,
-    tier: "1-on-1 Video Call",
+    tier: "Async Q&A",
     scheduled_at: FUTURE_ISO,
     slot_label: "Mon 14:00 CET",
     notes: "Please email me at alex.mueller@gmail.com before the call",
@@ -110,7 +110,7 @@ Deno.test("create-booking: blocks PII (phone & blocked domain) in slot_label wit
 
   const phoneReq = makeRequest({
     mentor_id: MENTOR_ID,
-    tier: "1-on-1 Video Call",
+    tier: "Async Q&A",
     scheduled_at: FUTURE_ISO,
     slot_label: "+49 170 1234567",
     notes: "Excited to discuss TUM admission",
@@ -121,7 +121,7 @@ Deno.test("create-booking: blocks PII (phone & blocked domain) in slot_label wit
 
   const domainReq = makeRequest({
     mentor_id: MENTOR_ID,
-    tier: "1-on-1 Video Call",
+    tier: "Async Q&A",
     scheduled_at: FUTURE_ISO,
     slot_label: "Ping me at t.me/myhandle",
     notes: "Excited to discuss TUM admission",
@@ -167,7 +167,7 @@ Deno.test("create-booking: ignores forged student_id in body and binds JWT uid",
   const req = makeRequest({
     student_id: FORGED_STUDENT_ID,
     mentor_id: MENTOR_ID,
-    tier: "1-on-1 Video Call",
+    tier: "Async Q&A",
     price_eur: 0,
     status: "confirmed",
     scheduled_at: FUTURE_ISO,
@@ -260,7 +260,7 @@ Deno.test("create-booking: rejects non-zero price_eur, self-booking, and maps ov
   const overlapRes = await createBookingHandler(
     makeRequest({
       mentor_id: MENTOR_ID,
-      tier: "1-on-1 Video Call",
+      tier: "Async Q&A",
       scheduled_at: FUTURE_ISO,
       slot_label: "Wed 10:00 CET",
       notes: "Clean note",
@@ -695,6 +695,31 @@ Deno.test("HIGH-4: create-booking burst limit and eligibility pre-check short-ci
     );
     assertEquals(res.status, 429);
     assertEquals((await res.json()).code, "rate_limited");
+    assertEquals(l2Calls, 0);
+    assertEquals(rpcCalls.length, 0);
+  }
+});
+
+Deno.test("F-24 (2C): create-booking rejects disabled Video Call and Airport Concierge tiers with 400", async () => {
+  for (const disabledTier of ["1-on-1 Video Call", "Airport Concierge"]) {
+    let l2Calls = 0;
+    const { deps, rpcCalls } = makeDeps({
+      moderateLayer2: async () => {
+        l2Calls += 1;
+        return { allowed: true };
+      },
+    });
+    const res = await createBookingHandler(
+      makeRequest({
+        mentor_id: MENTOR_ID,
+        tier: disabledTier,
+        scheduled_at: FUTURE_ISO,
+        slot_label: "Thu 10:00 CET",
+        notes: "Clean note",
+      }),
+      deps,
+    );
+    assertEquals(res.status, 400);
     assertEquals(l2Calls, 0);
     assertEquals(rpcCalls.length, 0);
   }

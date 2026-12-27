@@ -168,10 +168,10 @@ struct PeersView: View {
                         .foregroundStyle(Color.crimzon)
                     Spacer()
                     HStack(spacing: 4) {
-                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                        Circle().fill(Color.crimzon.opacity(0.8)).frame(width: 6, height: 6)
                         let totalMentors = filteredPeers.count
                         let onlineMentors = routePeers.filter(\.isOnline).count
-                        Text(String(localized: "peers.count_summary", defaultValue: "\(totalMentors) mentors · \(onlineMentors) online"))
+                        Text(String(localized: "peers.count_summary", defaultValue: "\(totalMentors) mentors · \(onlineMentors) accepting"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -190,7 +190,7 @@ struct PeersView: View {
                             Image(systemName: "person.2.slash")
                                 .font(.title2)
                                 .foregroundStyle(Color.crimzon)
-                            Text(String(localized: "peers.empty.title", defaultValue: "No verified mentors yet"))
+                            Text(String(localized: "peers.empty.title", defaultValue: "No mentors yet"))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                             Text(String(localized: "peers.empty.subtitle", defaultValue: "Approved mentors from Supabase will appear here automatically."))
@@ -233,7 +233,7 @@ struct PeersView: View {
                                         }
                                         if peer.isOnline {
                                             Circle()
-                                                .fill(Color.green)
+                                                .fill(Color.crimzon)
                                                 .frame(width: 10, height: 10)
                                                 .overlay(Circle().stroke(Color.cardSurface, lineWidth: 1.5))
                                         }
@@ -265,10 +265,10 @@ struct PeersView: View {
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Color.crimzon)
                                         Text(peer.isOnline
-                                             ? String(localized: "peers.reply_minutes_short", defaultValue: "~\(peer.replyMinutes)m")
-                                             : String(localized: "mentor.status.offline", defaultValue: "Offline"))
+                                             ? String(localized: "mentor.status.online", defaultValue: "Accepting")
+                                             : String(localized: "mentor.status.offline", defaultValue: "Not accepting"))
                                             .font(.caption2)
-                                            .foregroundStyle(peer.isOnline ? .green : .secondary)
+                                            .foregroundStyle(peer.isOnline ? Color.crimzon : .secondary)
                                     }
                                 }
                             }
@@ -276,16 +276,16 @@ struct PeersView: View {
 
                             let fallbackBio: String = {
                                 if let uni = peer.targetUniversity {
-                                    return String(localized: "peers.bio.fallback_uni", defaultValue: "Verified campus mentor at \(uni).")
+                                    return String(localized: "peers.bio.fallback_uni", defaultValue: "Campus mentor at \(uni).")
                                 }
-                                return String(localized: "peers.bio.fallback", defaultValue: "Verified campus mentor on BTDT.")
+                                return String(localized: "peers.bio.fallback", defaultValue: "Campus mentor on BTDT.")
                             }()
                             Text(peer.bio.isEmpty ? fallbackBio : peer.bio)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
 
-                            let peerAllowsBooking = peer.acceptAsync || peer.acceptCalls || peer.acceptPickup
+                            let peerAllowsBooking = peer.acceptAsync
                             HStack(spacing: 8) {
                                 Button(String(localized: "peers.action.message", defaultValue: "Message")) { openChat(with: peer) }
                                     .buttonStyle(.borderedProminent)
@@ -570,7 +570,7 @@ private struct MentorDetailSheet: View {
                             Text("\(mentor.degree)\(mentor.year.isEmpty ? "" : " · \(mentor.year)")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(String(localized: "peers.detail.aura_reply", defaultValue: "\(mentor.aura) Aura · ~\(mentor.replyMinutes)m avg reply"))
+                            Text(String(localized: "peers.aura_points", defaultValue: "\(mentor.aura) Aura"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.crimzon)
                         }
@@ -607,9 +607,9 @@ private struct MentorDetailSheet: View {
                             .foregroundStyle(.secondary)
                         let fallbackBio: String = {
                             if let uni = cleanedTargetUniversity {
-                                return String(localized: "peers.bio.fallback_uni", defaultValue: "Verified campus mentor at \(uni).")
+                                return String(localized: "peers.bio.fallback_uni", defaultValue: "Campus mentor at \(uni).")
                             }
-                            return String(localized: "peers.bio.fallback", defaultValue: "Verified campus mentor on BTDT.")
+                            return String(localized: "peers.bio.fallback", defaultValue: "Campus mentor on BTDT.")
                         }()
                         Text(mentor.bio.isEmpty ? fallbackBio : mentor.bio)
                             .font(.subheadline)
@@ -643,10 +643,10 @@ private struct MentorDetailSheet: View {
                             }
                         }
                         Text(mentor.isOnline
-                             ? String(localized: "peers.detail.online_reply", defaultValue: "Online now · Typically replies in ~\(mentor.replyMinutes) min")
-                             : String(localized: "peers.detail.typical_reply", defaultValue: "Typically replies in ~\(mentor.replyMinutes) min"))
+                             ? String(localized: "presence.online_now", defaultValue: "Accepting messages")
+                             : String(localized: "presence.not_accepting", defaultValue: "Not accepting messages"))
                             .font(.caption)
-                            .foregroundStyle(mentor.isOnline ? .green : .secondary)
+                            .foregroundStyle(mentor.isOnline ? Color.crimzon : .secondary)
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -655,7 +655,7 @@ private struct MentorDetailSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     HStack(spacing: 12) {
-                        let mentorAcceptsAny = mentor.acceptAsync || mentor.acceptCalls || mentor.acceptPickup
+                        let mentorAcceptsAny = mentor.acceptAsync
                         Button(action: onMessage) {
                             Text(String(localized: "peers.action.message", defaultValue: "Message"))
                                 .font(.headline)
@@ -722,11 +722,7 @@ private struct BookSessionSheet: View {
     @State private var mentorBusySlots: [DateInterval] = []
 
     private var tiers: [String] {
-        var out: [String] = []
-        if mentor.acceptAsync { out.append("Async Q&A") }
-        if mentor.acceptCalls { out.append("1-on-1 Video Call") }
-        if mentor.acceptPickup { out.append("Airport Concierge") }
-        return out
+        mentor.acceptAsync ? ["Async Q&A"] : []
     }
 
     private var slotOptions: [BookableSlotOption] {
@@ -915,7 +911,7 @@ private struct BookSessionSheet: View {
                             bookingError = String(localized: "booking.error.empty_topic", defaultValue: "Please enter a topic or question so your mentor can prepare.")
                             return
                         }
-                        let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "1-on-1 Video Call") : selectedTier
+                        let chosenTier = selectedTier.isEmpty ? (tiers.first ?? "Async Q&A") : selectedTier
                         let chosenDate: Date
                         let chosenSlotLabel: String
                         if useCustomDate {
@@ -946,7 +942,7 @@ private struct BookSessionSheet: View {
                             if isBooking { ProgressView().tint(.white) }
                             Text(isBooking
                                  ? String(localized: "booking.action.booking", defaultValue: "Booking...")
-                                 : String(localized: "booking.action.confirm_beta", defaultValue: "Confirm Free Beta Booking"))
+                                 : String(localized: "booking.action.confirm_beta", defaultValue: "Request Free Beta Session"))
                                 .font(.headline)
                         }
                         .frame(maxWidth: .infinity)
@@ -971,7 +967,7 @@ private struct BookSessionSheet: View {
             }
             .onAppear {
                 if selectedTier.isEmpty || !tiers.contains(selectedTier) {
-                    selectedTier = tiers.contains("1-on-1 Video Call") ? "1-on-1 Video Call" : (tiers.first ?? "")
+                    selectedTier = tiers.first ?? ""
                 }
                 if selectedSlotLabel.isEmpty {
                     selectedSlotLabel = slotOptions.first?.label ?? ""
@@ -1013,6 +1009,8 @@ struct PeerGroupChatSheet: View {
     @State private var errorMessage: String? = nil
     @State private var infoBanner: String? = nil
     @State private var lastGroupActivity = Date()
+    @State private var isPollingMessages = false
+    @State private var pollCycleCount = 0
 
     private var currentUserId: String? {
         SupabaseService.shared.currentUserId
@@ -1043,6 +1041,52 @@ struct PeerGroupChatSheet: View {
             }
             messages = msgs
             members = mems
+            pollCycleCount = 0
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func loadMembers() async {
+        do {
+            members = try await SupabaseService.shared.fetchPeerGroupMembers(groupId: group.id)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func pollMessages() async {
+        guard !isPollingMessages else { return }
+        isPollingMessages = true
+        defer { isPollingMessages = false }
+
+        pollCycleCount += 1
+        let shouldReconcile = pollCycleCount % 10 == 0 || messages.last?.created_at == nil
+
+        do {
+            if shouldReconcile {
+                let msgs = try await SupabaseService.shared.fetchPeerGroupMessages(groupId: group.id)
+                if msgs.count != messages.count || msgs.last?.id != messages.last?.id {
+                    lastGroupActivity = Date()
+                }
+                messages = msgs
+            } else if let last = messages.last, let lastCreatedAt = last.created_at {
+                let delta = try await SupabaseService.shared.fetchPeerGroupMessages(
+                    groupId: group.id,
+                    afterCreatedAt: lastCreatedAt,
+                    afterId: last.id
+                )
+                if !delta.isEmpty {
+                    let existingIds = Set(messages.map(\.id))
+                    let newMsgs = delta.filter { !existingIds.contains($0.id) }
+                    if !newMsgs.isEmpty {
+                        messages.append(contentsOf: newMsgs)
+                        lastGroupActivity = Date()
+                    }
+                }
+            }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -1184,10 +1228,17 @@ struct PeerGroupChatSheet: View {
             .task(id: group.id) {
                 await loadAll(showSpinner: true)
                 while !Task.isCancelled {
-                    let isActive = !draft.isEmpty || Date().timeIntervalSince(lastGroupActivity) < 20
-                    try? await Task.sleep(for: .seconds(isActive ? 1 : 4))
+                    let isActive = selectedTab == .chat
+                        && (!draft.isEmpty || Date().timeIntervalSince(lastGroupActivity) < 20)
+                    let delay: Double = isActive ? 2.5 : 8.0
+                    try? await Task.sleep(for: .seconds(delay))
                     guard !Task.isCancelled else { break }
-                    await loadAll()
+                    await pollMessages()
+                }
+            }
+            .onChange(of: selectedTab) { _, newTab in
+                if newTab == .members {
+                    Task { await loadMembers() }
                 }
             }
         }
@@ -1225,6 +1276,9 @@ struct PeerGroupChatSheet: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                     }
+                }
+                .refreshable {
+                    await loadAll()
                 }
                 .onChange(of: messages.count) { _, _ in
                     if let lastId = messages.last?.id {
@@ -1427,6 +1481,9 @@ struct PeerGroupChatSheet: View {
                 }
                 .padding(14)
             }
+        }
+        .refreshable {
+            await loadMembers()
         }
     }
 }

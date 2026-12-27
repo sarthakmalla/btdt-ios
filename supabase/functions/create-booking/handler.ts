@@ -12,16 +12,12 @@ export const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// Beta (Bundle 1 / 2C): Async Q&A only; Video Call & Airport Concierge are disabled server-side.
 const VALID_TIERS = new Set<string>([
   "Async Q&A",
-  "1-on-1 Video Call",
-  "Airport Concierge",
 ]);
 
-const TIMED_TIERS = new Set<string>([
-  "1-on-1 Video Call",
-  "Airport Concierge",
-]);
+const TIMED_TIERS = new Set<string>();
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

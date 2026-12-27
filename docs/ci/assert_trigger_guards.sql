@@ -301,7 +301,7 @@ begin
   set local role authenticated;
   begin
     insert into public.bookings (student_id, mentor_id, tier, price_eur, status, slot_label, notes)
-    values (v_student, v_mentor, '1-on-1 Video Call', 99, 'confirmed', 'CI tamper', 'test');
+    values (v_student, v_mentor, 'Async Q&A', 99, 'confirmed', 'CI tamper', 'test');
   exception when others then
     v_blocked := true;
     v_err := sqlerrm;
@@ -331,7 +331,7 @@ begin
    where id = v_student;
 
   insert into public.bookings (student_id, mentor_id, tier, price_eur, status, slot_label, notes)
-  values (v_student, v_mentor, '1-on-1 Video Call', 50, 'confirmed', 'CI service_role', 'test')
+  values (v_student, v_mentor, 'Async Q&A', 50, 'confirmed', 'CI service_role', 'test')
   returning id into v_booking_id;
   reset role;
 

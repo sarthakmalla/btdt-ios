@@ -38,42 +38,70 @@ order by conname;
 -- =====================================================================
 do $test$
 declare
-  v_student   uuid := '<STUDENT_UUID>';
-  v_mentor    uuid := '<MENTOR_UUID>';
-  v_outsider  uuid := '<OUTSIDER_UUID>';
-  v_admin     uuid := '<ADMIN_UUID>';
-  v_thread    uuid := '<THREAD_UUID>';
+  v_student   uuid := '00000000-0000-4000-8000-024000000001';
+  v_mentor    uuid := '00000000-0000-4000-8000-024000000002';
+  v_outsider  uuid := '00000000-0000-4000-8000-024000000003';
+  v_admin     uuid := '00000000-0000-4000-8000-024000000004';
+  v_thread    uuid;
   v_msg_id    uuid;
   v_rep_id    uuid;
   v_count     integer;
+  v_blocked   boolean;
   v_log       text := '';
 begin
-  perform set_config('request.jwt.claims',
-    json_build_object('sub', v_student::text, 'role', 'authenticated')::text, true);
-  set local role authenticated;
+  -- Seed ephemeral fixtures (rolled back by final RAISE EXCEPTION)
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
-  -- Booking notes > 1000 chars rejected by CHECK
+  insert into auth.users (id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+  values
+    (v_student,  'authenticated', 'authenticated', 't024.student@example.test',  '{"full_name":"T024 Student"}'::jsonb,  now(), now()),
+    (v_mentor,   'authenticated', 'authenticated', 't024.mentor@example.test',   '{"full_name":"T024 Mentor"}'::jsonb,   now(), now()),
+    (v_outsider, 'authenticated', 'authenticated', 't024.outsider@example.test', '{"full_name":"T024 Outsider"}'::jsonb, now(), now()),
+    (v_admin,    'authenticated', 'authenticated', 't024.admin@example.test',    '{"full_name":"T024 Admin"}'::jsonb,    now(), now())
+  on conflict (id) do nothing;
+
+  update public.profiles set role = 'student', status = 'approved' where id in (v_student, v_outsider);
+  update public.profiles set role = 'mentor',  status = 'approved', edu_verified = true, edu_email = 't024.mentor@tum.de', accept_async = true where id = v_mentor;
+  update public.profiles set role = 'admin',   status = 'approved' where id = v_admin;
+
+  insert into public.chat_threads (student_id, mentor_id)
+  values (v_student, v_mentor)
+  returning id into v_thread;
+
+  -- Booking notes > 1000 chars rejected by CHECK (tested via service_role since direct auth INSERT revoked in 028)
+  v_blocked := false;
   begin
     insert into public.bookings (student_id, mentor_id, tier, price_eur, slot_label, notes)
     values (v_student, v_mentor, 'Async Q&A', 0, 'Async Q&A', repeat('x', 1001));
-    raise exception 'FAIL: oversized (>1000) booking notes bypassed CHECK';
   exception when check_violation then
-    v_log := v_log || ' | booking-notes-len PASS';
+    v_blocked := true;
   end;
+  if not v_blocked then
+    raise exception 'FAIL: oversized (>1000) booking notes bypassed CHECK';
+  end if;
+  v_log := v_log || ' | booking-notes-len PASS';
 
   -- Booking slot_label > 1000 chars rejected by CHECK
+  v_blocked := false;
   begin
     insert into public.bookings (student_id, mentor_id, tier, price_eur, slot_label, notes)
     values (v_student, v_mentor, 'Async Q&A', 0, repeat('y', 1001), 'TU Munich 2026 intake');
-    raise exception 'FAIL: oversized (>1000) booking slot_label bypassed CHECK';
   exception when check_violation then
-    v_log := v_log || ' | booking-slot-len PASS';
+    v_blocked := true;
   end;
+  if not v_blocked then
+    raise exception 'FAIL: oversized (>1000) booking slot_label bypassed CHECK';
+  end if;
+  v_log := v_log || ' | booking-slot-len PASS';
 
-  -- Participant inserts message and reports it
+  -- Seed message as service_role (direct auth INSERT revoked in 026), then test chat_reports RLS as authenticated
   insert into public.chat_messages (thread_id, sender_id, text)
   values (v_thread, v_student, 'TU Munich 2026 intake — Room 2104')
   returning id into v_msg_id;
+
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', v_student::text, 'role', 'authenticated')::text, true);
+  set local role authenticated;
 
   insert into public.chat_reports (message_id, reporter_id, reason)
   values (v_msg_id, v_student, 'Reported for moderator review')
@@ -95,13 +123,17 @@ begin
   if v_count <> 0 then
     raise exception 'FAIL: outsider read chat_report';
   end if;
+  v_blocked := false;
   begin
     insert into public.chat_reports (message_id, reporter_id, reason)
     values (v_msg_id, v_outsider, 'Cross-thread report attempt');
-    raise exception 'FAIL: outsider inserted chat_report';
   exception when insufficient_privilege then
-    v_log := v_log || ' | outsider-denied PASS';
+    v_blocked := true;
   end;
+  if not v_blocked then
+    raise exception 'FAIL: outsider inserted chat_report';
+  end if;
+  v_log := v_log || ' | outsider-denied PASS';
 
   -- Admin can read and dismiss chat_report
   perform set_config('request.jwt.claims',

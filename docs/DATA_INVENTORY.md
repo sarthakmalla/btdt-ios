@@ -52,15 +52,20 @@ In-app account deletion is initiated via **Profile / Settings → Delete Account
 | `avatars` | **Public** URL delivery (bucket listing restricted by Migration `036`), 5 MB max (`jpeg`, `png`, `webp`) | `<lower(uid)>.jpg` | Until replaced or account deletion | Removed via Storage API (`<uid>*`, `<uid>/*`) |
 | `chat-attachments` | **Private**, 15 MB max (`jpeg`, `png`, `webp`, `heic`, `pdf`) | `<lower(uid)>/<filename>` | Until account deletion (owner cannot delete sent/referenced evidence individually) | Removed via Storage API (`<uid>/*` + attachments in cascading threads) |
 
-### Ops Runbook: Purging >30-Day Mentor Student IDs
-1. Query due objects as `service_role` (Supabase SQL Editor):
+### Ops Runbook: Purging >30-Day Mentor Student IDs (Automated via Migration `041` + `purge-mentor-ids`)
+1. Automated daily execution is handled by the `purge-mentor-ids` Edge Function (`supabase/functions/purge-mentor-ids/`) scheduled via `pg_cron` + `pg_net` + Supabase Vault (`btdt-purge-mentor-ids-daily`, see [`docs/SERVER_SETUP.md`](./SERVER_SETUP.md#5-deploy-edge-functions--configure-secrets)), authenticated exclusively with `MENTOR_ID_PURGE_SECRET` (≥32 chars).
+2. Each run queries `public.mentor_id_retention_due` (bounded batch `1..100`, oldest `decision_at` first), deletes each due `object_name` from `mentor-ids` via the `service_role` Storage API (so `trg_lock_verified_mentor_id_object` permits verified-mentor deletion and S3 blobs are reclaimed), and calls `public.finalize_mentor_id_retention_purge(...)` which verifies the object is absent from `storage.objects`, clears `profiles.student_id_url`, stamps `profiles.student_id_purged_at` (preserving `id_verified_by_admin`, `edu_verified`, `student_id_verified_version`, `reviewed_by`, and `reviewed_at`), and logs an audit entry in `public.mentor_id_purge_log` (`service_role` only).
+3. Manual dry-run or audit inspection (`service_role` SQL Editor):
    ```sql
    select user_id, object_name, profile_status, decision_at, days_since_decision
    from public.mentor_id_retention_due
    order by decision_at asc;
+
+   select object_name, user_id, profile_status, profile_cleared, purged_at
+   from public.mentor_id_purge_log
+   order by purged_at desc
+   limit 50;
    ```
-2. Delete each `object_name` from the `mentor-ids` bucket using a `service_role` Storage API call (required so `trg_lock_verified_mentor_id_object` permits deletion for verified mentors and S3 blobs are reclaimed — never raw `DELETE FROM storage.objects`).
-3. Clear `student_id_url = null` on the corresponding `public.profiles` rows if desired (preserving `id_verified_by_admin` and `reviewed_at` audit flags).
 
 ---
 

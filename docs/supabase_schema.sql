@@ -26,11 +26,12 @@ create table if not exists public.profiles (
   reviewed_at timestamptz,
   edu_email text default '',
   student_id_url text,
+  student_id_purged_at timestamptz,
   avatar_url text,
   student_stage text default 'Applying',
   accept_async boolean not null default true,
-  accept_calls boolean not null default true,
-  accept_pickup boolean not null default true,
+  accept_calls boolean not null default false,
+  accept_pickup boolean not null default false,
   available_days text[] default array['Mon','Tue','Wed','Thu','Fri'],
   available_start text default '10:30',
   available_end text default '18:00',
@@ -42,8 +43,10 @@ create table if not exists public.profiles (
 -- Safe additive migrations for existing deployments
 alter table public.profiles add column if not exists student_stage text default 'Applying';
 alter table public.profiles add column if not exists accept_async boolean not null default true;
-alter table public.profiles add column if not exists accept_calls boolean not null default true;
-alter table public.profiles add column if not exists accept_pickup boolean not null default true;
+alter table public.profiles add column if not exists accept_calls boolean not null default false;
+alter table public.profiles add column if not exists accept_pickup boolean not null default false;
+alter table public.profiles alter column accept_calls set default false;
+alter table public.profiles alter column accept_pickup set default false;
 alter table public.profiles add column if not exists available_days text[] default array['Mon','Tue','Wed','Thu','Fri'];
 alter table public.profiles add column if not exists available_start text default '10:30';
 alter table public.profiles add column if not exists available_end text default '18:00';
@@ -51,6 +54,7 @@ alter table public.profiles add column if not exists available_tz text;
 alter table public.profiles add column if not exists calendar_connected boolean not null default false;
 alter table public.profiles alter column calendar_connected set default false;
 alter table public.profiles add column if not exists last_online_at timestamptz;
+alter table public.profiles add column if not exists student_id_purged_at timestamptz;
 alter table public.profiles add column if not exists id_verified_by_admin boolean not null default false;
 alter table public.profiles add column if not exists student_id_verified_version text;
 alter table public.profiles add column if not exists reviewed_by uuid references public.profiles(id) on delete set null;
@@ -78,10 +82,12 @@ alter table public.profiles add constraint profiles_id_verified_requires_student
   check (
     not id_verified_by_admin
     or (
-      student_id_url is not null
-      and char_length(trim(student_id_url)) > 0
-      and student_id_verified_version is not null
+      student_id_verified_version is not null
       and char_length(trim(student_id_verified_version)) > 0
+      and (
+        (student_id_url is not null and char_length(trim(student_id_url)) > 0)
+        or student_id_purged_at is not null
+      )
     )
   ) not valid;
 -- Profiles media URL constraints (Migration 023; replace REPLACE_ME_PROJECT_REF with your project ref)
@@ -745,8 +751,9 @@ begin
   end if;
 
   if new.reviewed_by is not null
-     or new.reviewed_at is not null then
-    raise exception 'reviewed_by and reviewed_at are server-managed' using errcode = '42501';
+     or new.reviewed_at is not null
+     or new.student_id_purged_at is not null then
+    raise exception 'reviewed_by, reviewed_at, and student_id_purged_at are server-managed' using errcode = '42501';
   end if;
 
   if public.is_admin() then
@@ -823,6 +830,12 @@ begin
     raise exception 'edu_email can only be modified via verification service' using errcode = '42501';
   end if;
 
+  if new.reviewed_by is distinct from old.reviewed_by
+     or new.reviewed_at is distinct from old.reviewed_at
+     or new.student_id_purged_at is distinct from old.student_id_purged_at then
+    raise exception 'reviewed_by, reviewed_at, and student_id_purged_at are server-managed' using errcode = '42501';
+  end if;
+
   if new.student_id_url is distinct from old.student_id_url then
     if rpc_ctx <> 'submit_student_id' then
       raise exception 'student_id_url can only be updated via submit_student_id()' using errcode = '42501';
@@ -830,17 +843,13 @@ begin
     if old.id_verified_by_admin = true then
       raise exception 'Cannot modify student_id_url after admin visual verification' using errcode = '42501';
     end if;
+    new.student_id_purged_at := null;
   end if;
 
   if new.avatar_url is distinct from old.avatar_url then
     if rpc_ctx <> 'set_my_avatar_url' then
       raise exception 'avatar_url can only be updated via set_my_avatar_url()' using errcode = '42501';
     end if;
-  end if;
-
-  if new.reviewed_by is distinct from old.reviewed_by
-     or new.reviewed_at is distinct from old.reviewed_at then
-    raise exception 'reviewed_by and reviewed_at are server-managed' using errcode = '42501';
   end if;
 
   if public.is_admin() then
@@ -1186,6 +1195,11 @@ begin
       raise exception 'Unsupported booking tier';
     end if;
 
+    if new.status in ('pending', 'confirmed') and new.tier <> 'Async Q&A' then
+      raise exception 'Booking tier % is not available during Beta', new.tier
+        using errcode = '22023';
+    end if;
+
     if restricted then
       -- Free Beta: no payment is collected, so client bookings must record 0 EUR
       if coalesce(new.price_eur, 0) <> 0 then
@@ -1195,14 +1209,12 @@ begin
       new.status := 'pending';
       new.completed_at := null;
 
-      if new.tier in ('1-on-1 Video Call', 'Airport Concierge') then
-        if new.scheduled_at is null then
-          raise exception 'Timed bookings require a scheduled_at timestamp';
-        end if;
-        if new.scheduled_at <= now() then
-          raise exception 'Booking scheduled_at must be in the future';
-        end if;
-      elsif new.scheduled_at is not null and new.scheduled_at <= now() then
+      if new.tier <> 'Async Q&A' then
+        raise exception 'Booking tier % is not available during Beta', new.tier
+          using errcode = '22023';
+      end if;
+
+      if new.scheduled_at is not null and new.scheduled_at <= now() then
         raise exception 'Booking scheduled_at must be in the future';
       end if;
     else
@@ -1212,17 +1224,14 @@ begin
       end if;
     end if;
 
-    -- Enforce mentor service toggle centrally across all INSERT paths (Migration 027).
+    -- Enforce mentor service toggle centrally across all INSERT paths (Migrations 027 & 040).
     if new.status in ('pending', 'confirmed') then
       if not exists (
         select 1
         from public.profiles mp
         where mp.id = new.mentor_id
-          and (
-            (new.tier = 'Async Q&A' and mp.accept_async)
-            or (new.tier = '1-on-1 Video Call' and mp.accept_calls)
-            or (new.tier = 'Airport Concierge' and mp.accept_pickup)
-          )
+          and new.tier = 'Async Q&A'
+          and mp.accept_async
       ) then
         raise exception 'Mentor is not accepting bookings for tier %', new.tier
           using errcode = '22023';
@@ -1393,8 +1402,6 @@ declare
   v_notes         text;
   v_recent_count  integer;
   v_accept_async  boolean;
-  v_accept_calls  boolean;
-  v_accept_pickup boolean;
   v_booking       public.bookings;
 begin
   if coalesce(auth.role(), '') <> 'service_role' then
@@ -1412,7 +1419,7 @@ begin
       using errcode = '22023';
   end if;
 
-  if p_tier is null or p_tier not in ('Async Q&A', '1-on-1 Video Call', 'Airport Concierge') then
+  if p_tier is null or p_tier <> 'Async Q&A' then
     raise exception 'Unsupported booking tier'
       using errcode = '22023';
   end if;
@@ -1422,16 +1429,7 @@ begin
       using errcode = '22023';
   end if;
 
-  if p_tier in ('1-on-1 Video Call', 'Airport Concierge') then
-    if p_scheduled_at is null then
-      raise exception 'Timed bookings require a scheduled_at timestamp'
-        using errcode = '22023';
-    end if;
-    if p_scheduled_at <= now() then
-      raise exception 'Booking scheduled_at must be in the future'
-        using errcode = '22023';
-    end if;
-  elsif p_scheduled_at is not null and p_scheduled_at <= now() then
+  if p_scheduled_at is not null and p_scheduled_at <= now() then
     raise exception 'Booking scheduled_at must be in the future'
       using errcode = '22023';
   end if;
@@ -1454,8 +1452,8 @@ begin
       using errcode = '42501';
   end if;
 
-  select mp.accept_async, mp.accept_calls, mp.accept_pickup
-    into v_accept_async, v_accept_calls, v_accept_pickup
+  select mp.accept_async
+    into v_accept_async
   from public.profiles mp
   where mp.id = p_mentor_id
     and mp.role = 'mentor'
@@ -1466,9 +1464,7 @@ begin
       using errcode = '42501';
   end if;
 
-  if (p_tier = 'Async Q&A' and not v_accept_async)
-     or (p_tier = '1-on-1 Video Call' and not v_accept_calls)
-     or (p_tier = 'Airport Concierge' and not v_accept_pickup) then
+  if not v_accept_async then
     raise exception 'Mentor is not accepting bookings for tier %', p_tier
       using errcode = '22023';
   end if;
@@ -4065,3 +4061,134 @@ where (
 
 revoke all on public.mentor_id_retention_due from public, anon, authenticated;
 grant select on public.mentor_id_retention_due to service_role;
+
+-- Service-role-only retention purge audit log & finalizer RPC (Migration 041)
+create table if not exists public.mentor_id_purge_log (
+  id uuid primary key default gen_random_uuid(),
+  object_name text not null,
+  user_id uuid references public.profiles(id) on delete set null,
+  profile_status text not null,
+  decision_at timestamptz not null,
+  profile_cleared boolean not null default false,
+  purged_at timestamptz not null default now()
+);
+
+create index if not exists idx_mentor_id_purge_log_purged_at
+  on public.mentor_id_purge_log (purged_at desc);
+
+create index if not exists idx_mentor_id_purge_log_user_id
+  on public.mentor_id_purge_log (user_id)
+  where user_id is not null;
+
+alter table public.mentor_id_purge_log enable row level security;
+
+revoke all on public.mentor_id_purge_log from public, anon, authenticated;
+grant select, insert on public.mentor_id_purge_log to service_role;
+
+create or replace function public.finalize_mentor_id_retention_purge(
+  p_object_name text,
+  p_user_id uuid default null,
+  p_profile_status text default 'orphaned',
+  p_decision_at timestamptz default now()
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, storage
+as $$
+declare
+  v_object_exists   boolean;
+  v_profile_cleared boolean := false;
+  v_effective_uid   uuid := p_user_id;
+  v_profile_exists  boolean := false;
+  v_lower_name      text;
+begin
+  if coalesce(auth.role(), '') not in ('', 'service_role') then
+    raise exception 'finalize_mentor_id_retention_purge requires service_role' using errcode = '42501';
+  end if;
+
+  if p_object_name is null
+     or char_length(btrim(p_object_name)) = 0
+     or p_object_name <> btrim(p_object_name)
+     or position('..' in p_object_name) > 0 then
+    raise exception 'Invalid object_name' using errcode = '22023';
+  end if;
+
+  v_lower_name := lower(p_object_name);
+
+  perform pg_advisory_xact_lock(hashtext('btdt_mentor_id_purge:' || v_lower_name));
+
+  select exists(
+    select 1
+      from storage.objects o
+     where o.bucket_id = 'mentor-ids'
+       and o.name = p_object_name
+  ) into v_object_exists;
+
+  if v_object_exists then
+    return jsonb_build_object(
+      'object_name', p_object_name,
+      'status', 'skipped_object_still_present',
+      'profile_cleared', false
+    );
+  end if;
+
+  if v_effective_uid is null
+     and p_object_name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.jpg$' then
+    v_effective_uid := lower(left(p_object_name, 36))::uuid;
+  end if;
+
+  if v_effective_uid is not null then
+    select exists(select 1 from public.profiles where id = v_effective_uid)
+      into v_profile_exists;
+
+    if v_profile_exists then
+      update public.profiles
+         set student_id_url = case
+               when student_id_url is not null
+                    and split_part(lower(student_id_url), '/storage/v1/object/authenticated/mentor-ids/', 2) = v_lower_name
+                 then null
+               else student_id_url
+             end,
+             student_id_purged_at = now()
+       where id = v_effective_uid
+         and (
+           (
+             student_id_url is not null
+             and split_part(lower(student_id_url), '/storage/v1/object/authenticated/mentor-ids/', 2) = v_lower_name
+           )
+           or (
+             student_id_url is null
+             and v_lower_name = lower(v_effective_uid::text) || '.jpg'
+           )
+         );
+      v_profile_cleared := found;
+    end if;
+  end if;
+
+  insert into public.mentor_id_purge_log (
+    object_name,
+    user_id,
+    profile_status,
+    decision_at,
+    profile_cleared,
+    purged_at
+  ) values (
+    p_object_name,
+    case when v_profile_exists then v_effective_uid else null end,
+    coalesce(nullif(btrim(p_profile_status), ''), 'orphaned'),
+    coalesce(p_decision_at, now()),
+    v_profile_cleared,
+    now()
+  );
+
+  return jsonb_build_object(
+    'object_name', p_object_name,
+    'status', 'purged',
+    'profile_cleared', v_profile_cleared
+  );
+end;
+$$;
+
+revoke all on function public.finalize_mentor_id_retention_purge(text, uuid, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.finalize_mentor_id_retention_purge(text, uuid, text, timestamptz) to service_role;

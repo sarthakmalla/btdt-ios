@@ -59,14 +59,14 @@ begin
   insert into public.bookings (id, student_id, mentor_id, tier, price_eur, status, slot_label, notes)
   values (v_booking_id, v_student, v_mentor, 'Async Q&A', 0, 'pending', 'Flexible', 'Test booking');
 
-  insert into public.peer_groups (id, name, target_university, home_country)
+  insert into public.peer_groups (id, name, university, home_country)
   values (v_group_id, '039 Test Group', 'TU Munich', 'India');
 
   insert into public.chat_threads (id, student_id, mentor_id)
   values (v_thread_id, v_student, v_mentor);
 
   insert into public.kit_tasks (id, user_id, mentor_id, title, subtitle, mentor_note, phase, is_done, decision)
-  values (v_task_id, v_student, v_mentor, 'Visa doc', 'Bring passport', 'Original mentor note', 1, false, 'pending');
+  values (v_task_id, v_student, v_mentor, 'Visa doc', 'Bring passport', 'Original mentor note', 'Pre-Arrival', false, 'pending');
 
   insert into storage.objects (bucket_id, name, owner, metadata)
   values ('mentor-ids', lower(v_rejected::text) || '.jpg', v_rejected, '{"size": 100, "mimetype": "image/jpeg"}'::jsonb);

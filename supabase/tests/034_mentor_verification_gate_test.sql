@@ -114,6 +114,7 @@ begin
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claim.role', '', true);
   perform set_config('request.jwt.claims', '', true);
+  perform set_config('storage.allow_delete_query', 'true', true);
 
   -- Pick 3 distinct existing profiles for rollback-safe ephemeral fixtures
   select id into v_admin
@@ -195,8 +196,8 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_pending_mentor, 'role', 'authenticated')::text, true);
 
   begin
-    insert into public.mentor_busy_slots (mentor_id, start_at, end_at, reason)
-    values (v_pending_mentor, now() + interval '1 day', now() + interval '1 day 1 hour', 'B-16 test');
+    insert into public.mentor_busy_slots (mentor_id, start_at, end_at)
+    values (v_pending_mentor, now() + interval '1 day', now() + interval '1 day 1 hour');
     raise exception 'FAIL B-16a: pending mentor inserted mentor_busy_slots';
   exception when insufficient_privilege then
     v_log := v_log || 'B-16a(busy_slot)=DENIED; ';
@@ -211,8 +212,8 @@ begin
   end;
 
   begin
-    insert into public.kit_tasks (user_id, title, is_done)
-    values (v_pending_mentor, 'B-16 test', false);
+    insert into public.kit_tasks (user_id, phase, title, is_done)
+    values (v_pending_mentor, 'Pre-Arrival', 'B-16 test', false);
     raise exception 'FAIL B-16a: pending mentor inserted kit_task';
   exception when insufficient_privilege then
     v_log := v_log || 'B-16a(kit)=DENIED; ';

@@ -225,7 +225,7 @@ begin
   set local role service_role;
 
   v_booking := public.mod_create_booking(
-    v_student, v_mentor, '1-on-1 Video Call', v_slot_happy, '028 happy slot', '028 happy notes', 0
+    v_student, v_mentor, 'Async Q&A', v_slot_happy, '028 happy slot', '028 happy notes', 0
   );
   if v_booking.id is null or v_booking.status <> 'pending' or v_booking.price_eur <> 0 then
     raise exception 'FAIL: unexpected mod_create_booking result: id=%, status=%, price=%',
@@ -235,7 +235,7 @@ begin
 
   begin
     perform public.mod_create_booking(
-      v_student, v_mentor, '1-on-1 Video Call', v_slot_happy, '028 overlap slot', 'Should collide', 0
+      v_student, v_mentor, 'Async Q&A', v_slot_happy, '028 overlap slot', 'Should collide', 0
     );
     raise exception 'FAIL: overlapping mod_create_booking succeeded (trigger missing?)';
   exception when exclusion_violation then

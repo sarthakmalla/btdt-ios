@@ -99,8 +99,8 @@ begin
   from pg_policies
   where schemaname = 'storage' and tablename = 'objects' and cmd = 'SELECT';
   if v_actual_policies <> array[
-    'Anyone reads avatars',
     'Authenticated users read chat attachments',
+    'Users read own avatar, admins read all',
     'Users upload own mentor ID, admins read all'
   ] then
     raise exception 'FAIL: storage.objects SELECT policy drift (got: %)', v_actual_policies;

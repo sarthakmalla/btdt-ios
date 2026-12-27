@@ -3455,53 +3455,6 @@
         }
       }
     },
-    "auth.legal.privacy_placeholder" : {
-      "comment" : "Placeholder Privacy Policy body text",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "[PLATZHALTER — Vor dem Start durch die endgültige BTDT-Datenschutzerklärung ersetzen.]\n\nBTDT speichert dein Profil, Verifizierungs-Uploads, Buchungen und Safe-Chat-Nachrichten ausschließlich zur Überprüfung des Campus-Status, zur Vermittlung von Mentoren und zum Schutz der Nutzersicherheit."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "[PLACEHOLDER — Replace with final BTDT Privacy Policy before launch.]\n\nBTDT stores your profile, verification uploads, bookings, and Safe-Chat messages strictly to verify campus status, connect students with mentors, and protect user safety.\n\nAutomated Safety Moderation: To protect user safety, Safe-Chat messages, chat image attachments (via short-lived 60-second signed URLs), and booking notes/slot labels are screened for harmful content using OpenAI's Moderation API (omni-moderation-latest) as a third-party safety sub-processor after initial server-side contact and profanity checks."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "[प्लेसहोल्डर — लॉन्च से पहले अंतिम BTDT गोपनीयता नीति से बदलें।]\n\nBTDT आपकी प्रोफ़ाइल, सत्यापन अपलोड, बुकिंग और सेफ़-चैट संदेशों को केवल कैंपस स्थिति सत्यापित करने, छात्रों को मेंटर्स से जोड़ने और उपयोगकर्ता सुरक्षा के लिए संग्रहीत करता है।"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "[TEKST ZASTĘPCZY — Przed publikacją zastąp docelową Polityką prywatności BTDT.]\n\nBTDT przechowuje Twój profil, dokumenty weryfikacyjne, rezerwacje i wiadomości Safe-Chat wyłącznie w celu weryfikacji statusu studenta, łączenia z mentorami i ochrony bezpieczeństwa użytkowników."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "[ШАБЛОН — Замените на финальную Политику конфиденциальности BTDT перед запуском.]\n\nBTDT хранит ваш профиль, файлы верификации, бронирования и сообщения Safe-Chat исключительно для подтверждения статуса в вузе, связи студентов с менторами и безопасности пользователей."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "[ШАБЛОН — Замініть на фінальну Політику конфіденційності BTDT перед запуском.]\n\nBTDT зберігає ваш профіль, файли верифікації, бронювання та повідомлення Safe-Chat виключно для підтвердження статусу на кампусі, зв'язку студентів із менторами та безпеки користувачів."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "[占位内容 — 上线前请替换为最终版 BTDT 隐私政策。]\n\nBTDT 仅出于核验校园身份、连接学生与导师以及保障用户安全的目的存储您的个人资料、认证材料、预约记录和安全聊天消息。"
-          }
-        }
-      }
-    },
     "auth.legal.privacy_title" : {
       "comment" : "Privacy Policy title and link label",
       "localizations" : {
@@ -5184,48 +5137,47 @@
       }
     },
     "booking.action.confirm_beta" : {
-      "comment" : "Primary CTA to confirm Free Beta booking",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Kostenlose Beta-Buchung bestätigen"
+            "state" : "translated",
+            "value" : "Kostenlose Beta-Sitzung anfragen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirm Free Beta Booking"
+            "value" : "Request Free Beta Session"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "निःशुल्क बीटा बुकिंग की पुष्टि करें"
+            "state" : "translated",
+            "value" : "मुफ़्त बीटा सत्र का अनुरोध करें"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Potwierdź bezpłatną rezerwację Beta"
+            "state" : "translated",
+            "value" : "Poproś o bezpłatną sesję Beta"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Подтвердить бесплатное бронирование Beta"
+            "state" : "translated",
+            "value" : "Запросить бесплатную бета-сессию"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Підтвердити безкоштовне бронювання Beta"
+            "state" : "translated",
+            "value" : "Запитати безкоштовну бета-сесію"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "确认免费测试版预约"
+            "state" : "translated",
+            "value" : "申请免费测试会话"
           }
         }
       }
@@ -8297,48 +8249,47 @@
       }
     },
     "home.action.browse_mentors" : {
-      "comment" : "CTA button in milestone card",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Verifizierte Mentoren entdecken →"
+            "state" : "translated",
+            "value" : "Mentoren entdecken →"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Browse Verified Mentors →"
+            "value" : "Browse Mentors →"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "सत्यापित मेंटर्स देखें →"
+            "state" : "translated",
+            "value" : "मेंटर देखें →"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Przeglądaj zweryfikowanych mentorów →"
+            "state" : "translated",
+            "value" : "Przeglądaj mentorów →"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Смотреть проверенных менторов →"
+            "state" : "translated",
+            "value" : "Смотреть менторов →"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Переглянути перевірених менторів →"
+            "state" : "translated",
+            "value" : "Переглянути менторів →"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "浏览认证导师 →"
+            "state" : "translated",
+            "value" : "浏览导师 →"
           }
         }
       }
@@ -8626,48 +8577,155 @@
       }
     },
     "home.mentors_online" : {
-      "comment" : "Count of currently online mentors",
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld Mentoren online"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Mentor nimmt Nachrichten an"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Mentoren nehmen Nachrichten an"
+                }
+              }
+            }
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Mentors Online"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentor accepting messages"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentors accepting messages"
+                }
+              }
+            }
           }
         },
         "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld मेंटर्स ऑनलाइन"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मेंटर संदेश स्वीकार कर रहा है"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मेंटर संदेश स्वीकार कर रहे हैं"
+                }
+              }
+            }
           }
         },
         "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld mentorów online"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentorów przyjmuje wiadomości"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentorów przyjmuje wiadomości"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentor przyjmuje wiadomości"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentorów przyjmuje wiadomości"
+                }
+              }
+            }
           }
         },
         "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld менторов онлайн"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментора принимают сообщения"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторов принимают сообщения"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментор принимает сообщения"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторов принимают сообщения"
+                }
+              }
+            }
           }
         },
         "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld менторів онлайн"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментори приймають повідомлення"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторів приймають повідомлення"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментор приймає повідомлення"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторів приймають повідомлення"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld 位导师在线"
+            "state" : "translated",
+            "value" : "%lld 位导师正在接收消息"
           }
         }
       }
@@ -11681,48 +11739,47 @@
       }
     },
     "mentor.availability.show_online" : {
-      "comment" : "Toggle label for mentor online presence",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Als online anzeigen"
+            "state" : "translated",
+            "value" : "Nimmt Nachrichten an"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show as Online"
+            "value" : "Accepting Messages"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ऑनलाइन दिखाएँ"
+            "state" : "translated",
+            "value" : "संदेश स्वीकार कर रहे हैं"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Pokaż jako online"
+            "state" : "translated",
+            "value" : "Przyjmuje wiadomości"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Показывать в сети"
+            "state" : "translated",
+            "value" : "Принимает сообщения"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Показувати онлайн"
+            "state" : "translated",
+            "value" : "Приймає повідомлення"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "显示为在线"
+            "state" : "translated",
+            "value" : "接收消息"
           }
         }
       }
@@ -12668,189 +12725,293 @@
       }
     },
     "mentor.earnings.beta_notice" : {
-      "comment" : "Explanation of Free Beta ledger",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zahlungen und Auszahlungen sind während der Free Beta deaktiviert. Termine sind kostenlos (0 €) und nur abgeschlossene Termine erscheinen hier."
+            "state" : "translated",
+            "value" : "Alle Mentoring-Sitzungen sind während der Beta kostenlos. Sitzungen erscheinen hier, sobald du sie als abgeschlossen markierst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Payments and payouts are disabled during Free Beta. Sessions are free (€0) and only completed sessions appear here."
+            "value" : "All mentoring sessions are free during Beta. Sessions appear here after you mark them completed."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "फ़्री बीटा के दौरान भुगतान और पेआउट अक्षम हैं। सत्र निःशुल्क (€0) हैं और केवल पूर्ण सत्र यहाँ दिखाई देते हैं।"
+            "state" : "translated",
+            "value" : "बीटा के दौरान सभी मेंटरिंग सत्र मुफ़्त हैं। सत्रों को पूर्ण चिह्नित करने के बाद वे यहाँ दिखाई देते हैं।"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Płatności i wypłaty są wyłączone podczas Free Beta. Sesje są bezpłatne (€0) i pojawiają się tu tylko ukończone sesje."
+            "state" : "translated",
+            "value" : "Wszystkie sesje mentorskie są bezpłatne w wersji Beta. Sesje pojawiają się tutaj po oznaczeniu ich jako ukończone."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Платежи и выплаты отключены на время Free Beta. Сессии бесплатны (€0), здесь отображаются только завершённые сессии."
+            "state" : "translated",
+            "value" : "Все сессии с менторами бесплатны во время бета-тестирования. Сессии появляются здесь после отметки о завершении."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Платежі та виплати вимкнено під час Free Beta. Сесії безкоштовні (€0), тут відображаються лише завершені сесії."
+            "state" : "translated",
+            "value" : "Усі менторські сесії безкоштовні під час бети. Сесії з'являються тут після позначення їх завершеними."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "免费测试期间暂不开放收付款功能。所有预约均为免费（€0），此处仅显示已完成的预约。"
+            "state" : "translated",
+            "value" : "测试期间所有导师辅导会话均免费。将会议标记为完成后，它们将显示在此处。"
           }
         }
       }
     },
     "mentor.earnings.completed_count" : {
-      "comment" : "Count of completed sessions on earnings card",
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld abgeschlossen"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld abgeschlossen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld abgeschlossen"
+                }
+              }
+            }
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld completed"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld completed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld completed"
+                }
+              }
+            }
           }
         },
         "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld पूर्ण"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld पूर्ण"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld पूर्ण"
+                }
+              }
+            }
           }
         },
         "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld ukończonych"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ukończone"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ukończonych"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ukończona"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ukończonych"
+                }
+              }
+            }
           }
         },
         "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld завершено"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершены"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершено"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершена"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершено"
+                }
+              }
+            }
           }
         },
         "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld завершено"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершено"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершено"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершено"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld завершено"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "已完成 %lld 次"
           }
         }
       }
     },
     "mentor.earnings.completed_only" : {
-      "comment" : "Badge on earnings card",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nur abgeschlossen"
+            "state" : "translated",
+            "value" : "Abgeschlossen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Completed Only"
+            "value" : "Completed"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "केवल पूर्ण"
+            "state" : "translated",
+            "value" : "पूर्ण"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tylko ukończone"
+            "state" : "translated",
+            "value" : "Ukończono"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Только завершённые"
+            "state" : "translated",
+            "value" : "Завершено"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Лише завершені"
+            "state" : "translated",
+            "value" : "Завершено"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "仅限已完成"
+            "state" : "translated",
+            "value" : "已完成"
           }
         }
       }
     },
     "mentor.earnings.ledger_badge" : {
-      "comment" : "Header badge on earnings ledger card",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "BUCHUNGSÜBERSICHT · FREE BETA"
+            "state" : "translated",
+            "value" : "ABGESCHLOSSENE SITZUNGEN · KOSTENLOSE BETA"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "BOOKING LEDGER · FREE BETA"
+            "value" : "COMPLETED SESSIONS · FREE BETA"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "बुकिंग लेजर · फ़्री बीटा"
+            "state" : "translated",
+            "value" : "पूर्ण सत्र · मुफ़्त बीटा"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "REJESTR REZERWACJI · FREE BETA"
+            "state" : "translated",
+            "value" : "UKOŃCZONE SESJE · DARMOWA BETA"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ЖУРНАЛ БРОНИРОВАНИЙ · FREE BETA"
+            "state" : "translated",
+            "value" : "ЗАВЕРШЁННЫЕ СЕССИИ · БЕСПЛАТНАЯ БЕТА"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ЖУРНАЛ БРОНЮВАНЬ · FREE BETA"
+            "state" : "translated",
+            "value" : "ЗАВЕРШЕНІ СЕСІЇ · БЕЗКОШТОВНА БЕТА"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "预约账本 · 免费测试版"
+            "state" : "translated",
+            "value" : "已完成会话 · 免费测试版"
           }
         }
       }
@@ -12950,48 +13111,47 @@
       }
     },
     "mentor.earnings.verified_sessions_title" : {
-      "comment" : "Navigation title for verified sessions sheet",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Verifizierte Termine"
+            "state" : "translated",
+            "value" : "Abgeschlossene Sitzungen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verified Sessions"
+            "value" : "Completed Sessions"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "सत्यापित सत्र"
+            "state" : "translated",
+            "value" : "पूर्ण सत्र"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zweryfikowane sesje"
+            "state" : "translated",
+            "value" : "Ukończone sesje"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Подтверждённые сессии"
+            "state" : "translated",
+            "value" : "Завершённые сессии"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Підтверджені сесії"
+            "state" : "translated",
+            "value" : "Завершені сесії"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "已认证预约"
+            "state" : "translated",
+            "value" : "已完成会话"
           }
         }
       }
@@ -13138,95 +13298,93 @@
       }
     },
     "mentor.notifications.empty" : {
-      "comment" : "Empty state in mentor notifications sheet",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Noch keine Benachrichtigungen."
+            "state" : "translated",
+            "value" : "Noch keine Buchungshinweise."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No notifications yet."
+            "value" : "No booking alerts yet."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "अभी तक कोई सूचना नहीं है।"
+            "state" : "translated",
+            "value" : "अभी कोई बुकिंग अलर्ट नहीं है।"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Brak powiadomień."
+            "state" : "translated",
+            "value" : "Brak alertów rezerwacji."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Уведомлений пока нет."
+            "state" : "translated",
+            "value" : "Оповещений о бронях пока нет."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Сповіщень ще немає."
+            "state" : "translated",
+            "value" : "Сповіщень про бронювання поки немає."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "暂无通知。"
+            "state" : "translated",
+            "value" : "暂无预约提醒。"
           }
         }
       }
     },
     "mentor.notifications.title" : {
-      "comment" : "Title for mentor notifications sheet",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Benachrichtigungen"
+            "state" : "translated",
+            "value" : "Buchungshinweise"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notifications"
+            "value" : "Booking Alerts"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "सूचनाएँ"
+            "state" : "translated",
+            "value" : "बुकिंग अलर्ट"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Powiadomienia"
+            "state" : "translated",
+            "value" : "Alerty rezerwacji"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Уведомления"
+            "state" : "translated",
+            "value" : "Оповещения о бронях"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Сповіщення"
+            "state" : "translated",
+            "value" : "Сповіщення про бронювання"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "通知"
+            "state" : "translated",
+            "value" : "预约提醒"
           }
         }
       }
@@ -14595,142 +14753,139 @@
       }
     },
     "mentor.status.offline" : {
-      "comment" : "Offline presence pill label",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Offline"
+            "state" : "translated",
+            "value" : "Nimmt nicht an"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Offline"
+            "value" : "Not accepting"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ऑफ़लाइन"
+            "state" : "translated",
+            "value" : "स्वीकार नहीं"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Offline"
+            "state" : "translated",
+            "value" : "Nie przyjmuje"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Офлайн"
+            "state" : "translated",
+            "value" : "Не принимает"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Офлайн"
+            "state" : "translated",
+            "value" : "Не приймає"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "离线"
+            "state" : "translated",
+            "value" : "暂不接收"
           }
         }
       }
     },
     "mentor.status.online" : {
-      "comment" : "Online presence pill label",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Online"
+            "state" : "translated",
+            "value" : "Nimmt an"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Online"
+            "value" : "Accepting"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ऑनलाइन"
+            "state" : "translated",
+            "value" : "संदेश स्वीकार"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Online"
+            "state" : "translated",
+            "value" : "Przyjmuje"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "В сети"
+            "state" : "translated",
+            "value" : "Принимает"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Онлайн"
+            "state" : "translated",
+            "value" : "Приймає"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "在线"
+            "state" : "translated",
+            "value" : "接收消息"
           }
         }
       }
     },
     "mentor.tab.earnings" : {
-      "comment" : "Mentor top tab bar title for Earnings",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Einnahmen"
+            "state" : "translated",
+            "value" : "Dienste"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Earnings"
+            "value" : "Services"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "कमाई"
+            "state" : "translated",
+            "value" : "सेवाएँ"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zarobki"
+            "state" : "translated",
+            "value" : "Usługi"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Доход"
+            "state" : "translated",
+            "value" : "Услуги"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Дохід"
+            "state" : "translated",
+            "value" : "Послуги"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "收入"
+            "state" : "translated",
+            "value" : "服务"
           }
         }
       }
@@ -16646,142 +16801,247 @@
       }
     },
     "peers.bio.fallback" : {
-      "comment" : "Fallback bio when mentor bio is empty and no university is set",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Verifizierter Campus-Mentor auf BTDT."
+            "state" : "translated",
+            "value" : "Campus-Mentor auf BTDT."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verified campus mentor on BTDT."
+            "value" : "Campus mentor on BTDT."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "BTDT पर सत्यापित कैंपस मेंटर।"
+            "state" : "translated",
+            "value" : "BTDT पर कैंपस मेंटर।"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zweryfikowany mentor kampusowy na BTDT."
+            "state" : "translated",
+            "value" : "Mentor kampusowy na BTDT."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Проверенный кампусный ментор на BTDT."
+            "state" : "translated",
+            "value" : "Кампусный ментор на BTDT."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Перевірений кампусний ментор на BTDT."
+            "state" : "translated",
+            "value" : "Кампусний ментор на BTDT."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "BTDT 认证校园导师。"
+            "state" : "translated",
+            "value" : "BTDT 校园导师。"
           }
         }
       }
     },
     "peers.bio.fallback_uni" : {
-      "comment" : "Fallback bio when mentor bio is empty and university is known",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Verifizierter Campus-Mentor an der %@."
+            "state" : "translated",
+            "value" : "Campus-Mentor an der %@."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verified campus mentor at %@."
+            "value" : "Campus mentor at %@."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ में सत्यापित कैंपस मेंटर।"
+            "state" : "translated",
+            "value" : "%@ में कैंपस मेंटर।"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zweryfikowany mentor kampusowy na %@."
+            "state" : "translated",
+            "value" : "Mentor kampusowy na %@."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Проверенный кампусный ментор в %@."
+            "state" : "translated",
+            "value" : "Кампусный ментор в %@."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Перевірений кампусний ментор у %@."
+            "state" : "translated",
+            "value" : "Кампусний ментор у %@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ 认证校园导师。"
+            "state" : "translated",
+            "value" : "%@ 校园导师。"
           }
         }
       }
     },
     "peers.count_summary" : {
-      "comment" : "Summary showing mentor count and online count",
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$lld Mentoren · %2$lld online"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Mentor · %lld nimmt an"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Mentoren · %lld nehmen an"
+                }
+              }
+            }
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld mentors · %2$lld online"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentor · %lld accepting"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentors · %lld accepting"
+                }
+              }
+            }
           }
         },
         "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$lld मेंटर्स · %2$lld ऑनलाइन"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मेंटर · %lld स्वीकार कर रहे"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld मेंटर · %lld स्वीकार कर रहे"
+                }
+              }
+            }
           }
         },
         "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$lld mentorów · %2$lld online"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentorów · %lld przyjmuje"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentorów · %lld przyjmuje"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentor · %lld przyjmuje"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mentorów · %lld przyjmuje"
+                }
+              }
+            }
           }
         },
         "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$lld менторов · %2$lld в сети"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментора · %lld принимают"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторов · %lld принимают"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментор · %lld принимает"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторов · %lld принимают"
+                }
+              }
+            }
           }
         },
         "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$lld менторів · %2$lld онлайн"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментори · %lld приймають"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторів · %lld приймають"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ментор · %lld приймає"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld менторів · %lld приймають"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$lld 位导师 · %2$lld 位在线"
+            "state" : "translated",
+            "value" : "%lld 位导师 · %lld 位接收消息"
           }
         }
       }
@@ -17116,48 +17376,47 @@
       }
     },
     "peers.empty.title" : {
-      "comment" : "Empty state title on Mentors tab",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Noch keine verifizierten Mentoren"
+            "state" : "translated",
+            "value" : "Noch keine Mentoren"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No verified mentors yet"
+            "value" : "No mentors yet"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "अभी कोई सत्यापित मेंटर नहीं है"
+            "state" : "translated",
+            "value" : "अभी कोई मेंटर नहीं"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Brak zweryfikowanych mentorów"
+            "state" : "translated",
+            "value" : "Brak mentorów"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Пока нет проверенных менторов"
+            "state" : "translated",
+            "value" : "Менторов пока нет"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Поки немає перевірених менторів"
+            "state" : "translated",
+            "value" : "Менторів поки немає"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "暂无认证导师"
+            "state" : "translated",
+            "value" : "暂无导师"
           }
         }
       }
@@ -18667,189 +18926,509 @@
       }
     },
     "presence.last_online_days" : {
-      "comment" : "Mentor last seen in days",
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zuletzt online vor %lld T."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nimmt keine Nachrichten an · vor %lld Tag aktualisiert"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nimmt keine Nachrichten an · vor %lld Tagen aktualisiert"
+                }
+              }
+            }
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last online %lldd ago"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not accepting · updated %lldd ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not accepting · updated %lldd ago"
+                }
+              }
+            }
           }
         },
         "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "आख़िरी बार %lld दिन पहले ऑनलाइन"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्वीकार नहीं · %lld दिन पहले अपडेट"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्वीकार नहीं · %lld दिन पहले अपडेट"
+                }
+              }
+            }
           }
         },
         "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ostatnio online %lld d temu"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld dni temu"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld dni temu"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld dzień temu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld dni temu"
+                }
+              }
+            }
           }
         },
         "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Был(а) в сети %lld дн. назад"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld дн. назад"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld дн. назад"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld дн. назад"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld дн. назад"
+                }
+              }
+            }
           }
         },
         "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Був(ла) онлайн %lld дн. тому"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld дн. тому"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld дн. тому"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld дн. тому"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld дн. тому"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld天前在线"
+            "state" : "translated",
+            "value" : "暂不接收 · %lld 天前更新"
           }
         }
       }
     },
     "presence.last_online_hours" : {
-      "comment" : "Mentor last seen in hours",
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zuletzt online vor %lld Std."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nimmt keine Nachrichten an · vor %lld Std. aktualisiert"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nimmt keine Nachrichten an · vor %lld Std. aktualisiert"
+                }
+              }
+            }
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last online %lldh ago"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not accepting · updated %lldh ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not accepting · updated %lldh ago"
+                }
+              }
+            }
           }
         },
         "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "आख़िरी बार %lld घंटे पहले ऑनलाइन"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्वीकार नहीं · %lld घं. पहले अपडेट"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्वीकार नहीं · %lld घं. पहले अपडेट"
+                }
+              }
+            }
           }
         },
         "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ostatnio online %lld godz. temu"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld godz. temu"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld godz. temu"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld godz. temu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld godz. temu"
+                }
+              }
+            }
           }
         },
         "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Был(а) в сети %lld ч назад"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld ч назад"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld ч назад"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld ч назад"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld ч назад"
+                }
+              }
+            }
           }
         },
         "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Був(ла) онлайн %lld год тому"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld год тому"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld год тому"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld год тому"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld год тому"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld小时前在线"
+            "state" : "translated",
+            "value" : "暂不接收 · %lld 小时前更新"
           }
         }
       }
     },
     "presence.last_online_minutes" : {
-      "comment" : "Mentor last seen in minutes",
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Zuletzt online vor %lld Min."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nimmt keine Nachrichten an · vor %lld Min. aktualisiert"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nimmt keine Nachrichten an · vor %lld Min. aktualisiert"
+                }
+              }
+            }
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last online %lldm ago"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not accepting · updated %lldm ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not accepting · updated %lldm ago"
+                }
+              }
+            }
           }
         },
         "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "आख़िरी बार %lld मि. पहले ऑनलाइन"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्वीकार नहीं · %lld मि. पहले अपडेट"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "स्वीकार नहीं · %lld मि. पहले अपडेट"
+                }
+              }
+            }
           }
         },
         "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ostatnio online %lld min temu"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld min temu"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld min temu"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld min temu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie przyjmuje · zaktualizowano %lld min temu"
+                }
+              }
+            }
           }
         },
         "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Был(а) в сети %lld мин назад"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld мин назад"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld мин назад"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld мин назад"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не принимает · обновлено %lld мин назад"
+                }
+              }
+            }
           }
         },
         "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Був(ла) онлайн %lld хв тому"
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld хв тому"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld хв тому"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld хв тому"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не приймає · оновлено %lld хв тому"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld分钟前在线"
+            "state" : "translated",
+            "value" : "暂不接收 · %lld 分钟前更新"
           }
         }
       }
     },
     "presence.online_now" : {
-      "comment" : "Mentor is currently online",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Jetzt online"
+            "state" : "translated",
+            "value" : "Nimmt Nachrichten an"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Online now"
+            "value" : "Accepting messages"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "अभी ऑनलाइन"
+            "state" : "translated",
+            "value" : "संदेश स्वीकार कर रहे हैं"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Online teraz"
+            "state" : "translated",
+            "value" : "Przyjmuje wiadomości"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Сейчас в сети"
+            "state" : "translated",
+            "value" : "Принимает сообщения"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Зараз онлайн"
+            "state" : "translated",
+            "value" : "Приймає повідомлення"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "当前在线"
+            "state" : "translated",
+            "value" : "接收消息中"
           }
         }
       }
@@ -18866,12 +19445,47 @@
       }
     },
     "profile.verify_card.instructions" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige mit einem 6-stelligen Code an deine Hochschul-E-Mail oder lade deinen Studierendenausweis zur manuellen Admin-Prüfung hoch."
+          }
+        },
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Verify instantly with a 6-digit code sent to your university email, or upload your Student ID card for manual Admin review."
+            "state" : "translated",
+            "value" : "Verify with a 6-digit code sent to your university email, or upload your Student ID card for manual Admin review."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपने विश्वविद्यालय ईमेल पर भेजे गए 6-अंकीय कोड से सत्यापित करें, या मैन्युअल एडमिन समीक्षा के लिए अपना स्टूडेंट आईडी कार्ड अपलोड करें।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zweryfikuj się 6-cyfrowym kodem wysłanym na uczelniany e-mail lub prześlij legitymację studencką do ręcznej weryfikacji przez administratora."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердите с помощью 6-значного кода на университетскую почту или загрузите студенческий билет для ручной проверки администратором."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підтвердьте 6-значним кодом на університетську пошту або завантажте студентський квиток для ручної перевірки адміністратором."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用发送至你大学邮箱的 6 位验证码完成验证，或上传学生证等待管理员人工审核。"
           }
         }
       }
@@ -19487,48 +20101,47 @@
       }
     },
     "service.async.subtitle" : {
-      "comment" : "Subtitle for Async Q&A service tier",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sprach- & Textantworten innerhalb von 24 Std."
+            "state" : "translated",
+            "value" : "Text-, Foto- & PDF-Q&A im Safe-Chat"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voice & text replies within 24h"
+            "value" : "Text, photo & PDF Q&A in Safe-Chat"
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "24 घंटे के भीतर वॉइस और टेक्स्ट उत्तर"
+            "state" : "translated",
+            "value" : "सेफ़-चैट में टेक्स्ट, फ़ोटो और PDF प्रश्नोत्तर"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Odpowiedzi głosowe i tekstowe w ciągu 24 godz."
+            "state" : "translated",
+            "value" : "Pytania i odpowiedzi tekstowe, zdjęciowe i PDF w Safe-Chat"
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Голосовые и текстовые ответы в течение 24 ч"
+            "state" : "translated",
+            "value" : "Вопросы и ответы текстом, фото и PDF в Safe-Chat"
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Голосові та текстові відповіді протягом 24 год"
+            "state" : "translated",
+            "value" : "Питання й відповіді текстом, фото та PDF у Safe-Chat"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "24 小时内语音及文字回复"
+            "state" : "translated",
+            "value" : "安全聊天中的文字、照片与 PDF 问答"
           }
         }
       }
@@ -20845,6 +21458,190 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "刚刚"
+          }
+        }
+      }
+    },
+    "auth.legal.privacy_draft" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ENTWURFSZUSAMMENFASSUNG — KEINE ENDGÜLTIGE RECHTSBERATUNG. Vor dem öffentlichen Start wird die anwaltlich geprüfte Datenschutzerklärung unter https://btdt.study/privacy veröffentlicht (Kontodaten, 30-Tage-Aufbewahrung von Studierendenausweisen, OpenAI-Sicherheitsmoderation und DSGVO-Rechte)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DRAFT SUMMARY — NOT FINAL LEGAL ADVICE. Before public launch, the counsel-reviewed Privacy Policy will be published at https://btdt.study/privacy covering account data, Student ID verification retention (30 days), OpenAI safety moderation, and your GDPR rights."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ड्राफ़्ट सारांश — अंतिम कानूनी सलाह नहीं। सार्वजनिक लॉन्च से पहले वकील द्वारा समीक्षित गोपनीयता नीति https://btdt.study/privacy पर प्रकाशित की जाएगी, जिसमें खाता डेटा, स्टूडेंट आईडी की 30-दिन की अवधारण अवधि, OpenAI सुरक्षा मॉडरेशन और आपके GDPR अधिकार शामिल होंगे।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SZKIC PODSUMOWANIA — TO NIE JEST OSTATECZNA PORADA PRAWNA. Przed publicznym startem ostateczna Polityka prywatności zostanie opublikowana pod adresem https://btdt.study/privacy i obejmie dane konta, 30-dniowe przechowywanie legitymacji, moderację OpenAI oraz prawa RODO."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ЧЕРНОВИК — НЕ ЯВЛЯЕТСЯ ОКОНЧАТЕЛЬНОЙ ЮРИДИЧЕСКОЙ РЕДАКЦИЕЙ. До публичного запуска итоговая Политика конфиденциальности будет опубликована на https://btdt.study/privacy (данные аккаунта, 30-дневное хранение студенческого билета, модерация OpenAI и права по GDPR)."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ЧЕРНЕТКА — НЕ Є ОСТАТОЧНОЮ ЮРИДИЧНОЮ РЕДАКЦІЄЮ. До публічного запуску остаточна Політика конфіденційності буде опублікована на https://btdt.study/privacy (дані акаунта, 30-денне зберігання студентського квитка, модерація OpenAI та права GDPR)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "草案摘要 — 非最终法律文本。公开发布前，经律师审核的隐私政策将在 https://btdt.study/privacy 发布，涵盖账号数据、学生证 30 天保留期、OpenAI 安全审核及你的 GDPR 权利。"
+          }
+        }
+      }
+    },
+    "mentor.pending.subtitle" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Mentor-Studio-Tabs (Chat, Anfragen, Dienste, Profil) werden automatisch freigeschaltet, sobald ein Admin dein Mentorenkonto bestätigt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mentor Studio tabs (Chat, Requests, Services, Profile) unlock automatically once an admin approves your mentor account."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एडमिन द्वारा आपका मेंटर खाता स्वीकृत होते ही मेंटर स्टूडियो टैब (चैट, अनुरोध, सेवाएँ, प्रोफ़ाइल) अपने आप खुल जाएँगे।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zakładki Studia Mentora (Czat, Prośby, Usługi, Profil) odblokują się automatycznie po zatwierdzeniu konta przez administratora."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вкладки Студии ментора (Чат, Запросы, Услуги, Профиль) откроются автоматически после одобрения аккаунта администратором."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вкладки Студії ментора (Чат, Запити, Послуги, Профіль) відкриються автоматично після схвалення акаунта адміністратором."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理员批准你的导师账号后，导师工作室标签页（聊天、请求、服务、资料）将自动解锁。"
+          }
+        }
+      }
+    },
+    "mentor.requests.completed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgeschlossen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पूर्ण"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukończono"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершено"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершено"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        }
+      }
+    },
+    "presence.not_accepting" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimmt keine Nachrichten an"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not accepting messages"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "संदेश स्वीकार नहीं कर रहे"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie przyjmuje wiadomości"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не принимает сообщения"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не приймає повідомлення"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不接收消息"
           }
         }
       }

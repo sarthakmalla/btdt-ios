@@ -2298,11 +2298,21 @@ final class SupabaseService: ObservableObject {
         try await perform(req)
     }
 
-    func fetchPeerGroupMessages(groupId: String) async throws -> [RemotePeerGroupMessage] {
+    func fetchPeerGroupMessages(
+        groupId: String,
+        afterCreatedAt: String? = nil,
+        afterId: String? = nil
+    ) async throws -> [RemotePeerGroupMessage] {
         guard SupabaseConfig.isConfigured else { return [] }
         let encodedGroupId = Self.encodePostgRESTFilterValue(groupId)
+        var cursorFilter = ""
+        if let afterCreatedAt, !afterCreatedAt.isEmpty, let afterId, !afterId.isEmpty {
+            let encodedTs = Self.encodePostgRESTFilterValue(afterCreatedAt)
+            let encodedId = Self.encodePostgRESTFilterValue(afterId)
+            cursorFilter = "&or=(created_at.gt.\(encodedTs),and(created_at.eq.\(encodedTs),id.gt.\(encodedId)))"
+        }
         guard let req = makeRequest(
-            path: "/rest/v1/peer_group_messages?group_id=eq.\(encodedGroupId)&select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)&order=created_at.asc"
+            path: "/rest/v1/peer_group_messages?group_id=eq.\(encodedGroupId)\(cursorFilter)&select=id,group_id,sender_id,content,created_at,sender:profiles!sender_id(id,full_name,role,home_country,target_university),reports:peer_group_message_reports(id,reporter_id,reason,created_at)&order=created_at.asc,id.asc"
         ) else {
             return []
         }

@@ -26,6 +26,12 @@ EPHEMERAL_PROJECT_REF="${EPHEMERAL_PROJECT_REF:-ci-ephemeral-ref}"
 TEMP_MIGRATION_FILE=""
 CREATED_TEMP_MIGRATION=0
 CREATED_MIGRATIONS_DIR=0
+L1_FIXTURES_SEEDED=0
+L1_U1="00000000-0000-4000-8000-a10000000001"
+L1_U2="00000000-0000-4000-8000-a10000000002"
+L1_U3="00000000-0000-4000-8000-a10000000003"
+L1_U4="00000000-0000-4000-8000-a10000000004"
+L1_U5="00000000-0000-4000-8000-a10000000005"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -45,6 +51,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 cleanup() {
+  if [[ "$L1_FIXTURES_SEEDED" -eq 1 && -n "${DATABASE_URL:-}" ]]; then
+    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q <<SQL >/dev/null 2>&1 || true
+      delete from auth.users where id in ('${L1_U1}', '${L1_U2}', '${L1_U3}', '${L1_U4}', '${L1_U5}');
+SQL
+    L1_FIXTURES_SEEDED=0
+  fi
   if [[ "$CREATED_TEMP_MIGRATION" -eq 1 && -n "$TEMP_MIGRATION_FILE" && -f "$TEMP_MIGRATION_FILE" ]]; then
     rm -f "$TEMP_MIGRATION_FILE"
   fi
@@ -185,6 +197,30 @@ echo "==> Layer 1: SQL trigger guards, RLS, and B-01..B-18 negative suites..."
 run_normal_sql_test "docs/ci/assert_trigger_guards.sql" "TASK 4b PASS"
 run_normal_sql_test "supabase/tests/b_matrix_ci.sql" "B-MATRIX CI PASS"
 run_rollback_sentinel_sql_test "supabase/tests/024_safechat_corpus_test.sql" "024 PASS (all writes rolled back)"
+
+# Seed 5 temporary approved non-admin fixtures (1 mentor + 4 students) required by staging-style
+# rollback-sentinel tests 026/028/034/035/037, then remove them cleanly before 038 (last-admin tests).
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q <<SQL
+  begin;
+  delete from auth.users where id in ('${L1_U1}', '${L1_U2}', '${L1_U3}', '${L1_U4}', '${L1_U5}');
+  insert into auth.users (id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+  values
+    ('${L1_U1}', 'authenticated', 'authenticated', 'l1.mentor@example.test',   '{"full_name":"L1 Mentor"}'::jsonb,   now() - interval '5 minutes', now()),
+    ('${L1_U2}', 'authenticated', 'authenticated', 'l1.student1@example.test', '{"full_name":"L1 Student1"}'::jsonb, now() - interval '4 minutes', now()),
+    ('${L1_U3}', 'authenticated', 'authenticated', 'l1.student2@example.test', '{"full_name":"L1 Student2"}'::jsonb, now() - interval '3 minutes', now()),
+    ('${L1_U4}', 'authenticated', 'authenticated', 'l1.student3@example.test', '{"full_name":"L1 Student3"}'::jsonb, now() - interval '2 minutes', now()),
+    ('${L1_U5}', 'authenticated', 'authenticated', 'l1.student4@example.test', '{"full_name":"L1 Student4"}'::jsonb, now() - interval '1 minute',  now());
+  select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update public.profiles
+     set role = 'mentor', status = 'approved', edu_verified = true, edu_email = 'l1.mentor@tum.de', accept_async = true
+   where id = '${L1_U1}';
+  update public.profiles
+     set role = 'student', status = 'approved'
+   where id in ('${L1_U2}', '${L1_U3}', '${L1_U4}', '${L1_U5}');
+  commit;
+SQL
+L1_FIXTURES_SEEDED=1
+
 run_rollback_sentinel_sql_test "supabase/tests/026_revoke_direct_chat_insert_test.sql" "026 PASS (all writes rolled back)"
 run_rollback_sentinel_sql_test "supabase/tests/028_revoke_direct_booking_insert_test.sql" "028 PASS (all writes rolled back)"
 run_rollback_sentinel_sql_test "supabase/tests/029_storage_limits_delete_and_usage_test.sql" "029 PASS (all writes rolled back)" 1
@@ -193,8 +229,16 @@ run_rollback_sentinel_sql_test "supabase/tests/034_mentor_verification_gate_test
 run_rollback_sentinel_sql_test "supabase/tests/035_rejected_pending_rls_and_oracle_test.sql" "B-035 PASS (all writes rolled back)"
 run_rollback_sentinel_sql_test "supabase/tests/036_restrict_avatars_select_policy_test.sql" "B-036 PASS (all writes rolled back)"
 run_normal_sql_test "supabase/tests/037_mod_create_review_and_revoke_direct_insert_test.sql" "037 PASS (all writes rolled back)"
+
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q <<SQL
+  delete from auth.users where id in ('${L1_U1}', '${L1_U2}', '${L1_U3}', '${L1_U4}', '${L1_U5}');
+SQL
+L1_FIXTURES_SEEDED=0
+
 run_normal_sql_test "supabase/tests/038_account_deletion_test.sql" "PASS: All Migration 038"
 run_normal_sql_test "supabase/tests/039_security_audit_hardening_test.sql" "B-039 PASS (all writes rolled back)"
+run_normal_sql_test "supabase/tests/040_disable_video_and_concierge_tiers_test.sql" "B-040 PASS (all writes rolled back)"
+run_normal_sql_test "supabase/tests/041_mentor_id_retention_purge_test.sql" "B-041 PASS (all writes rolled back)"
 
 echo "==> Layer 2: Multi-connection concurrency tests (B-05 overlap & B-11 OTP race)..."
 C_STU1="00000000-0000-4000-8000-c00000000001"
@@ -223,15 +267,15 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q <<SQL
     ('${C_MEN1}', 'authenticated', 'authenticated', 'b5.men1@example.test', '{"full_name":"Conc Men1"}'::jsonb, now(), now());
   select set_config('request.jwt.claims', '{"role":"service_role"}', true);
   update public.profiles set role = 'student', status = 'approved' where id in ('${C_STU1}', '${C_STU2}');
-  update public.profiles set role = 'mentor', status = 'approved', edu_verified = true, edu_email = 'b5.men1@tum.de', accept_calls = true where id = '${C_MEN1}';
+  update public.profiles set role = 'mentor', status = 'approved', edu_verified = true, edu_email = 'b5.men1@tum.de', accept_async = true where id = '${C_MEN1}';
   commit;
 SQL
 
 # B-05: 2 simultaneous booking attempts on the same mentor + slot
 B05_TMP="$(mktemp -d)"
-psql "$DATABASE_URL" -Atc "SELECT set_config('request.jwt.claims','{\"role\":\"service_role\"}',true); SELECT (public.mod_create_booking('${C_STU1}','${C_MEN1}','1-on-1 Video Call','${C_SLOT}','Slot','Race 1',0)).id;" >"$B05_TMP/r1.out" 2>"$B05_TMP/r1.err" &
+psql "$DATABASE_URL" -Atc "SELECT set_config('request.jwt.claims','{\"role\":\"service_role\"}',true); SELECT (public.mod_create_booking('${C_STU1}','${C_MEN1}','Async Q&A','${C_SLOT}','Slot','Race 1',0)).id;" >"$B05_TMP/r1.out" 2>"$B05_TMP/r1.err" &
 PID1=$!
-psql "$DATABASE_URL" -Atc "SELECT set_config('request.jwt.claims','{\"role\":\"service_role\"}',true); SELECT (public.mod_create_booking('${C_STU2}','${C_MEN1}','1-on-1 Video Call','${C_SLOT}','Slot','Race 2',0)).id;" >"$B05_TMP/r2.out" 2>"$B05_TMP/r2.err" &
+psql "$DATABASE_URL" -Atc "SELECT set_config('request.jwt.claims','{\"role\":\"service_role\"}',true); SELECT (public.mod_create_booking('${C_STU2}','${C_MEN1}','Async Q&A','${C_SLOT}','Slot','Race 2',0)).id;" >"$B05_TMP/r2.out" 2>"$B05_TMP/r2.err" &
 PID2=$!
 wait "$PID1" || true
 wait "$PID2" || true

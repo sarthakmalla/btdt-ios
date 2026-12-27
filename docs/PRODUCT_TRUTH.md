@@ -248,13 +248,13 @@ Verified counts: **486 total keys** across 7 locales (`de`, `en`, `hi`, `pl`, `r
 
 | Area | Selected Option (Check One) | Target Release | Founder Sign-Off |
 | :--- | :--- | :--- | :--- |
-| **Payments** | `[ ] 1A Honest Free Beta (Bundle 1 Rec)` · `[ ] 1C Checkout + Connect (Post-PMF)` | v1.0 / Post-PMF | |
-| **Video** | `[ ] 2C Disable Video via Migration (Bundle 1 Rec)` · `[ ] 2A Private Daily Rooms (8–12d after spike + DPA)` · `[ ] 2B SDK` | v1.0 / v1.0.x | |
-| **Airport Concierge** | `[ ] Disable via 2C Migration (Bundle 1 Rec)` · `[ ] Keep (requires fulfilment spec first)` | v1.0 / Post-PMF | |
-| **Notifications** | `[ ] In-App Booking Alerts Only (Bundle 1 Rec)` · `[ ] 3A Hardened Resend Outbox (5–8d)` · `[ ] 3B APNs (4–6d)` | v1.0 / v1.0.x / v1.1 | |
-| **Realtime** | `[ ] 4A Adaptive Polling + Honest Copy (Bundle 1 Rec)` · `[ ] 4B Full Realtime` · `[ ] 4C Chat-Only Hybrid` | v1.0 / Scale | |
+| **Payments** | `[x] 1A Honest Free Beta (Bundle 1 Rec)` · `[ ] 1C Checkout + Connect (Post-PMF)` | v1.0 | Approved |
+| **Video** | `[x] 2C Disable Video via Migration (Bundle 1 Rec)` · `[ ] 2A Private Daily Rooms (8–12d after spike + DPA)` · `[ ] 2B SDK` | v1.0 | Approved |
+| **Airport Concierge** | `[x] Disable via 2C Migration (Bundle 1 Rec)` · `[ ] Keep (requires fulfilment spec first)` | v1.0 | Approved |
+| **Notifications** | `[x] In-App Booking Alerts Only (Bundle 1 Rec)` · `[ ] 3A Hardened Resend Outbox (5–8d)` · `[ ] 3B APNs (4–6d)` | v1.0 | Approved |
+| **Realtime** | `[x] 4A Adaptive Polling + Honest Copy (Bundle 1 Rec)` · `[ ] 4B Full Realtime` · `[ ] 4C Chat-Only Hybrid` | v1.0 | Approved |
 
-**Signed off by:** ___________________________ &nbsp;&nbsp; **Date:** _______________
+**Signed off by:** Founder (via chat) &nbsp;&nbsp; **Date:** 2026-12-27
 
 ### Unlocked Follow-Up Tasks (Execute One Objective Per Task After Sign-Off)
 1. **Bundle 1 — 2C Migration + Claims/Localization/Screenshots Sweep (4–6d + R-1):**

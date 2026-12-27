@@ -121,15 +121,29 @@ begin
   v_blocked := false;
   begin
     update public.profiles
-       set role = 'admin', status = 'approved', edu_verified = true, aura = 100
+       set role = 'admin', status = 'approved', aura = 100
      where id = v_student;
   exception
     when insufficient_privilege or raise_exception then
       v_blocked := true;
   end;
+  if not v_blocked then
+    reset role;
+    raise exception 'B-01 FAIL: student privilege escalation UPDATE succeeded';
+  end if;
+
+  v_blocked := false;
+  begin
+    update public.profiles
+       set edu_verified = true
+     where id = v_student;
+  exception
+    when insufficient_privilege or raise_exception or check_violation then
+      v_blocked := true;
+  end;
   reset role;
   if not v_blocked then
-    raise exception 'B-01 FAIL: student privilege escalation UPDATE succeeded';
+    raise exception 'B-01 FAIL: student edu_verified escalation UPDATE succeeded';
   end if;
 
   select role, status, edu_verified, aura
@@ -165,7 +179,7 @@ begin
   begin
     perform public.mod_create_booking(v_student, v_mentor, 'Async Q&A', null, '', '', 99999);
   exception
-    when raise_exception or check_violation then
+    when raise_exception or check_violation or invalid_parameter_value then
       v_blocked := true;
   end;
   if not v_blocked then
@@ -289,14 +303,14 @@ begin
   -- B-05: Overlapping booking on same mentor + slot MUST FAIL (23P01)
   -- =========================================================================
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
-  v_booking := public.mod_create_booking(v_student, v_mentor, '1-on-1 Video Call', v_slot_time, 'Fri 10:00', 'Visa help', 0);
+  v_booking := public.mod_create_booking(v_student, v_mentor, 'Async Q&A', v_slot_time, 'Fri 10:00', 'Visa help', 0);
   if v_booking.price_eur <> 0 or v_booking.status <> 'pending' then
     raise exception 'B-05 HAPPY FAIL: unexpected booking row status=%, price=%', v_booking.status, v_booking.price_eur;
   end if;
 
   v_blocked := false;
   begin
-    perform public.mod_create_booking(v_student2, v_mentor, '1-on-1 Video Call', v_slot_time + interval '15 minutes', 'Fri 10:15', 'Overlap', 0);
+    perform public.mod_create_booking(v_student2, v_mentor, 'Async Q&A', v_slot_time + interval '15 minutes', 'Fri 10:15', 'Overlap', 0);
   exception
     when exclusion_violation then
       v_blocked := true;
@@ -313,7 +327,7 @@ begin
   begin
     perform public.mod_create_review(v_booking.id, v_student, v_mentor, 5::smallint, 'Too early');
   exception
-    when raise_exception or check_violation or insufficient_privilege then
+    when raise_exception or check_violation or insufficient_privilege or invalid_parameter_value then
       v_blocked := true;
   end;
   if not v_blocked then
@@ -324,7 +338,7 @@ begin
   begin
     perform public.mod_create_review(v_booking.id, v_mentor, v_mentor, 5::smallint, 'Self review');
   exception
-    when raise_exception or check_violation or insufficient_privilege then
+    when raise_exception or check_violation or insufficient_privilege or invalid_parameter_value then
       v_blocked := true;
   end;
   if not v_blocked then
@@ -397,7 +411,7 @@ begin
       'https://evil.example.com/phish.jpg', null, null
     );
   exception
-    when raise_exception or check_violation then
+    when raise_exception or check_violation or invalid_parameter_value or insufficient_privilege then
       v_blocked := true;
   end;
   if not v_blocked then
@@ -412,7 +426,7 @@ begin
       null, null
     );
   exception
-    when raise_exception or check_violation then
+    when raise_exception or check_violation or invalid_parameter_value or insufficient_privilege then
       v_blocked := true;
   end;
   if not v_blocked then
@@ -478,7 +492,7 @@ begin
 
   v_blocked := false;
   begin
-    insert into public.peer_group_messages (group_id, sender_id, text)
+    insert into public.peer_group_messages (group_id, sender_id, content)
     values (v_group_a, v_student, 'DM me on telegram @evil');
   exception
     when insufficient_privilege then
@@ -549,7 +563,7 @@ begin
   begin
     perform public.mod_create_booking(v_student, v_pending_mentor, 'Async Q&A', null, '', '', 0);
   exception
-    when raise_exception or check_violation then
+    when raise_exception or check_violation or insufficient_privilege or invalid_parameter_value then
       v_blocked := true;
   end;
   if not v_blocked then

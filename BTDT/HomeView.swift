@@ -79,11 +79,11 @@ struct HomeView: View {
                                 .clipShape(Capsule())
                             Spacer()
                             HStack(spacing: 4) {
-                                Circle().fill(Color.green).frame(width: 6, height: 6)
+                                Circle().fill(Color.crimzon.opacity(0.8)).frame(width: 6, height: 6)
                                 let onlineCount = store.peers.filter(\.isOnline).count
-                                Text(String(localized: "home.mentors_online", defaultValue: "\(onlineCount) Mentors Online"))
+                                Text(String(localized: "home.mentors_online", defaultValue: "\(onlineCount) mentors accepting messages"))
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(.secondary)
                             }
                         }
 
@@ -183,7 +183,7 @@ struct HomeView: View {
                         Button {
                             store.selectedTab = 1
                         } label: {
-                            Text(String(localized: "home.action.browse_mentors", defaultValue: "Browse Verified Mentors →"))
+                            Text(String(localized: "home.action.browse_mentors", defaultValue: "Browse Mentors →"))
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)

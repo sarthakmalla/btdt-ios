@@ -36,7 +36,7 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
 ## 2. Canonical Schema Install (Fresh Project)
 - [ ] Open **SQL Editor → New Query** and load [`docs/supabase_schema.sql`](./supabase_schema.sql).
 - [ ] **Required before running:** replace **ALL** occurrences of `REPLACE_ME_PROJECT_REF` across [`docs/supabase_schema.sql`](./supabase_schema.sql) (CHECK constraints, profile media RPCs, chat attachment trigger, and storage policies) with your Supabase project reference (the `<ref>` in `https://<ref>.supabase.co`), and confirm zero occurrences remain.
-- [ ] Run [`docs/supabase_schema.sql`](./supabase_schema.sql) — idempotently creates all **16 public tables** (`profiles`, `bookings`, `chat_threads`, `chat_messages`, `chat_reports`, `kit_tasks`, `peer_groups`, `group_memberships`, `peer_group_messages`, `peer_group_message_reports`, `mentor_reviews`, `mentor_busy_slots`, `edu_otp_codes`, `recovery_otp_codes`, `account_deletion_jobs`, `account_deletion_storage_queue`), **2 service-role monitoring views** (`storage_usage_by_user`, `mentor_id_retention_due`), triggers, RPCs, RLS policies, grants, and storage buckets matching migrations `001`–`039` (`014` retired).
+- [ ] Run [`docs/supabase_schema.sql`](./supabase_schema.sql) — idempotently creates all **16 public tables** (`profiles`, `bookings`, `chat_threads`, `chat_messages`, `chat_reports`, `kit_tasks`, `peer_groups`, `group_memberships`, `peer_group_messages`, `peer_group_message_reports`, `mentor_reviews`, `mentor_busy_slots`, `edu_otp_codes`, `recovery_otp_codes`, `account_deletion_jobs`, `account_deletion_storage_queue`), **2 service-role monitoring views** (`storage_usage_by_user`, `mentor_id_retention_due`), triggers, RPCs, RLS policies, grants, and storage buckets matching migrations `001`–`040` (`014` retired).
   - Re-running it is safe on a fresh/up-to-date project (**do not** re-run it while `030` is intentionally rolled back, as it includes `030` student auto-approval).
 
 ---
@@ -82,6 +82,8 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
   36. `037_mod_create_review_and_revoke_direct_insert.sql` *(F-10: adds service-role-only `public.mod_create_review(...)` with advisory-locked Aura serialization, drops `"Students can review completed bookings once"`, and revokes direct `INSERT` on `public.mentor_reviews` from `public, anon, authenticated` so all reviews flow through `create-review` Layer 1 + Layer 2 moderation. **Deploy order:** ensure `OPENAI_API_KEY`, `MODERATION_BLOCKED_DOMAINS`, and `MODERATION_BLOCKED_TERMS` are set, deploy `create-review` and the updated iOS build, then apply `037`. Commented break-glass rollback at bottom.)*
   37. `038_account_deletion_retention_and_calendar_cleanup.sql` *(F-23 / B-17: adds `service_role`-only `account_deletion_jobs` + `account_deletion_storage_queue` with mid-deletion lockdown triggers and per-path `btdt_chat_attachment:<path>` advisory locks; adds `public.delete_user_account(uuid)` and `public.finalize_user_account_deletion(uuid)` RPCs; adds `trg_prevent_last_admin_demotion` and `trg_prevent_last_admin_delete`; adds `trg_cleanup_busy_slots_on_calendar_disconnect`, `trg_enforce_busy_slot_calendar_connected`, tightened `mentor_busy_slots` policies, and stale busy-slot cleanup; adds `service_role`-only `public.mentor_id_retention_due` (`security_invoker = true`). **Adoption gate:** ship and adopt the updated iOS build setting `calendar_connected = true` before `replaceMyBusySlots` BEFORE applying `038` in prod. **Rollback order:** undeploy `delete-account` and verify `account_deletion_jobs` is empty BEFORE dropping RPCs/tables. **Manual ops warning:** before manually deleting an `auth.users` row with an active `account_deletion_jobs` entry in Dashboard, drain its `account_deletion_storage_queue` rows via Storage API first (`ON DELETE CASCADE` clears the queue). See [`docs/DATA_INVENTORY.md`](./DATA_INVENTORY.md).)*
   38. `039_security_audit_hardening.sql` *(Post-Phase-7 security audit hardening: locks `bookings.id`/`created_at`, requires approved student target on `chat_threads` INSERT, blocks rejected users from directory reads/self-UPDATE/`mentor-ids` SELECT, grants `DELETE` on `peer_groups` to `authenticated` (admin RLS-gated), enforces `kit_tasks` student/mentor column separation, tightens `chat-attachments` to lowercase UUID folders, removes pre-match email enumeration from `consume_otp_attempt()`, blocks mid-deletion recovery OTP issuance, and erases email-keyed dummy rows in `delete_user_account()`.)*
+  39. `040_disable_video_and_concierge_tiers.sql` *(F-24 Bundle 1 / 2C: flips `accept_calls`/`accept_pickup` defaults to `false`, backfills profiles, cancels active non-Async bookings, and locks `mod_create_booking()` / `enforce_booking_integrity()` to `Async Q&A` only during Beta.)*
+  40. `041_mentor_id_retention_purge.sql` *(Gate #3 / F-23: adds server-managed `profiles.student_id_purged_at`, allows already-verified mentors to retain `id_verified_by_admin = true` when `student_id_url` is cleared post-purge while still requiring live ID + version on new verifications, and adds `service_role`-only `public.mentor_id_purge_log` + `public.finalize_mentor_id_retention_purge(...)` RPC for the scheduled `purge-mentor-ids` Edge Function.)*
 - [ ] **NEVER run any SQL file under [`archive/`](../archive/).** Archived rollbacks (such as `archive/014_rollback.sql`) reintroduce patched security vulnerabilities if executed.
 
 ---
@@ -114,7 +116,8 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
   - `MODERATION_BLOCKED_DOMAINS` *(comma-separated domain deny-list for `send-chat-message`, `create-booking`, and `create-review`; **required for prod** to block off-platform handles/links such as `t.me`, `wa.me`, `instagram.com` beyond OpenRedaction defaults)*
   - `MODERATION_BLOCKED_TERMS` *(comma-separated term deny-list for `send-chat-message`, `create-booking`, and `create-review`; **recommended for prod** to cover off-platform providers like `whatsapp`/`telegram` — including spaced/delimited forms — and non-English profanity beyond English-only `obscenity` defaults)*
   - `OPENAI_API_KEY` *(**required** for Layer 2 `omni-moderation-latest` safety moderation on chat text, chat image attachments via 60s signed URLs, booking text, and mentor review comments in `send-chat-message`, `create-booking`, and `create-review`. **Strict deploy order:** set `OPENAI_API_KEY` BEFORE deploying these functions — missing key, timeout >3s, 429, or 5xx fails closed with `503 moderation_unavailable` platform-wide. **Rollback:** redeploy prior function versions if Layer 2 must be bypassed during an OpenAI outage; no DB migration required, though Layer 2 safety coverage is paused. **Data flow:** Layer-1-clean text and 60s signed `chat-attachments` image URLs are sent to OpenAI; disclose OpenAI as a moderation sub-processor in Privacy Policy `F-23`.)*
-- [ ] Deploy all **8 Edge Functions** from [`supabase/functions/`](../supabase/functions/) (dependencies are pinned in [`supabase/functions/deno.json`](../supabase/functions/deno.json) + [`supabase/functions/deno.lock`](../supabase/functions/deno.lock), and `verify_jwt` + `import_map` are declared per function in [`supabase/config.jsonc`](../supabase/config.jsonc): `verify_jwt = true` on `send-edu-otp`, `verify-edu-otp`, `send-chat-message`, `create-booking`, `create-review`, `delete-account`; `verify_jwt = false` on unauthenticated `send-recovery-otp`, `verify-recovery-otp`):
+  - `MENTOR_ID_PURGE_SECRET` *(**required**, ≥32 chars, high-entropy shared secret dedicated to `purge-mentor-ids`; missing or `<32` chars fails closed with HTTP `500`. Store the identical secret in Supabase Vault for `pg_cron` + `pg_net` instead of storing `SUPABASE_SERVICE_ROLE_KEY` in Vault.)*
+- [ ] Deploy all **9 Edge Functions** from [`supabase/functions/`](../supabase/functions/) (dependencies are pinned in [`supabase/functions/deno.json`](../supabase/functions/deno.json) + [`supabase/functions/deno.lock`](../supabase/functions/deno.lock), and `verify_jwt` + `import_map` are declared per function in [`supabase/config.jsonc`](../supabase/config.jsonc): `verify_jwt = true` on `send-edu-otp`, `verify-edu-otp`, `send-chat-message`, `create-booking`, `create-review`, `delete-account`; `verify_jwt = false` on unauthenticated `send-recovery-otp`, `verify-recovery-otp`, and secret-authenticated `purge-mentor-ids`):
   ```bash
   supabase functions deploy send-edu-otp          # requires Migration 031 + 032, EDU_OTP_PEPPER, RESEND_API_KEY
   supabase functions deploy verify-edu-otp        # requires Migration 031 + 032, EDU_OTP_PEPPER
@@ -124,7 +127,33 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
   supabase functions deploy create-booking        # requires Migration 027, OPENAI_API_KEY, MODERATION_BLOCKED_*
   supabase functions deploy create-review         # requires Migration 037, OPENAI_API_KEY, MODERATION_BLOCKED_*
   supabase functions deploy delete-account        # requires Migration 038 (enforces 10-min recent-reauth AMR check)
+  supabase functions deploy purge-mentor-ids --no-verify-jwt     # requires Migration 038 + 041, MENTOR_ID_PURGE_SECRET
   ```
+- [ ] **Schedule Daily >30-Day Mentor ID Purge (`pg_cron` + `pg_net` + Supabase Vault):**
+  1. Enable extensions `pg_cron` and `pg_net` in **Database → Extensions** (and ensure `supabase_vault` is enabled).
+  2. Set `MENTOR_ID_PURGE_SECRET` via `supabase secrets set MENTOR_ID_PURGE_SECRET="$(openssl rand -hex 32)"` and deploy `purge-mentor-ids --no-verify-jwt` (after applying Migration `041` and shipping the updated iOS build).
+  3. Store the project URL and purge secret in Vault and schedule a daily run (`03:15 UTC`) in the Supabase SQL Editor:
+     ```sql
+     select vault.create_secret('https://<PROJECT_REF>.supabase.co', 'btdt_project_url');
+     select vault.create_secret('<IDENTICAL_MENTOR_ID_PURGE_SECRET>', 'btdt_mentor_id_purge_secret');
+
+     select cron.schedule(
+       'btdt-purge-mentor-ids-daily',
+       '15 3 * * *',
+       $$
+       select net.http_post(
+         url := (select decrypted_secret from vault.decrypted_secrets where name = 'btdt_project_url')
+                || '/functions/v1/purge-mentor-ids',
+         headers := jsonb_build_object(
+           'Content-Type', 'application/json',
+           'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'btdt_mentor_id_purge_secret')
+         ),
+         body := jsonb_build_object('limit', 50, 'dry_run', false)
+       );
+       $$
+     );
+     ```
+  4. Verify with a dry run first (`'dry_run', true`) and confirm audit rows appear in `public.mentor_id_purge_log` (`service_role` only).
 - [ ] **Recovery OTP Cutover & Rollback (R-1 F2 / F4 / F8):**
   1. Apply Migrations `031` and `033`, set `RECOVERY_OTP_PEPPER` (≥16 chars) and optional `RECOVERY_OTP_FROM_EMAIL`, then deploy `send-recovery-otp --no-verify-jwt` and `verify-recovery-otp --no-verify-jwt`.
   2. **Staging B-test before prod:** verify (a) 6th failed attempt on `verify-recovery-otp` is locked out even with the right code, (b) unknown vs registered email responses/timings are indistinguishable, (c) spoofed `x-real-ip`/`x-forwarded-for` headers are overwritten by the Supabase gateway, and (d) direct `POST /auth/v1/recover` sends the non-token template without disclosing any 6-digit OTP.
@@ -170,6 +199,7 @@ Single end-to-end setup, upgrade, verification, and backup/restore runbook for *
   - [`supabase/tests/037_mod_create_review_and_revoke_direct_insert_test.sql`](../supabase/tests/037_mod_create_review_and_revoke_direct_insert_test.sql)
   - [`supabase/tests/038_account_deletion_test.sql`](../supabase/tests/038_account_deletion_test.sql) *(plus end-to-end staging **B-17** delete → storage/profile/auth check → clean re-register)*
   - [`supabase/tests/039_security_audit_hardening_test.sql`](../supabase/tests/039_security_audit_hardening_test.sql)
+  - [`supabase/tests/040_disable_video_and_concierge_tiers_test.sql`](../supabase/tests/040_disable_video_and_concierge_tiers_test.sql)
 - [ ] **SafeChat Content Moderation & Residual Risk:** All chat (`026`), booking (`028`), and review (`037`) writes route through Edge Function proxies enforcing Layer 1 (OpenRedaction + Obscenity + `MODERATION_BLOCKED_*`) and fail-closed Layer 2 (`omni-moderation-latest`). **Accepted residual risk:** chat image attachments are scanned for safety harms via OpenAI `omni-moderation-latest` (not OCR for phone numbers/handles inside screenshots), while **PDF content** remains unscanned (text, `pdf_name`, and storage basenames only); user reports are handled via `public.chat_reports` and `public.peer_group_message_reports`.
 - [ ] **NEVER run [`docs/seed_test_data.sql`](./seed_test_data.sql) (or any local `supabase/seed.local.sql`) against production.** It is guarded against prod-named databases, requires an explicit per-transaction opt-in (`SET LOCAL app.allow_local_seed = 'I_UNDERSTAND_LOCAL_ONLY';`), generates a one-time random password via `gen_random_uuid()` printed in `RAISE NOTICE`, and must be used on local or disposable staging databases only. Keep custom local overrides in gitignored `supabase/seed.local.sql`.
 

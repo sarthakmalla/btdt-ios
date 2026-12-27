@@ -10,7 +10,7 @@ struct Peer: Identifiable, Hashable {
     let degree: String
     let year: String
     let languages: [String]
-    let replyMinutes: Int
+    let replyMinutes: Int?
     let aura: Int
     let isOnline: Bool
     let bio: String
@@ -19,8 +19,8 @@ struct Peer: Identifiable, Hashable {
     var targetUniversity: String? = nil
     var avatarUrl: String? = nil
     var acceptAsync: Bool = true
-    var acceptCalls: Bool = true
-    var acceptPickup: Bool = true
+    var acceptCalls: Bool = false
+    var acceptPickup: Bool = false
     var availableDaysLabel: String? = nil
     var availableStart: String? = nil
     var availableEnd: String? = nil
@@ -324,8 +324,8 @@ final class BTDTStore: ObservableObject {
 
     @Published var mentorRequests: [MentorRequest] = []
     @AppStorage("btdt_accept_async") var acceptAsync = true
-    @AppStorage("btdt_accept_calls") var acceptCalls = true
-    @AppStorage("btdt_accept_pickup") var acceptPickup = true
+    @AppStorage("btdt_accept_calls") var acceptCalls = false
+    @AppStorage("btdt_accept_pickup") var acceptPickup = false
 
     // Mentor Online / Offline & Availability (persisted across restarts)
     @AppStorage("btdt_mentor_online") var isMentorOnline = true
@@ -397,13 +397,13 @@ final class BTDTStore: ObservableObject {
     }
 
     var lastSeenLabel: String? {
-        if isMentorOnline { return String(localized: "presence.online_now", defaultValue: "Online now") }
+        if isMentorOnline { return String(localized: "presence.online_now", defaultValue: "Accepting messages") }
         guard let lastOnlineDate else { return nil }
         let mins = max(1, Int(Date().timeIntervalSince(lastOnlineDate) / 60))
-        if mins < 60 { return String(localized: "presence.last_online_minutes", defaultValue: "Last online \(mins)m ago") }
+        if mins < 60 { return String(localized: "presence.last_online_minutes", defaultValue: "Not accepting · updated \(mins)m ago") }
         let hours = mins / 60
-        if hours < 24 { return String(localized: "presence.last_online_hours", defaultValue: "Last online \(hours)h ago") }
-        return String(localized: "presence.last_online_days", defaultValue: "Last online \(hours / 24)d ago")
+        if hours < 24 { return String(localized: "presence.last_online_hours", defaultValue: "Not accepting · updated \(hours)h ago") }
+        return String(localized: "presence.last_online_days", defaultValue: "Not accepting · updated \(hours / 24)d ago")
     }
 
     static func formatHHMM(_ date: Date, in tz: TimeZone = .current) -> String {
@@ -677,7 +677,7 @@ final class BTDTStore: ObservableObject {
         if let d = parseISO8601(iso) {
             return displayTimeFormatter.string(from: d)
         }
-        return String(localized: "time.live", defaultValue: "Live")
+        return ""
     }
 
     static func deterministicUUID(seed: String) -> UUID {
@@ -767,8 +767,8 @@ final class BTDTStore: ObservableObject {
             isOnline: isMentorOnline,
             lastOnlineAt: (!isMentorOnline ? lastOnlineDate.map { Self.iso8601String(from: $0) } : nil),
             acceptAsync: acceptAsync,
-            acceptCalls: acceptCalls,
-            acceptPickup: acceptPickup,
+            acceptCalls: false,
+            acceptPickup: false,
             availableDays: Self.orderedWeekdays(availableDays),
             availableStart: Self.formatHHMM(mentorStartTime),
             availableEnd: Self.formatHHMM(mentorEndTime),
@@ -793,7 +793,12 @@ final class BTDTStore: ObservableObject {
         setIfChanged(\.studentIdUrl, me.student_id_url)
         let hasStudentOnboarding = !(me.target_university ?? "").isEmpty
         let hasMentorDetails = !(me.degree ?? "").isEmpty
-            && (!(me.edu_email ?? "").isEmpty || !(me.student_id_url ?? "").isEmpty)
+            && (
+                !(me.edu_email ?? "").isEmpty
+                || !(me.student_id_url ?? "").isEmpty
+                || me.edu_verified == true
+                || me.id_verified_by_admin == true
+            )
         if me.role == "admin" {
             setIfChanged(\.userRole, me.status == "approved" ? "admin" : "")
             setIfChanged(\.mentorOnboarded, false)
@@ -965,7 +970,7 @@ final class BTDTStore: ObservableObject {
                     degree: m.degree ?? "Mentor",
                     year: m.year ?? "",
                     languages: m.languages ?? ["English"],
-                    replyMinutes: m.reply_minutes ?? 30,
+                    replyMinutes: m.reply_minutes,
                     aura: m.aura ?? 90,
                     isOnline: m.is_online ?? false,
                     bio: m.bio ?? "",
@@ -974,8 +979,8 @@ final class BTDTStore: ObservableObject {
                     targetUniversity: m.target_university,
                     avatarUrl: m.avatar_url,
                     acceptAsync: m.accept_async ?? true,
-                    acceptCalls: m.accept_calls ?? true,
-                    acceptPickup: m.accept_pickup ?? true,
+                    acceptCalls: m.accept_calls ?? false,
+                    acceptPickup: m.accept_pickup ?? false,
                     availableDaysLabel: days.isEmpty ? nil : days,
                     availableStart: m.available_start,
                     availableEnd: m.available_end,
@@ -1082,7 +1087,7 @@ final class BTDTStore: ObservableObject {
                     degree: (remotePeer?.degree?.isEmpty == false ? remotePeer?.degree : nil) ?? "Student",
                     year: remotePeer?.year ?? "",
                     languages: remotePeer?.languages ?? ["English"],
-                    replyMinutes: remotePeer?.reply_minutes ?? 15,
+                    replyMinutes: remotePeer?.reply_minutes,
                     aura: remotePeer?.aura ?? 90,
                     isOnline: remotePeer?.is_online ?? false,
                     bio: remotePeer?.bio ?? "",
@@ -1310,8 +1315,8 @@ final class BTDTStore: ObservableObject {
         mentorLanguagesRaw = "English"
         mentorAura = 0
         acceptAsync = true
-        acceptCalls = true
-        acceptPickup = true
+        acceptCalls = false
+        acceptPickup = false
         isMentorOnline = true
         calendarConnected = false
         availableDaysRaw = "Mon,Tue,Wed,Thu,Fri"
