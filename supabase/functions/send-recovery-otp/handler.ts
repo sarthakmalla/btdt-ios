@@ -221,22 +221,70 @@ export async function handleSendRecoveryOtp(
       body: JSON.stringify({
         from: fromEmail,
         to: [email],
-        subject: "Your BTDT password reset code",
-        html: `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
-            <h2 style="margin: 0 0 12px; color: #111827;">Reset your password</h2>
-            <p style="margin: 0 0 20px; color: #374151; font-size: 15px; line-height: 1.5;">
-              Enter this 6-digit code in the BTDT app to reset your password:
-            </p>
-            <div style="font-size: 32px; font-weight: 700; letter-spacing: 6px; text-align: center; padding: 16px; background: #F3F4F6; border-radius: 12px; color: #111827;">
-              ${code}
-            </div>
-            <p style="margin: 20px 0 0; color: #6B7280; font-size: 13px;">
-              This code expires in ${OTP_TTL_MINUTES} minutes. If you did not request a password reset, you can safely ignore this email.
-            </p>
-          </div>
-        `,
-        text: `Your BTDT password reset code is: ${code}\n\nThis code expires in ${OTP_TTL_MINUTES} minutes. If you did not request this, you can safely ignore this email.`,
+        subject: "Reset your BTDT password",
+        html: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <meta name="supported-color-schemes" content="light" />
+  <title>Reset your BTDT password</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F6F4EF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1C1917;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
+    Your 6-digit BTDT password reset code (expires in ${OTP_TTL_MINUTES} minutes).
+  </div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F6F4EF;padding:36px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;background-color:#FFFFFF;border-radius:20px;border:1px solid #EAE5DC;overflow:hidden;box-shadow:0 6px 24px rgba(28,25,23,0.06);">
+          <tr>
+            <td align="center" style="padding:36px 32px 20px 32px;">
+              <img
+                src="${supabaseUrl}/storage/v1/object/public/avatars/email-logo.png"
+                alt="BTDT"
+                width="56"
+                height="56"
+                style="display:block;width:56px;height:56px;border-radius:14px;margin:0 auto 12px auto;font-size:20px;font-weight:700;color:#1C1917;"
+              />
+              <div style="font-size:13px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#E84A24;">
+                BTDT
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:8px 36px 32px 36px;text-align:center;">
+              <h1 style="margin:0 0 12px 0;font-size:24px;line-height:30px;font-weight:700;color:#1C1917;">
+                Reset your password
+              </h1>
+              <p style="margin:0 0 24px 0;font-size:15px;line-height:23px;color:#57534E;">
+                Enter this 6-digit verification code in the BTDT app to choose a new password:
+              </p>
+              <div style="margin:0 auto 24px auto;padding:18px 24px;background-color:#F6F4EF;border:1px solid #EAE5DC;border-radius:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:32px;line-height:38px;font-weight:700;letter-spacing:8px;color:#1C1917;text-align:center;">
+                ${code}
+              </div>
+              <p style="margin:0;font-size:13px;line-height:20px;color:#78716C;">
+                This code expires in ${OTP_TTL_MINUTES} minutes and can only be used once. If you didn&rsquo;t request a password reset, you can safely ignore this email &mdash; your password will stay unchanged.
+              </p>
+            </td>
+          </tr>
+        </table>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;">
+          <tr>
+            <td align="center" style="padding:20px 16px 8px 16px;font-size:12px;line-height:18px;color:#78716C;">
+              <strong>BTDT</strong> &middot;
+              <a href="https://btdt.study" style="color:#78716C;text-decoration:none;">btdt.study</a> &middot;
+              <a href="mailto:support@btdt.study" style="color:#78716C;text-decoration:none;">support@btdt.study</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
+        text: `Reset your BTDT password\n\nEnter this 6-digit verification code in the BTDT app to choose a new password: ${code}\n\nThis code expires in ${OTP_TTL_MINUTES} minutes and can only be used once. If you did not request a password reset, you can safely ignore this email — your password will stay unchanged.\n\nBTDT · https://btdt.study · support@btdt.study`,
       }),
     });
   } catch {
